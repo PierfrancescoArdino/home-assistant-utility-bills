@@ -1,0 +1,70 @@
+import sys
+import types
+from pathlib import Path
+from decimal import Decimal
+from email.message import EmailMessage
+import pytest
+
+# Test pure Python modules without importing Home Assistant runtime.
+pkg = types.ModuleType('utility_bills')
+pkg.__path__ = [str(Path(__file__).resolve().parents[1] / 'custom_components/utility_bills')]
+sys.modules['utility_bills'] = pkg
+from utility_bills.parsers import windtre, aqp, ParseError, share_cents, parse_message
+from utility_bills.ledger import ingest, totals, review, reimburse
+
+BODY = '''N° Cliente N°Bolletta Data Emissione 000001 9126000000001 05/11/2026
+Totale da pagare 100,15 € (05/12/2026)
+Consumi reali 150 kWh 01/10/2026 - 31/10/2026'''
+SUBJECT='La tua bolletta Luce: [9126000000001]'
+PAGE='''Acquedotto Pugliese   Fattura n. 00126000000001
+Del 01/12/2026   Scadenza 31/12/2026
+IMPORTO DA PAGARE    € 100,15   Dati fiscali
+
+entro il 31/12/2026
+Periodo dal 01/09/2026 al 01/12/2026 - Conguaglio e Acconto
+Totale fattura € 100,15'''
+
+def test_windtre():
+    r=windtre(SUBJECT,BODY)
+    assert (r['amount_cents'],r['due'],r['period_start'],r['consumption'])==(10015,'2026-12-05','2026-10-01','150')
+
+def test_gas():
+    r=windtre(SUBJECT.replace('Luce','Gas'),BODY.replace('reali 150 kWh','stimati 12 Smc'))
+    assert (r['utility'],r['reading_type'],r['consumption_unit'])==('gas','stimati','Smc')
+
+def test_aqp():
+    r=aqp('MyAQP - Fattura Online n. 00126000000001',PAGE)
+    assert (r['amount_cents'],r['due'],r['reading_type'])==(10015,'2026-12-31','Conguaglio e Acconto')
+
+def test_aqp_conflict():
+    with pytest.raises(ParseError): aqp('AQP Facile - Fattura Online',PAGE.replace('Totale fattura € 100,15','Totale fattura € 110,15'))
+
+def test_missing_fields():
+    with pytest.raises(ParseError): windtre(SUBJECT,BODY.replace('Totale da pagare','Importo diverso'))
+
+def test_email():
+    msg=EmailMessage(); msg['Subject']=SUBJECT; msg.set_content(BODY); msg.add_attachment(b'%PDF-test',maintype='application',subtype='pdf',filename='invoice.pdf')
+    r,pdf=parse_message(msg.as_bytes()); assert r['amount_cents']==10015 and pdf==b'%PDF-test'
+
+def test_html_email():
+    msg=EmailMessage(); msg['Subject']=SUBJECT; msg.set_content('<html><body>'+BODY.replace('\n','<br>')+'</body></html>',subtype='html'); msg.add_attachment(b'%PDF-test',maintype='application',subtype='pdf',filename='invoice.pdf')
+    assert parse_message(msg.as_bytes())[0]['amount_cents']==10015
+
+def test_ledger():
+    r=windtre(SUBJECT,BODY); ledger={}
+    assert ingest(ledger,r,50)
+    assert not ingest(ledger,r,100)
+    k=next(iter(ledger))
+    assert totals(ledger)['review']==5008 and totals(ledger)['outstanding']==0
+    review(ledger,k,'approved'); reimburse(ledger,k,1000)
+    assert totals(ledger)['outstanding']==4008
+    with pytest.raises(ValueError): reimburse(ledger,k,5009)
+    with pytest.raises(ValueError): review(ledger,k,'excluded')
+    reimburse(ledger,k,5008); assert totals(ledger)['outstanding']==0
+
+def test_unsupported():
+    msg=EmailMessage(); msg['Subject']='Completamento Operazione'; msg.set_content('OTP')
+    with pytest.raises(ParseError): parse_message(msg.as_bytes())
+
+def test_rounding():
+    assert share_cents(10015,50)==5008

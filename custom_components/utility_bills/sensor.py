@@ -1,0 +1,36 @@
+from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from .ledger import totals
+
+SENSORS = {'outstanding':'Outstanding','review':'Pending review','reimbursed':'Reimbursed','count':'Invoice count','review_count':'Review count','errors':'Import errors'}
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities(BillsSensor(entry.runtime_data,entry.entry_id,key,label) for key,label in SENSORS.items())
+
+class BillsSensor(CoordinatorEntity,SensorEntity):
+    _attr_has_entity_name = True
+    def __init__(self, coordinator, entry_id, key, label):
+        super().__init__(coordinator)
+        self.key=key
+        self._attr_name=label
+        self._attr_unique_id=f'{entry_id}_{key}'
+        self._attr_device_info={'identifiers':{('utility_bills',entry_id)},'name':'Utility Bills','manufacturer':'Utility Bills'}
+        if key in ('outstanding','review','reimbursed'):
+            self._attr_device_class=SensorDeviceClass.MONETARY
+            self._attr_native_unit_of_measurement='EUR'
+            self._attr_suggested_display_precision=2
+
+    @property
+    def native_value(self):
+        data=self.coordinator.data
+        if self.key=='errors':
+            return data['errors']
+        value=totals(data['invoices'])[self.key]
+        return value/100 if self.key in ('outstanding','review','reimbursed') else value
+
+    @property
+    def extra_state_attributes(self):
+        if self.key!='count':
+            return None
+        records=sorted(self.coordinator.data['invoices'].values(),key=lambda x:x['issued'],reverse=True)
+        return {'recent_invoices':[{k:v for k,v in r.items() if k!='document'} for r in records[:25]]}

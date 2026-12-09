@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Utility Bills",
+        "description": "Crea una etichetta Gmail dedicata e includi solo le fatture delle utenze interessate.",
+        "data": {
+          "email": "Indirizzo Gmail",
+          "password": "Password per app",
+          "folder": "Etichetta Gmail",
+          "start_date": "Importa email a partire dal",
+          "electricity": "Quota luce (%)",
+          "gas": "Quota gas (%)",
+          "water": "Quota acqua (%)",
+          "condominium": "Quota condominio (%)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Connessione o apertura etichetta Gmail non riuscita."
+    },
+    "abort": {
+      "single_instance_allowed": "È supportata una sola configurazione."
+    }
+  }
+}

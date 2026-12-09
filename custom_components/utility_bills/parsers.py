@@ -1,0 +1,121 @@
+"""Deterministic Italian invoice parsers; no network or Home Assistant imports."""
+import re
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+from io import BytesIO
+from html.parser import HTMLParser
+from email import policy
+from email.parser import BytesParser
+from pypdf import PdfReader
+
+DATE = r"\d{2}/\d{2}/\d{4}"
+MONEY = r"-?\d+(?:\.\d{3})*,\d{2}"
+
+class ParseError(ValueError):
+    """An invoice cannot be safely interpreted."""
+
+class _HTML(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.skip = 0
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style'):
+            self.skip += 1
+    def handle_endtag(self, tag):
+        if tag in ('script', 'style') and self.skip:
+            self.skip -= 1
+        if tag in ('td','tr','p','div','br'):
+            self.parts.append(' ')
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
+
+
+def _get(pattern, text):
+    match = re.search(pattern, text, re.I)
+    if not match:
+        raise ParseError('Required field not found')
+    return match.group(1)
+
+
+def iso(value):
+    return datetime.strptime(value, '%d/%m/%Y').date().isoformat()
+
+
+def cents(value):
+    return int(Decimal(value.replace('.', '').replace(',', '.')) * 100)
+
+
+def share_cents(amount, percent):
+    return int((Decimal(amount) * Decimal(str(percent)) / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+
+def _record(provider, utility, number, issued, due, start, end, amount, **extra):
+    if start > end:
+        raise ParseError('Invalid billing period')
+    return dict(provider=provider, utility=utility, number=number, issued=issued, due=due,
+                period_start=start, period_end=end, amount_cents=amount, **extra)
+
+
+def windtre(subject, body):
+    match = re.fullmatch(r'La tua bolletta\s+(Luce|Gas)\s*:\s*\[([0-9]+)\]', subject.strip(), re.I)
+    if not match:
+        raise ParseError('Unsupported WindTre subject')
+    utility = {'luce':'electricity', 'gas':'gas'}[match[1].lower()]
+    text = ' '.join(body.split())
+    amount = cents(_get(r'Totale da pagare\s+(?:€\s*)?('+MONEY+r')\s*€?', text))
+    due = iso(_get(r'Totale da pagare\s+(?:€\s*)?'+MONEY+r'\s*€?\s*\(('+DATE+r')\)', text))
+    issued = iso(_get(r'\b'+re.escape(match[2])+r'\s+('+DATE+r')', text))
+    period = re.search(r'('+DATE+r')\s*[-–]\s*('+DATE+r')', text)
+    if not period:
+        raise ParseError('Missing billing period')
+    usage = re.search(r'Consumi\s+(reali|stimati)\s+([\d.,]+)\s*(kWh|Smc)', text, re.I)
+    return _record('windtre', utility, match[2], issued, due, iso(period[1]), iso(period[2]), amount,
+                   consumption=usage[2] if usage else None, consumption_unit=usage[3] if usage else None,
+                   reading_type=usage[1].lower() if usage else None)
+
+
+def aqp(subject, page):
+    if not re.match(r'(?:MyAQP|AQP Facile)\s*-\s*Fattura Online', subject, re.I):
+        raise ParseError('Unsupported AQP subject')
+    if not re.search(r'Acquedotto Pugliese', page, re.I):
+        raise ParseError('Unexpected PDF issuer')
+    number = _get(r'Fattura n\.\s*(\d+)', page)
+    issued = iso(_get(r'\bDel\s+('+DATE+r')', page))
+    due = iso(_get(r'IMPORTO DA PAGARE[^\n]*\n(?:[ \t]*\n){0,3}[^\n]*?entro il\s+('+DATE+r')', page))
+    if due != iso(_get(r'Scadenza\s+('+DATE+r')', page)):
+        raise ParseError('Conflicting due dates')
+    amount = cents(_get(r'IMPORTO DA PAGARE\s*€\s*('+MONEY+r')', page))
+    total = cents(_get(r'Totale fattura\s*€\s*('+MONEY+r')', page))
+    if amount != total:
+        raise ParseError('Amount due differs from invoice total; manual review required')
+    period = re.search(r'Periodo dal\s+('+DATE+r')\s+al\s+('+DATE+r')\s*-\s*([^\n]+)', page, re.I)
+    if not period:
+        raise ParseError('Missing billing period')
+    return _record('aqp', 'water', number, issued, due, iso(period[1]), iso(period[2]), amount,
+                   reading_type=period[3].strip())
+
+
+def parse_message(raw):
+    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    subject = str(msg['Subject'] or '')
+    if not re.match(r'(?:La tua bolletta\s+(?:Luce|Gas)\s*:|(?:MyAQP|AQP Facile)\s*-\s*Fattura Online)', subject, re.I):
+        raise ParseError('Unsupported message (including Edison until validated)')
+    pdfs = [p.get_payload(decode=True) for p in msg.iter_attachments() if p.get_content_type() == 'application/pdf']
+    pdfs = [p for p in pdfs if p and p.startswith(b'%PDF-')]
+    if len(pdfs) != 1 or len(pdfs[0]) > 15_000_000:
+        raise ParseError('Expected exactly one PDF under 15 MB')
+    pdf = pdfs[0]
+    if re.match(r'La tua bolletta', subject, re.I):
+        part = msg.get_body(preferencelist=('plain','html'))
+        if not part:
+            raise ParseError('Missing message body')
+        body = part.get_content()
+        if part.get_content_type() == 'text/html':
+            parser = _HTML(); parser.feed(body); body = ' '.join(parser.parts)
+        result = windtre(subject, body)
+    else:
+        page = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode='layout')
+        result = aqp(subject, page)
+    return result, pdf

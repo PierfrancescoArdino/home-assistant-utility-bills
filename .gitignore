@@ -1,6 +1,7 @@
 __pycache__/
 .pytest_cache/
-*.py[cod]
 .venv/
-.env
 *.pdf
+*.eml
+.env
+*.zip

@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Utility Bills",
+        "description": "Create a dedicated Gmail label and include only invoices for the selected property.",
+        "data": {
+          "email": "Gmail address",
+          "password": "App password",
+          "folder": "Gmail label",
+          "start_date": "Import emails since",
+          "electricity": "Electricity share (%)",
+          "gas": "Gas share (%)",
+          "water": "Water share (%)",
+          "condominium": "Condominium share (%)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect or open the Gmail label."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one configuration is supported."
+    }
+  }
+}

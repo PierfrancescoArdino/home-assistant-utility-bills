@@ -1,1 +1,61 @@
-# home-assistant-utility-bills
+# Utility Bills for Home Assistant
+
+Early prototype (0.1.0): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+
+## Status
+
+- WindTre electricity/gas: email body and one PDF attachment, amount, dates, usage and reading type.
+- Acquedotto Pugliese (AQP): first PDF page, amount, invoice number, issue and due dates, billing period and adjustment type. Overlapping periods caused by adjustments are allowed; identity is provider + utility + invoice number.
+- Edison: not yet supported; unsupported emails are recorded as import errors, never converted into amounts.
+- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No dashboard card, automatic notifications, multi-property support or editing of configuration through options flow yet.
+- Tested independently with synthetic fixtures and compile checks; not yet integration-tested on a live Home Assistant instance.
+
+## Prepare Gmail
+
+1. Enable 2-step verification and create an app password at https://myaccount.google.com/apppasswords. Enter the password only in Home Assistant, not in GitHub or chat.
+2. Create an ASCII Gmail label, e.g. `Bollette`. Apply it **only** to the correct property and contracts. In Gmail, create filters using the exact verified supplier senders and invoice subjects plus contract/address constraints where possible. WindTre subjects start with `La tua bolletta Luce:` or `La tua bolletta Gas:`; AQP subjects start with `MyAQP - Fattura Online` or `AQP Facile - Fattura Online`. Do not label OTPs, promotional emails, reminders or unrelated supplies. Apply filters to relevant historical conversations as needed. Edison invoices can be labeled after the parser is available.
+3. Choose a start date appropriate to the tenant's occupancy. The date filters received email, not invoice period. Review bills that overlap occupancy dates manually.
+
+The integration selects only the configured label, uses TLS IMAP, and uses `BODY.PEEK[]` and read-only mailbox access so no messages are marked read, moved, deleted or sent. Gmail app passwords grant broad mailbox access, however; consider a dedicated invoice-only mailbox for stronger isolation. Home Assistant stores config entry credentials locally; protect the config directory and backups. Never publish your PDFs, EMLs or credentials.
+
+## Install (custom repository)
+
+When the source has been pushed to GitHub: HACS → Custom repositories → add `https://github.com/PierfrancescoArdino/home-assistant-utility-bills` as Integration, download the default branch and restart Home Assistant. Alternatively copy `custom_components/utility_bills` into the HA configuration directory's `custom_components` directory, then restart. This is a development build, not a published HACS catalog release.
+
+Settings → Devices & services → Add integration → Utility Bills. Set your Gmail address, app password, Gmail label, start date and percentages (defaults electricity 100, gas 100, water 50, condominium 50). Only one config entry is supported. Import runs every 15 minutes, at most 25 messages per batch; call `utility_bills.sync` to request another batch. Authentication or label failures abort setup. An import error is counted and can be requeued via `utility_bills.retry_failed`; investigate incorrect labels or unsupported formats first.
+
+## Ledger and reimbursement
+
+Sensors show `Outstanding`, `Pending review`, `Reimbursed`, `Invoice count`, `Review count`, and `Import errors`. The invoice count sensor includes up to 25 recent invoices in `recent_invoices` with each record's `key`. They are intentionally not exposed as downloadable public URLs. Each invoice has a percentage snapshot, so future logic must not silently change old shares.
+
+To approve an invoice after checking the original amount, contract and occupancy:
+
+```yaml
+action: utility_bills.review_bill
+data:
+  invoice: "windtre:electricity:9126000000001"
+  decision: approved
+```
+
+To record a reimbursement (total received for that invoice, not an increment):
+
+```yaml
+action: utility_bills.set_reimbursement
+data:
+  invoice: "windtre:electricity:9126000000001"
+  amount: 25.00
+```
+
+Historical invoices already fully reimbursed can be approved and then set to their exact share, or excluded if not relevant. Negative credits reduce the approved balance; they are not reimbursed as positive invoices. Unsupported credit formats are flagged for manual review. No bank payment or tenant message is performed.
+
+Data lives in HA's private storage `utility_bills.<entry_id>` and PDFs in `utility_bills_documents/<entry_id>/` inside the config directory, outside `www`. Back up both before reinstallation; do not delete the integration entry to change settings (a new entry gets a new archive ID). The prototype has no archive migration or full-history UI yet. Recent invoice attributes can be recorded by HA; optionally exclude that sensor from Recorder if desired.
+
+## Development
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python -m compileall -q custom_components
+```
+
+Only synthetic test data is committed. A live test against the target HA Core version and actual IMAP connection is required before relying on totals. A parser should never assume a missing amount is zero; compare invoice totals and due amounts when available and flag mismatches. Add source fixtures only after anonymization.
