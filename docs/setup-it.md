@@ -51,3 +51,15 @@ Creare una dashboard riservata agli amministratori, con card Tile per i sei sens
 ## Aggiornamento 0.1.2
 
 Le vecchie fatture AQP possono arrivare come allegati `application/octet-stream` anziché `application/pdf`. Sono ora accettate se il nome termina in `.pdf` e i byte iniziali corrispondono alla firma PDF. Dopo aggiornamento e riavvio, eseguire `utility_bills.retry_failed` per riprovare gli import falliti; le fatture già archiviate non vengono duplicate.
+
+## 0.2.0 — forniture configurabili
+
+La configurazione iniziale richiede solo i dati della posta e la data di importazione. Da Utility Bills → Configura si accede a Impostazioni importazione, Aggiungi fornitura e Modifica o disattiva fornitura. Per ogni fornitura impostare nome, immobile (etichetta facoltativa), codice fornitore, tipo, identificativo esatto, percentuale da 0 a 100 (due decimali, es. 50.25) e stato attivo. Non occorre modificare YAML o codice per aggiungere altre utenze. I parser attuali riconoscono windtre/electricity (POD), windtre/gas (PDR) e aqp/water (contratto). Edison richiede ancora il parser.
+
+### Migrazione
+
+Prima dell'aggiornamento annotare conteggi e totali e predisporre un backup HA. La migrazione conserva ogni fattura, quota, stato, rimborso, PDF, UID già visto ed errore. Un'istantanea privata del registro precedente viene salvata automaticamente con suffisso .pre_020. Le forniture riconoscibili nei PDF storici diventano proposte inattive con identificativo e vecchia percentuale precompilati. Verificare e attivare ogni proposta. I vecchi campi rimangono internamente solo per compatibilità con il rollback, non sono più usati per le nuove fatture.
+
+Un contratto non riconosciuto è da assegnare (non è una fattura gratuita); l'importo originale rimane disponibile e l'approvazione è bloccata finché non viene definita una quota. Una regola attiva assegna solo le nuove fatture e quelle in verifica ancora prive di quota. Le quote già calcolate non cambiano automaticamente. Disattivare una fornitura per archiviarla senza perdere lo storico.
+
+Per correggere una quota o assegnare una fornitura usare utility_bills.set_invoice_share e utility_bills.assign_supply (vedere README); solo per fatture in verifica e non rimborsate. Il nuovo sensore Unassigned invoices conta le fatture senza quota; Supplies contiene l'elenco delle forniture e i loro ID interni, non i codici di contratto. Verificare invariati i conteggi e gli importi dopo la migrazione e dopo un secondo reload. Il registro completo interattivo, lo storico delle revisioni, le regole per data, la rimozione e Drive restano nella roadmap.

@@ -10,7 +10,7 @@ def ingest(ledger, record, percent, document=None):
     key = invoice_key(record)
     if key in ledger:
         return False
-    ledger[key] = dict(record, key=key, percent=percent, share_cents=share_cents(record['amount_cents'],percent),
+    ledger[key] = dict(record, key=key, percent=percent, share_cents=share_cents(record['amount_cents'],percent) if percent is not None else 0,
                        reimbursed_cents=0, status='review', document=document)
     return True
 
@@ -27,6 +27,8 @@ def review(ledger, key, decision):
     r = ledger[key]
     if decision not in ('approved','excluded','review'):
         raise ValueError('Invalid decision')
+    if decision == 'approved' and r.get('percent') is None:
+        raise ValueError('Assign a supply or an explicit share before approval')
     if r['reimbursed_cents'] and decision != 'approved':
         raise ValueError('Remove reimbursement before changing status')
     r['status'] = decision

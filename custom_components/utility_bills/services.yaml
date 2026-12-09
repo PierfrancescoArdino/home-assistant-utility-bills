@@ -34,3 +34,37 @@ sync:
 retry_failed:
   name: Retry failed imports
   description: Requeue failed messages after correcting their contents or upgrading a parser.
+
+assign_supply:
+  name: Assign supply
+  description: Assign an active compatible supply to an unreimbursed review invoice. Existing allocated shares are retained unless Apply rule is selected.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:
+    supply_id:
+      required: true
+      selector:
+        text:
+    apply_rule:
+      default: false
+      selector:
+        boolean:
+set_invoice_share:
+  name: Set invoice share
+  description: Override the share of an unreimbursed invoice in review, without changing its supply rule.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:
+    percent:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.01
+          unit_of_measurement: "%"
+          mode: box

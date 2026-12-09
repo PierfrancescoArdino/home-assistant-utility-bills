@@ -2,6 +2,7 @@ import voluptuous as vol
 from decimal import Decimal, ROUND_HALF_UP
 from homeassistant.const import Platform
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.service import async_register_admin_service
 from .coordinator import BillsCoordinator
 
 DOMAIN = 'utility_bills'
@@ -26,6 +27,19 @@ async def async_setup_entry(hass, entry):
         except (KeyError,ValueError,ArithmeticError) as exc:
             raise HomeAssistantError('Invalid invoice or reimbursement') from exc
 
+    async def assign_supply(call):
+        try:
+            await coordinator.change_allocation(call.data['invoice'], supply_id=call.data['supply_id'],
+                                                apply_rule=call.data['apply_rule'])
+        except (KeyError, ValueError) as exc:
+            raise HomeAssistantError('Invalid supply assignment or invoice status') from exc
+
+    async def set_invoice_share(call):
+        try:
+            await coordinator.change_allocation(call.data['invoice'], percent=call.data['percent'])
+        except (KeyError, ValueError) as exc:
+            raise HomeAssistantError('Invalid invoice share or status') from exc
+
     async def sync(call):
         await coordinator.async_request_refresh()
 
@@ -36,6 +50,10 @@ async def async_setup_entry(hass, entry):
     hass.services.async_register(DOMAIN,'set_reimbursement',set_reimbursement,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('amount'):vol.All(vol.Coerce(float),vol.Range(min=0))}))
     hass.services.async_register(DOMAIN,'sync',sync)
     hass.services.async_register(DOMAIN,'retry_failed',retry)
+    async_register_admin_service(hass, DOMAIN,'assign_supply',assign_supply,schema=vol.Schema({
+        vol.Required('invoice'):str,vol.Required('supply_id'):str,vol.Optional('apply_rule',default=False):bool}))
+    async_register_admin_service(hass, DOMAIN,'set_invoice_share',set_invoice_share,schema=vol.Schema({
+        vol.Required('invoice'):str,vol.Required('percent'):vol.Any(str,int,float)}))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -45,6 +63,6 @@ async def _async_reload(hass, entry):
 async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    for service in ('review_bill','set_reimbursement','sync','retry_failed'):
+    for service in ('review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share'):
         hass.services.async_remove(DOMAIN,service)
     return True

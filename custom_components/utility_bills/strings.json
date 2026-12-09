@@ -3,16 +3,12 @@
     "step": {
       "user": {
         "title": "Utility Bills",
-        "description": "Create a dedicated Gmail label and include only invoices for the selected property.",
+        "description": "Configure email access. Manage supplies and allocation rules separately in Options.",
         "data": {
           "email": "Gmail address",
           "password": "App password",
           "folder": "Gmail label",
-          "start_date": "Import emails since",
-          "electricity": "Electricity share (%)",
-          "gas": "Gas share (%)",
-          "water": "Water share (%)",
-          "condominium": "Condominium share (%)"
+          "start_date": "Import emails since"
         }
       }
     },
@@ -26,16 +22,57 @@
   "options": {
     "step": {
       "init": {
+        "title": "Manage utility bills",
+        "menu_options": {
+          "import_settings": "Import settings",
+          "add_supply": "Add supply",
+          "choose_supply": "Edit or disable supply"
+        }
+      },
+      "import_settings": {
         "title": "Import settings",
-        "description": "Change the start date and shares for newly imported invoices. Existing records are preserved.",
         "data": {
-          "start_date": "Import emails since",
-          "electricity": "Electricity share (%)",
-          "gas": "Gas share (%)",
-          "water": "Water share (%)",
-          "condominium": "Condominium share (%)"
+          "start_date": "Import emails since"
+        }
+      },
+      "choose_supply": {
+        "title": "Select supply",
+        "data": {
+          "supply_id": "Supply"
+        }
+      },
+      "add_supply": {
+        "title": "New supply",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated invoices are unchanged. Disable a supply to archive it.",
+        "data": {
+          "name": "Supply name",
+          "provider": "Provider code (windtre, aqp, edison…)",
+          "utility": "Utility code (electricity, gas, water, condominium…)",
+          "contract_id": "Exact contract identifier (POD, PDR, contract number)",
+          "property": "Property",
+          "percent": "Tenant share (%) — e.g. 50.00",
+          "active": "Enable automatic matching"
+        }
+      },
+      "edit_supply": {
+        "title": "Edit supply",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated invoices are unchanged. Disable a supply to archive it.",
+        "data": {
+          "name": "Supply name",
+          "provider": "Provider code (windtre, aqp, edison…)",
+          "utility": "Utility code (electricity, gas, water, condominium…)",
+          "contract_id": "Exact contract identifier (POD, PDR, contract number)",
+          "property": "Property",
+          "percent": "Tenant share (%) — e.g. 50.00",
+          "active": "Enable automatic matching"
         }
       }
+    },
+    "error": {
+      "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to invoices cannot be changed."
+    },
+    "abort": {
+      "not_loaded": "The integration is not loaded."
     }
   }
 }

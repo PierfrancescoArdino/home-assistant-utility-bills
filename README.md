@@ -1,13 +1,13 @@
 # Utility Bills for Home Assistant
 
-Early prototype (0.1.2): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+Development version (0.2.0): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
 
 ## Status
 
 - WindTre electricity/gas: email body and one PDF attachment, amount, dates, usage and reading type.
 - Acquedotto Pugliese (AQP): first PDF page, amount, invoice number, issue and due dates, billing period and adjustment type. Overlapping periods caused by adjustments are allowed; identity is provider + utility + invoice number.
 - Edison: not yet supported; unsupported emails are recorded as import errors, never converted into amounts.
-- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No bundled interactive dashboard card, automatic notifications or multi-property support yet. The Configure options allow changing the import date and shares from version 0.1.1.
+- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No bundled interactive dashboard card, automatic notifications or multi-property support yet. The Configure menu now separates import settings from a dynamic supply registry. Existing invoice shares remain unchanged.
 - Tested with synthetic fixtures and compile checks; historical WindTre and AQP imports, options reload and review totals have also been smoke-tested on a live Home Assistant instance. Full end-to-end testing remains in progress.
 
 [Guida completa in italiano: Gmail, installazione, collaudo e rollback](docs/setup-it.md)
@@ -24,7 +24,7 @@ The integration selects only the configured label, uses TLS IMAP, and uses `BODY
 
 When the source has been pushed to GitHub: HACS → Custom repositories → add `https://github.com/PierfrancescoArdino/home-assistant-utility-bills` as Integration, download the default branch and restart Home Assistant. Alternatively copy `custom_components/utility_bills` into the HA configuration directory's `custom_components` directory, then restart. This is a development build, not a published HACS catalog release.
 
-Settings → Devices & services → Add integration → Utility Bills. Set your Gmail address, app password, Gmail label, start date and percentages (defaults electricity 100, gas 100, water 50, condominium 50). Only one config entry is supported. Import runs every 15 minutes, at most 25 messages per batch; call `utility_bills.sync` to request another batch. Authentication or label failures abort setup. An import error is counted and can be requeued via `utility_bills.retry_failed`; investigate incorrect labels or unsupported formats first.
+Settings → Devices & services → Add integration → Utility Bills. Set your Gmail address, app password, Gmail label and start date. Then use Configure to add or edit supplies and their allocation rules. Only one config entry is supported. Import runs every 15 minutes, at most 25 messages per batch; call `utility_bills.sync` to request another batch. Authentication or label failures abort setup. An import error is counted and can be requeued via `utility_bills.retry_failed`; investigate incorrect labels or unsupported formats first.
 
 ## Ledger and reimbursement
 
@@ -50,7 +50,7 @@ data:
 
 Historical invoices already fully reimbursed can be approved and then set to their exact share, or excluded if not relevant. Negative credits reduce the approved balance; they are not reimbursed as positive invoices. Unsupported credit formats are flagged for manual review. No bank payment or tenant message is performed.
 
-Data lives in HA's private storage `utility_bills.<entry_id>` and PDFs in `utility_bills_documents/<entry_id>/` inside the config directory, outside `www`. Back up both before reinstallation; do not delete the integration entry to change settings (a new entry gets a new archive ID). The prototype has no archive migration or full-history UI yet; change the date and shares via Configure, not by deleting the entry. Recent invoice attributes can be recorded by HA; optionally exclude that sensor from Recorder if desired.
+Data lives in HA's private storage `utility_bills.<entry_id>` and PDFs in `utility_bills_documents/<entry_id>/` inside the config directory, outside `www`. Back up both before reinstallation; do not delete the integration entry to change settings (a new entry gets a new archive ID). The additive 0.2 migration preserves the existing ledger and saves a private pre-migration copy; do not delete the entry. A complete historical management UI is still planned. Recent invoice attributes can be recorded by HA; optionally exclude that sensor from Recorder if desired.
 
 ## Development
 
@@ -72,4 +72,35 @@ Accept genuine PDF attachments sent as `application/octet-stream` when the filen
 
 ## Roadmap
 
-See [the proposed design](docs/roadmap.md) for user-defined supplies and allocation rules, full invoice management and optional Google Drive export. These features are not implemented in 0.1.2.
+See [the proposed design](docs/roadmap.md) for user-defined supplies and allocation rules, full invoice management and optional Google Drive export. Dynamic supplies and invoice share overrides are implemented in 0.2.0. Full invoice management and Drive export remain planned.
+
+## 0.2.0 — configurable supplies
+
+New installations no longer ask for fixed electricity, gas, water or condominium percentages. Configure → Add supply / Edit or disable supply manages a persistent, user-defined registry of supply names, property labels, provider and utility codes, exact contract identifiers, default shares (up to two decimal places) and active state. For current parsers use `windtre/electricity` with POD, `windtre/gas` with PDR, or `aqp/water` with contract number. New provider codes can be stored but require a parser to import corresponding invoices.
+
+Existing installations migrate in place: stored PDFs are examined locally, historical contract groups generate inactive supply suggestions, and legacy percentages are used only as proposed defaults. Existing amounts, share cents, reimbursement state, document filenames, seen message UIDs and import errors are preserved. A private `utility_bills.<entry_id>.pre_020` Store snapshot of the old ledger is created before the first migration write. Old settings are retained internally only for rollback; no global percentages are used for allocation. Confirm each suggested supply in Configure, check its contract identifier, set a name/property and enable it. Unresolved old entries retain original shares and require manual assignment if desired.
+
+New invoices match only one active rule with an exact provider + utility + contract ID. Missing, ambiguous or unknown contracts remain unallocated in review; they are not zero-cost invoices and cannot be approved until a share is explicitly assigned. Activating a supply allocates matching unallocated review records; editing a default never changes already allocated records. Disabling a supply stops future matches without deleting historical records. Identity changes for a supply linked to history are rejected; create a new supply instead.
+
+Two extra sensors show Supplies and Unassigned invoices. Raw contract identifiers are not emitted in sensor attributes. Supply IDs are available in the Supplies sensor; use these in the new actions:
+
+```yaml
+action: utility_bills.assign_supply
+data:
+  invoice: "windtre:electricity:9126000000001"
+  supply_id: "<supply ID>"
+  apply_rule: false
+```
+
+This links a compatible active supply, retaining an existing allocation unless `apply_rule: true` is requested. Unallocated review invoices receive the supply default. Alternatively:
+
+```yaml
+action: utility_bills.set_invoice_share
+data:
+  invoice: "windtre:electricity:9126000000001"
+  percent: 35.50
+```
+
+Both actions require admin authorization and an unreimbursed invoice in review. Approved invoices must be explicitly reopened first. The stored percentage and cents are snapshots; `allocation_revision` counts explicit changes, but a full audit log and effective-dated rules are not implemented yet. Invoice approval, exclusion and reimbursement remain the existing actions. Full dashboard controls, deletion and Google Drive export remain future work.
+
+See [Italian setup guide](docs/setup-it.md) for migration and verification. Rollback must preserve the ledger and PDFs: back up Home Assistant before upgrading; do not delete or overwrite the live archive with the pre-migration snapshot after new changes have been recorded.

@@ -97,6 +97,30 @@ def aqp(subject, page):
                    reading_type=period[3].strip())
 
 
+def extract_contract(provider, utility, pdf):
+    """Best-effort exact identifiers from the original invoice, never email links."""
+    try:
+        reader = PdfReader(BytesIO(pdf))
+        found = set()
+        for page in reader.pages[:3]:
+            text = page.extract_text(extraction_mode='layout') or ''
+            if provider == 'windtre' and utility == 'electricity':
+                found.update(re.findall(r'\bIT\d{3}E[A-Z0-9]{8,9}\b', text, re.I))
+            elif provider == 'windtre' and utility == 'gas':
+                lines = text.splitlines()
+                for i, line in enumerate(lines):
+                    if re.search(r'\bPDR\s*:', line, re.I):
+                        context = line + '\n' + (lines[i+1] if i+1 < len(lines) else '')
+                        found.update(re.findall(r'(?<!\d)\d{14}(?!\d)', context))
+            elif provider == 'aqp' and utility == 'water':
+                found.update(re.findall(r'\bContratto[ \t]+(\d{6,20})\b', text, re.I))
+        found = {value.upper() for value in found}
+        return next(iter(found)) if len(found) == 1 else ''
+    except Exception:
+        # Valid invoices without readable identifiers still enter manual review.
+        return ''
+
+
 def parse_message(raw):
     msg = BytesParser(policy=policy.default).parsebytes(raw)
     subject = str(msg['Subject'] or '')
@@ -123,4 +147,5 @@ def parse_message(raw):
     else:
         page = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode='layout')
         result = aqp(subject, page)
+    result['contract_id'] = extract_contract(result['provider'], result['utility'], pdf)
     return result, pdf

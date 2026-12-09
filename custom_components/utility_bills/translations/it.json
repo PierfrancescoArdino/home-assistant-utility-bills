@@ -3,16 +3,12 @@
     "step": {
       "user": {
         "title": "Utility Bills",
-        "description": "Crea una etichetta Gmail dedicata e includi solo le fatture delle utenze interessate.",
+        "description": "Configura la posta. Le forniture e le quote si gestiscono separatamente dalle opzioni.",
         "data": {
           "email": "Indirizzo Gmail",
           "password": "Password per app",
           "folder": "Etichetta Gmail",
-          "start_date": "Importa email a partire dal",
-          "electricity": "Quota luce (%)",
-          "gas": "Quota gas (%)",
-          "water": "Quota acqua (%)",
-          "condominium": "Quota condominio (%)"
+          "start_date": "Importa email a partire dal"
         }
       }
     },
@@ -26,16 +22,57 @@
   "options": {
     "step": {
       "init": {
-        "title": "Impostazioni importazione",
-        "description": "Modifica la data iniziale e le quote per le nuove fatture. Le fatture già archiviate non vengono modificate.",
+        "title": "Gestione utenze",
+        "menu_options": {
+          "import_settings": "Impostazioni importazione",
+          "add_supply": "Aggiungi fornitura",
+          "choose_supply": "Modifica o disattiva fornitura"
+        }
+      },
+      "import_settings": {
+        "title": "Importazione",
         "data": {
-          "start_date": "Importa email a partire dal",
-          "electricity": "Quota luce (%)",
-          "gas": "Quota gas (%)",
-          "water": "Quota acqua (%)",
-          "condominium": "Quota condominio (%)"
+          "start_date": "Importa email a partire dal"
+        }
+      },
+      "choose_supply": {
+        "title": "Seleziona fornitura",
+        "data": {
+          "supply_id": "Fornitura"
+        }
+      },
+      "add_supply": {
+        "title": "Nuova fornitura",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le fatture già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "data": {
+          "name": "Nome fornitura",
+          "provider": "Codice fornitore (windtre, aqp, edison…)",
+          "utility": "Tipo (electricity, gas, water, condominium…)",
+          "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
+          "property": "Immobile",
+          "percent": "Quota inquilino (%) — es. 50.00",
+          "active": "Attiva associazione automatica"
+        }
+      },
+      "edit_supply": {
+        "title": "Modifica fornitura",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le fatture già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "data": {
+          "name": "Nome fornitura",
+          "provider": "Codice fornitore (windtre, aqp, edison…)",
+          "utility": "Tipo (electricity, gas, water, condominium…)",
+          "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
+          "property": "Immobile",
+          "percent": "Quota inquilino (%) — es. 50.00",
+          "active": "Attiva associazione automatica"
         }
       }
+    },
+    "error": {
+      "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a fatture."
+    },
+    "abort": {
+      "not_loaded": "L'integrazione non è caricata."
     }
   }
 }
