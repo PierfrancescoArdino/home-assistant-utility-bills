@@ -43,3 +43,7 @@ Per aggiornare, usare il Marketplace, quindi riavviare se richiesto. Per un roll
 ## Aggiornamento 0.1.1
 
 Impostazioni → Dispositivi e servizi → Utility Bills → Configura: modificare la data iniziale di ricezione e le quote delle nuove fatture senza cancellare l'entry. Le quote già archiviate restano immutate. Il sensore Invoice count espone `import_since` e `mailbox_label`. Se il conteggio è zero e non vi sono errori, verificare data ed etichetta, estendere la data e avviare `utility_bills.sync`.
+
+## Dashboard di esempio
+
+Creare una dashboard riservata agli amministratori, con card Tile per i sei sensori dell'integrazione, azioni `utility_bills.sync` e `utility_bills.retry_failed`, e un registro Markdown basato sull'attributo `recent_invoices` del sensore Invoice count (ultime 25 fatture). Per approvare e registrare rimborsi usare le azioni documentate nel README. Una dashboard completa con controlli per singola fattura è ancora da implementare. Non esporre pubblicamente dati di fatturazione o PDF.
