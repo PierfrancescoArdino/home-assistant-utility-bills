@@ -141,7 +141,8 @@ def query(db, *, status='active', supply='', year='', search='', property_id='',
             continue
         if year and not row['issued'].startswith(year+'-'):
             continue
-        name=db['supplies'].get(row.get('supply_id'),{}).get('name','')
+        supply_info=db['supplies'].get(row.get('supply_id'),{})
+        name=' '.join((supply_info.get('name',''),supply_info.get('comment',''),canonical_utility(row['utility'])))
         if search and search not in ' '.join(str(row.get(k,'')) for k in
             ('number','provider','utility','issued','period_start','period_end')).casefold() and search not in name.casefold():
             continue

@@ -85,3 +85,17 @@ def test_unknown_property_and_duplicate_primary():
     props=registry()['properties']
     for links in ({'tenant':'10'},{'missing':'10'},{'owner':'51'}):
         with pytest.raises(ValueError): validate_links('tenant','50',links,props)
+
+def test_rounding_full_allocation_and_historical_immutability():
+    db=registry()
+    db['properties']['third']={'name':'Third','active':True}
+    save_supply(db,supply(percent='33.33',shared_properties={'owner':'33.33','third':'33.34'}))
+    row=add(db,invoice(amount_cents=1))
+    assert row['share_cents']+sum(x['cost_cents'] for x in row['shared_costs'].values())==1
+    db=registry();db['properties']['third']={'name':'Third','active':True}
+    save_supply(db,supply(percent='33.33',shared_properties={'owner':'33.33'}))
+    row=add(db,invoice(amount_cents=2))
+    original=deepcopy(row['shared_costs']['owner'])
+    apply_links(row,{'owner':'33.33','third':'33.34'},db['properties'])
+    assert row['shared_costs']['owner']==original
+    assert row['share_cents']+sum(x['cost_cents'] for x in row['shared_costs'].values())==2

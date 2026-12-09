@@ -1,6 +1,6 @@
 """Shared expense allocations. One recoverable share; additional properties are own costs."""
 from copy import deepcopy
-from decimal import Decimal
+from decimal import Decimal, ROUND_FLOOR
 from .parsers import share_cents
 
 TYPES=('electricity','gas','water','phone')
@@ -21,26 +21,52 @@ def validate_links(primary, percent, links, properties):
     return result
 
 def expense_snapshot(row, links):
-    """Preserve recoverable cents; distribute rounding residue to the last shares.
-    A secondary expense never becomes an additional tenant debt.
-    """
+    """Preserve recoverable cents and apportion secondary cents deterministically."""
     primary=row.get('percent')
-    if primary is None:
+    if primary is None or not links:
         return {}
     total=row['amount_cents']
-    remaining=abs(total)-abs(row['share_cents'])
-    result={}
-    for pid,pct in sorted(links.items()):
-        cents=share_cents(total,pct)
-        if abs(cents)>max(0,remaining):
-            cents=(-1 if total<0 else 1)*max(0,remaining)
-        remaining-=abs(cents)
-        result[pid]={'percent':pct,'cost_cents':cents}
-    return result
+    remaining=max(0,abs(total)-abs(row['share_cents']))
+    percent=sum((Decimal(v) for v in links.values()),Decimal(0))
+    target=remaining if Decimal(str(primary))+percent==100 else min(remaining,abs(share_cents(total,percent)))
+    quotas={pid:Decimal(abs(total))*Decimal(pct)/100 for pid,pct in links.items()}
+    allocated={pid:int(q.to_integral_value(rounding=ROUND_FLOOR)) for pid,q in quotas.items()}
+    residue=target-sum(allocated.values())
+    order=sorted(quotas,key=lambda pid:(-(quotas[pid]-allocated[pid]),pid))
+    for pid in order:
+        if residue<=0:
+            break
+        allocated[pid]+=1
+        residue-=1
+    # Guard against legacy rounded shares which exceed their exact fraction.
+    if residue<0:
+        for pid in reversed(order):
+            reduction=min(allocated[pid],-residue)
+            allocated[pid]-=reduction
+            residue+=reduction
+            if residue==0:
+                break
+    sign=-1 if total<0 else 1
+    return {pid:{'percent':pct,'cost_cents':sign*allocated[pid]} for pid,pct in links.items()}
 
 def apply_links(row, links, properties):
+    """Historical additions never recalculate previously saved expense cents."""
     links=validate_links(row.get('property_id',''),row.get('percent'),links,properties)
-    row['shared_costs']=expense_snapshot(row,links)
+    previous=deepcopy(row.get('shared_costs',{}))
+    if any(pid not in links or Decimal(v['percent'])!=Decimal(links[pid]) for pid,v in previous.items()):
+        raise ValueError('Historical expense shares cannot be changed through this operation')
+    pending={pid:pct for pid,pct in links.items() if pid not in previous}
+    if not pending or row.get('percent') is None:
+        return
+    total=row['amount_cents']
+    remaining=max(0,abs(total)-abs(row['share_cents'])-sum(abs(v['cost_cents']) for v in previous.values()))
+    total_percent=Decimal(str(row['percent']))+sum((Decimal(v) for v in links.values()),Decimal(0))
+    sign=-1 if total<0 else 1
+    for i,(pid,pct) in enumerate(sorted(pending.items())):
+        cost=remaining if total_percent==100 and i==len(pending)-1 else min(remaining,abs(share_cents(total,pct)))
+        previous[pid]={'percent':pct,'cost_cents':sign*cost}
+        remaining-=cost
+    row['shared_costs']=previous
 
 def belongs(row,pid):
     if not pid:

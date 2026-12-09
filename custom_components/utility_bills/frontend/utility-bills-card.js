@@ -77,7 +77,7 @@ class UtilityBillsCard extends HTMLElement {
   }
   invoice(inv){
     const box=this.el('article','','invoice'),head=this.el('button','','invoice-head'),left=this.el('div'),right=this.el('div','','right');
-    const supply=this.result.supplies.find(s=>s.id===inv.supply_id);const property=this.result.properties?.find(p=>p.id===inv.property_id);
+    const supply=this.result.supplies.find(s=>s.id===inv.supply_id);const property=this.result.properties?.find(p=>p.id===(inv.view_cost_only?this.propertyId:inv.property_id));
     left.append(this.el('strong',(supply?this.supplyName(supply):inv.provider.toUpperCase()+' · '+this.typeName(inv.utility))),this.el('div',inv.issued+' · '+inv.number+(property?' · '+property.name:''),'muted'),this.el('div',this.t(this.status==='removed'?'removed':inv.archived?'archive':inv.status),'pill'));
     right.append(this.el('div',inv.view_cost_only?money(inv.view_cost_cents):inv.percent==null?'—':money(inv.share_cents),'amount'),this.el('div',inv.view_cost_only?inv.view_percent+'% · '+this.t('costOnly'):inv.percent==null?this.t('unassigned'):inv.percent+'% · '+money(inv.amount_cents),'muted'));
     head.type='button';head.append(left,right);head.setAttribute('aria-expanded',String(this.openKey===inv.key));
@@ -101,7 +101,7 @@ class UtilityBillsCard extends HTMLElement {
     else if(inv.status==='review'){
       const fields=this.el('div','','fields'),share=this.field(this.t('override'),inv.percent??'');share.input.inputMode='decimal';fields.append(share.root);
       fields.append(this.button(this.t('applyShare'),()=>this.change(inv,'allocation',{percent:share.input.value.replace(',','.')})));
-      const compatible=this.result.supplies.filter(s=>s.active&&s.provider===inv.provider&&s.utility===inv.utility);
+      const compatible=this.result.supplies.filter(s=>s.active&&s.provider===inv.provider&&this.typeName(s.utility)===this.typeName(inv.utility));
       if(compatible.length){const s=this.select([['',this.t('choose')],...compatible.map(x=>[x.id,this.supplyName(x)])],inv.supply_id||'',()=>{});fields.append(s,this.button(this.t('assign'),()=>{if(s.value)this.change(inv,'allocation',{supply_id:s.value,apply_rule:false});}),this.button(this.t('applyRule'),()=>{if(s.value)this.change(inv,'allocation',{supply_id:s.value,apply_rule:true});}));}
       box.append(fields);if(inv.percent!=null)a.append(this.button(this.t('approve'),()=>this.change(inv,'review',{decision:'approved'},this.t('confirmApprove')),'primary'));
       a.append(this.button(this.t('exclude'),()=>this.change(inv,'review',{decision:'excluded'})));
