@@ -1,4 +1,4 @@
-"""Read only the dedicated Gmail label using IMAP over TLS."""
+"""Read only the configured mailbox folder using IMAP over TLS."""
 import imaplib
 import ssl
 from contextlib import contextmanager
@@ -7,9 +7,12 @@ from datetime import date
 
 @contextmanager
 def connect(config):
-    client = imaplib.IMAP4_SSL('imap.gmail.com', 993, ssl_context=ssl.create_default_context(), timeout=30)
+    client = imaplib.IMAP4_SSL(config.get('host','imap.gmail.com'), config.get('port',993), ssl_context=ssl.create_default_context(), timeout=30)
     try:
-        client.login(config['email'], config['password'].replace(' ', ''))
+        password = config['password']
+        if config.get('gmail_app_password', config.get('host','imap.gmail.com')=='imap.gmail.com'):
+            password = password.replace(' ', '')
+        client.login(config['email'], password)
         folder = config['folder']
         if not folder.isascii() or any(c in folder for c in '\r\n"\\'):
             raise ValueError('Use an ASCII label without quotes or backslashes')

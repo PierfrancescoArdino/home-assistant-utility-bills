@@ -8,7 +8,9 @@
           "email": "Indirizzo Gmail",
           "password": "Password per app",
           "folder": "Etichetta Gmail",
-          "start_date": "Importa email a partire dal"
+          "start_date": "Importa email a partire dal",
+          "host": "Server IMAP",
+          "port": "Porta TLS"
         }
       }
     },
@@ -24,15 +26,12 @@
       "init": {
         "title": "Gestione utenze",
         "menu_options": {
-          "import_settings": "Impostazioni importazione",
           "add_supply": "Aggiungi fornitura",
-          "choose_supply": "Modifica o disattiva fornitura"
-        }
-      },
-      "import_settings": {
-        "title": "Importazione",
-        "data": {
-          "start_date": "Importa email a partire dal"
+          "choose_supply": "Modifica o disattiva fornitura",
+          "add_source": "Aggiungi sorgente email",
+          "choose_source": "Modifica o disattiva sorgente email",
+          "add_property": "Aggiungi immobile",
+          "choose_property": "Modifica immobile"
         }
       },
       "choose_supply": {
@@ -49,9 +48,10 @@
           "provider": "Codice fornitore (windtre, aqp, edison…)",
           "utility": "Tipo (electricity, gas, water, condominium…)",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
-          "property": "Immobile",
           "percent": "Quota inquilino (%) — es. 50.00",
-          "active": "Attiva associazione automatica"
+          "active": "Attiva associazione automatica",
+          "property_id": "Immobile",
+          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)"
         }
       },
       "edit_supply": {
@@ -62,14 +62,73 @@
           "provider": "Codice fornitore (windtre, aqp, edison…)",
           "utility": "Tipo (electricity, gas, water, condominium…)",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
-          "property": "Immobile",
           "percent": "Quota inquilino (%) — es. 50.00",
-          "active": "Attiva associazione automatica"
+          "active": "Attiva associazione automatica",
+          "property_id": "Immobile",
+          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)"
+        }
+      },
+      "add_source": {
+        "title": "Sorgente email",
+        "description": "Connessione IMAP TLS. Per cambiare server, account o cartella aggiungi una nuova sorgente e disattiva la vecchia.",
+        "data": {
+          "name": "Nome sorgente",
+          "host": "Server IMAP",
+          "port": "Porta TLS",
+          "email": "Nome utente email",
+          "password": "Password (vuoto per mantenere quella attuale)",
+          "folder": "Cartella IMAP",
+          "start_date": "Importa email a partire dal",
+          "gmail_app_password": "Rimuovi spazi dalla password per app Gmail",
+          "active": "Sorgente attiva"
+        }
+      },
+      "edit_source": {
+        "title": "Sorgente email",
+        "description": "Connessione IMAP TLS. Per cambiare server, account o cartella aggiungi una nuova sorgente e disattiva la vecchia.",
+        "data": {
+          "name": "Nome sorgente",
+          "host": "Server IMAP",
+          "port": "Porta TLS",
+          "email": "Nome utente email",
+          "password": "Password (vuoto per mantenere quella attuale)",
+          "folder": "Cartella IMAP",
+          "start_date": "Importa email a partire dal",
+          "gmail_app_password": "Rimuovi spazi dalla password per app Gmail",
+          "active": "Sorgente attiva"
+        }
+      },
+      "choose_source": {
+        "title": "Seleziona sorgente",
+        "data": {
+          "source_id": "Sorgente"
+        }
+      },
+      "add_property": {
+        "title": "Immobile",
+        "data": {
+          "name": "Nome immobile",
+          "active": "Attivo"
+        }
+      },
+      "edit_property": {
+        "title": "Immobile",
+        "data": {
+          "name": "Nome immobile",
+          "active": "Attivo"
+        }
+      },
+      "choose_property": {
+        "title": "Seleziona immobile",
+        "data": {
+          "property_id": "Immobile"
         }
       }
     },
     "error": {
-      "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a fatture."
+      "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a fatture.",
+      "invalid_source": "Controlla credenziali, server, cartella e sorgenti duplicate.",
+      "invalid_property": "Nome non valido o duplicato."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata."

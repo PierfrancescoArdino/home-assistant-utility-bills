@@ -8,7 +8,9 @@
           "email": "Gmail address",
           "password": "App password",
           "folder": "Gmail label",
-          "start_date": "Import emails since"
+          "start_date": "Import emails since",
+          "host": "IMAP server",
+          "port": "TLS port"
         }
       }
     },
@@ -24,15 +26,12 @@
       "init": {
         "title": "Manage utility bills",
         "menu_options": {
-          "import_settings": "Import settings",
           "add_supply": "Add supply",
-          "choose_supply": "Edit or disable supply"
-        }
-      },
-      "import_settings": {
-        "title": "Import settings",
-        "data": {
-          "start_date": "Import emails since"
+          "choose_supply": "Edit or disable supply",
+          "add_source": "Add email source",
+          "choose_source": "Edit or disable email source",
+          "add_property": "Add property",
+          "choose_property": "Edit property"
         }
       },
       "choose_supply": {
@@ -49,9 +48,10 @@
           "provider": "Provider code (windtre, aqp, edison…)",
           "utility": "Utility code (electricity, gas, water, condominium…)",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "property": "Property",
           "percent": "Tenant share (%) — e.g. 50.00",
-          "active": "Enable automatic matching"
+          "active": "Enable automatic matching",
+          "property_id": "Property",
+          "assign_history": "Assign historical invoices with no property (including removed)"
         }
       },
       "edit_supply": {
@@ -62,14 +62,73 @@
           "provider": "Provider code (windtre, aqp, edison…)",
           "utility": "Utility code (electricity, gas, water, condominium…)",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "property": "Property",
           "percent": "Tenant share (%) — e.g. 50.00",
-          "active": "Enable automatic matching"
+          "active": "Enable automatic matching",
+          "property_id": "Property",
+          "assign_history": "Assign historical invoices with no property (including removed)"
+        }
+      },
+      "add_source": {
+        "title": "Email source",
+        "description": "IMAP over TLS. To change server, account or folder add another source and disable the old one.",
+        "data": {
+          "name": "Source name",
+          "host": "IMAP server",
+          "port": "TLS port",
+          "email": "Email username",
+          "password": "Password (leave blank to keep existing)",
+          "folder": "IMAP folder",
+          "start_date": "Import email since",
+          "gmail_app_password": "Remove spaces from Gmail app password",
+          "active": "Source enabled"
+        }
+      },
+      "edit_source": {
+        "title": "Email source",
+        "description": "IMAP over TLS. To change server, account or folder add another source and disable the old one.",
+        "data": {
+          "name": "Source name",
+          "host": "IMAP server",
+          "port": "TLS port",
+          "email": "Email username",
+          "password": "Password (leave blank to keep existing)",
+          "folder": "IMAP folder",
+          "start_date": "Import email since",
+          "gmail_app_password": "Remove spaces from Gmail app password",
+          "active": "Source enabled"
+        }
+      },
+      "choose_source": {
+        "title": "Select source",
+        "data": {
+          "source_id": "Source"
+        }
+      },
+      "add_property": {
+        "title": "Property",
+        "data": {
+          "name": "Property name",
+          "active": "Active"
+        }
+      },
+      "edit_property": {
+        "title": "Property",
+        "data": {
+          "name": "Property name",
+          "active": "Active"
+        }
+      },
+      "choose_property": {
+        "title": "Select property",
+        "data": {
+          "property_id": "Property"
         }
       }
     },
     "error": {
-      "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to invoices cannot be changed."
+      "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to invoices cannot be changed.",
+      "invalid_source": "Check credentials, server, folder and duplicate sources.",
+      "invalid_property": "Invalid or duplicate property name."
     },
     "abort": {
       "not_loaded": "The integration is not loaded."

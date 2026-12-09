@@ -76,3 +76,15 @@ Per correggere una quota o assegnare una fornitura usare utility_bills.set_invoi
 8. Aggiornare la card dopo modifiche esterne con Aggiorna. Verificare che conteggi e importi siano invariati dopo l'upgrade, che il PDF sia accessibile e che una seconda sincronizzazione non crei duplicati. Testare le azioni contabili con dati sintetici o fatture che si intende effettivamente modificare.
 
 Restano da implementare azioni massive, parsing automatico dei PDF caricati manualmente, cancellazione definitiva dei documenti, parser Edison e Google Drive.
+
+## 0.3.1 — più email e immobili
+
+Dopo aggiornamento e riavvio, in Utility Bills → Configura sono disponibili Aggiungi sorgente email, Modifica o disattiva sorgente email, Aggiungi immobile, Modifica immobile e le opzioni delle forniture. La casella precedente viene migrata automaticamente; non reinserire la password.
+
+Per una seconda casella indicare un nome, server IMAP, porta TLS, utente, password dedicata, cartella e data di importazione. La connessione è validata prima di attivarla. Per Gmail usare la password per app e l'opzione di rimozione degli spazi; per altri gestori usare le credenziali IMAP compatibili senza alterarle. Non sono ancora supportati OAuth-only e STARTTLS. Per cambiare server, utente o cartella aggiungere una nuova sorgente e disattivare la precedente. Ogni casella ha UID e stato indipendenti; un errore in una sorgente non blocca le altre.
+
+Creare gli immobili con il rispettivo nome. Modificare le forniture e selezionare l'immobile. Spuntare "Associa anche le fatture storiche senza immobile" per collegare lo storico della fornitura, incluse le fatture rimosse, senza modificare importi, quote o rimborsi. I documenti con immobile già assegnato non vengono spostati automaticamente. Una fornitura può ricevere fatture da più caselle; una casella può ricevere fatture di più immobili. Se la stessa fattura arriva più volte viene deduplicata per fornitore, tipo, contratto e numero; i casi ambigui sono segnalati come errori. Nessuna email viene modificata.
+
+La card 0.3.1 consente di selezionare tutti gli immobili, uno specifico oppure le fatture senza immobile. I totali della card sono relativi all'immobile selezionato; i sensori precedenti sono globali. Gli errori di importazione e delle caselle sono globali. Per una dashboard dedicata è possibile configurare `property_id` nella card. Aggiornare la risorsa JS a `/utility_bills_static/utility-bills-card.js?v=0.3.1`.
+
+La migrazione crea una copia privata del registro con suffisso .pre_031 e conserva anche le fatture rimosse. Le credenziali restano nella configurazione/archivio privato di HA e non vanno pubblicate. Controllare i conteggi e saldi prima e dopo, poi testare una seconda casella con fatture note, verificando che non compaiano duplicati. Drive e OAuth sono sviluppi successivi.

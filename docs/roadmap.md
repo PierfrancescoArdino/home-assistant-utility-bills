@@ -38,3 +38,7 @@ Status: the core of 0.2 is implemented in 0.2.0 (dynamic registry, exact identif
 ## 0.3.0 implementation notes
 
 Implemented: bundled admin-only Lovelace card, full paginated ledger, supply/year/status/search filters, invoice-level approval/exclusion/reopen, allocations, dated reimbursement deltas and corrections, audit events, separate archive state, recoverable removal with deduplication, restore, authenticated PDF download and manual entry with optional PDF. A private pre-0.3 migration snapshot is created. Remaining: batch operations, permanent deletion with a separate confirmation, supplier-specific manual PDF extraction, detailed import-error recovery UI, real frontend integration tests and live end-to-end checks, Edison and Google Drive. Supplier payment is not inferred from tenant reimbursement.
+
+## 0.3.1 implementation notes
+
+Independent TLS IMAP sources, stable property IDs, supply-to-property assignment, property-scoped card totals and filters, per-source UID namespaces, cross-source deduplication and source health are implemented. The original source and existing ledger are migrated in place, including removed invoices. Existing property labels are mapped into a registry; blank associations require explicit assignment. Source identity changes use a new source rather than reusing a cursor. Email OAuth, additional supplier parsers, property-specific sensors and lease/tenant accounting remain future work. Proceed to 0.4 Google Drive only after live feedback.

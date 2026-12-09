@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+- Multiple independent TLS IMAP mailbox sources; per-source connection health and UID namespaces.
+- Stable property registry and supply associations with optional explicit historical backfill.
+- Property-scoped card filters and balances; optional locked property view.
+- Contract-aware cross-mailbox deduplication including removed invoices, with conservative conflict handling.
+- Private migration snapshot preserving ledger and existing connection; new source/property diagnostic sensors.
+
 ## 0.3.0
 
 - Bundled interactive administrator-only invoice card with search, filters and pagination.

@@ -61,7 +61,7 @@ def validate_supply(values):
     if len(prop) > 100:
         raise ValueError('Invalid property name')
     return dict(name=name, provider=provider, utility=utility, contract_id=contract,
-                property=prop, percent=percentage(values['percent']), active=active)
+                property=prop, property_id=str(values.get('property_id') or ''), percent=percentage(values['percent']), active=active)
 
 
 def find_supply(supplies, record):
@@ -110,17 +110,22 @@ def migrate_registry(db, legacy, identities):
 def allocate_new(record, supplies):
     sid = find_supply(supplies, record)
     if sid is None:
-        return dict(percent=None, share_cents=0, supply_id=None,
+        return dict(percent=None, share_cents=0, supply_id=None, property_id='',
                     allocation_source='unassigned', allocation_revision=0)
     percent = supplies[sid]['percent']
     return dict(percent=percent, share_cents=share_cents(record['amount_cents'], percent),
-                supply_id=sid, allocation_source='rule', allocation_revision=0)
+                supply_id=sid, property_id=supplies[sid].get('property_id',''), allocation_source='rule', allocation_revision=0)
 
 
 def save_supply(db, values, sid=None):
     """Update a rule and allocate only previously unallocated review records."""
     row = validate_supply(values)
     registry = db['supplies']
+    pid = row['property_id']
+    if pid and pid not in db.get('properties',{}):
+        raise ValueError('Unknown property')
+    if 'properties' in db:
+        row['property'] = db['properties'].get(pid,{}).get('name','')
     sid = sid or uuid4().hex
     if row['active'] and any(k != sid and s['active'] and supply_key(s) == supply_key(row)
                              for k, s in registry.items()):
@@ -157,6 +162,7 @@ def change_allocation(db, key, *, supply_id=None, percent=None, apply_rule=False
         if row.get('contract_id') and normalize_contract(row['contract_id']) != supply['contract_id']:
             raise ValueError('Supply and invoice contract differ')
         changes['supply_id'] = supply_id
+        changes['property_id'] = supply.get('property_id','')
         if percent is None and (apply_rule or row['percent'] is None):
             percent = supply['percent']
             changes['allocation_source'] = 'rule'

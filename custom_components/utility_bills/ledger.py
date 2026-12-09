@@ -6,8 +6,8 @@ def invoice_key(record):
     return ':'.join(record[k] for k in ('provider','utility','number'))
 
 
-def ingest(ledger, record, percent, document=None):
-    key = invoice_key(record)
+def ingest(ledger, record, percent, document=None, *, key=None):
+    key = key or invoice_key(record)
     if key in ledger:
         return False
     ledger[key] = dict(record, key=key, percent=percent, share_cents=share_cents(record['amount_cents'],percent) if percent is not None else 0,

@@ -1,13 +1,13 @@
 # Utility Bills for Home Assistant
 
-Development version (0.3.0): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+Development version (0.3.1): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
 
 ## Status
 
 - WindTre electricity/gas: email body and one PDF attachment, amount, dates, usage and reading type.
 - Acquedotto Pugliese (AQP): first PDF page, amount, invoice number, issue and due dates, billing period and adjustment type. Overlapping periods caused by adjustments are allowed; identity is provider + utility + invoice number.
 - Edison: not yet supported; unsupported emails are recorded as import errors, never converted into amounts.
-- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No bundled interactive dashboard card, automatic notifications or multi-property support yet. The Configure menu now separates import settings from a dynamic supply registry. Existing invoice shares remain unchanged.
+- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. A bundled interactive dashboard card and multiple properties are supported; automatic notifications remain planned. The Configure menu now separates import settings from a dynamic supply registry. Existing invoice shares remain unchanged.
 - Tested with synthetic fixtures and compile checks; historical WindTre and AQP imports, options reload and review totals have also been smoke-tested on a live Home Assistant instance. Full end-to-end testing remains in progress.
 
 [Guida completa in italiano: Gmail, installazione, collaudo e rollback](docs/setup-it.md)
@@ -18,13 +18,13 @@ Development version (0.3.0): import utility invoices from a dedicated Gmail labe
 2. Create an ASCII Gmail label, e.g. `Bollette`. Apply it **only** to the correct property and contracts. In Gmail, create filters using the exact verified supplier senders and invoice subjects plus contract/address constraints where possible. WindTre subjects start with `La tua bolletta Luce:` or `La tua bolletta Gas:`; AQP subjects start with `MyAQP - Fattura Online` or `AQP Facile - Fattura Online`. Do not label OTPs, promotional emails, reminders or unrelated supplies. Apply filters to relevant historical conversations as needed. Edison invoices can be labeled after the parser is available.
 3. Choose a start date appropriate to the tenant's occupancy. The date filters received email, not invoice period. Review bills that overlap occupancy dates manually.
 
-The integration selects only the configured label, uses TLS IMAP, and uses `BODY.PEEK[]` and read-only mailbox access so no messages are marked read, moved, deleted or sent. Gmail app passwords grant broad mailbox access, however; consider a dedicated invoice-only mailbox for stronger isolation. Home Assistant stores config entry credentials locally; protect the config directory and backups. Never publish your PDFs, EMLs or credentials.
+Each source selects only its configured folder, uses TLS IMAP, and uses `BODY.PEEK[]` and read-only mailbox access so no messages are marked read, moved, deleted or sent. Gmail app passwords grant broad mailbox access, however; consider a dedicated invoice-only mailbox for stronger isolation. Home Assistant stores config entry credentials locally; protect the config directory and backups. Never publish your PDFs, EMLs or credentials.
 
 ## Install (custom repository)
 
 When the source has been pushed to GitHub: HACS → Custom repositories → add `https://github.com/PierfrancescoArdino/home-assistant-utility-bills` as Integration, download the default branch and restart Home Assistant. Alternatively copy `custom_components/utility_bills` into the HA configuration directory's `custom_components` directory, then restart. This is a development build, not a published HACS catalog release.
 
-Settings → Devices & services → Add integration → Utility Bills. Set your Gmail address, app password, Gmail label and start date. Then use Configure to add or edit supplies and their allocation rules. Only one config entry is supported. Import runs every 15 minutes, at most 25 messages per batch; call `utility_bills.sync` to request another batch. Authentication or label failures abort setup. An import error is counted and can be requeued via `utility_bills.retry_failed`; investigate incorrect labels or unsupported formats first.
+Settings → Devices & services → Add integration → Utility Bills. Set the first IMAP host, TLS port, email username, password, folder and start date. Add further sources via Configure. Then use Configure to add or edit supplies and their allocation rules. One config entry manages multiple independent mailbox sources and properties. Import runs every 15 minutes, at most 25 messages per batch; call `utility_bills.sync` to request another batch. Authentication or label failures abort setup. An import error is counted and can be requeued via `utility_bills.retry_failed`; investigate incorrect labels or unsupported formats first.
 
 ## Ledger and reimbursement
 
@@ -107,7 +107,7 @@ See [Italian setup guide](docs/setup-it.md) for migration and verification. Roll
 
 ## 0.3.0 — interactive invoice management
 
-The included Lovelace card uses authenticated administrator-only WebSocket commands, not the 25-invoice sensor attribute. Add a JavaScript module resource with URL `/utility_bills_static/utility-bills-card.js?v=0.3.0` under Settings → Dashboards → Resources (advanced mode may be required); then add a manual card:
+The included Lovelace card uses authenticated administrator-only WebSocket commands, not the 25-invoice sensor attribute. Add a JavaScript module resource with URL `/utility_bills_static/utility-bills-card.js?v=0.3.1` under Settings → Dashboards → Resources (advanced mode may be required); then add a manual card:
 
 ```yaml
 type: custom:utility-bills-card
@@ -120,3 +120,18 @@ Archive hides approved/excluded invoices without changing the balance. Remove ta
 New invoice lets administrators transcribe a bill from any supplier and optionally upload a PDF (5 MB max). The manual entry is initially in review, does not automatically interpret unsupported PDFs, and checks invoice identity against the active and removed ledger. For automatic allocations use the matching supply identifier or enter an explicit share. Imported PDF downloads (up to 15 MB) are authenticated through the admin-only WebSocket API; the static route serves the JavaScript card only, not the private archive. Protect HA backups and administrator credentials.
 
 The 0.3.0 migration is additive and idempotent and creates a private `utility_bills.<entry_id>.pre_030` ledger snapshot before saving. Existing share and payment totals are preserved. The eight pre-existing sensors retain their entity IDs; the recent-invoices attribute is retained for compatibility, but audit and payment history are not exposed through it. The card is manually refreshed; a full frontend integration test, auto-refresh subscriptions, automatic manual-PDF parsing, batch operations, permanent document deletion, Edison parsing and Drive export remain future work.
+
+## 0.3.1 — independent mailboxes and properties
+
+A single integration instance manages multiple mailboxes and properties. The mailbox source does not determine the property: an invoice is linked by its exact supplier, utility and contract identifier to a supply, which is independently linked to a property.
+
+- Configure → Add email source / Edit or disable email source: name, TLS IMAP host and port (normally 993), username, password, folder and start date. Gmail app passwords can have grouping spaces removed; other IMAP passwords are preserved literally. An empty password in an edit retains the current credential. Active sources are connection-tested before saving. To change the host, account or folder, add a new source and disable the old one; this avoids UID collisions. Each source polls separately every 15 minutes with a bounded batch of 25 messages. A failing source does not prevent other sources from importing. OAuth-only providers, non-TLS IMAP and STARTTLS are not supported in this release.
+- Configure → Add property / Edit property: create a named property with a stable ID. A property can be disabled but its historical invoices remain accessible.
+- Configure → Edit supply: choose a property from the registry; optionally assign historical invoices linked to that supply which have no property yet, including removed invoices. This explicit action never modifies amounts, payment status or already assigned property IDs. Changes to a supply's property apply to future invoices; existing invoices retain their property unless explicitly reassigned in review. There is no automatic redistribution of balances.
+- The card includes a property selector, an unassigned view, property-scoped totals (all accounting states, regardless of invoice list filters), supply filters and separate mailbox error count. An optional `property_id` card configuration locks the view to a specific property. Obtain IDs from the Properties sensor or the admin list API. The summary sensors still show the aggregate across properties. Import errors are global rather than attributed to a property, since the invoice may be unrecognized.
+- Message identity is source ID + UIDVALIDITY + UID. Invoice deduplication uses provider + utility + contract identifier + invoice number (AQP leading zeroes normalized); matching invoice financial fields are checked. Distinct known contracts with identical invoice numbers remain distinct. Ambiguous identities, conflicting amounts or periods are flagged as errors, not merged. Removed records participate in deduplication. Provenance for new arrivals is stored without rewriting existing invoice keys. Legacy messages are namespaced to the original source; per-invoice provenance that was never stored is not fabricated.
+- Credentials are stored locally in the integration's private HA Store, never in sensors or public API results. This is not an encrypted vault; protect HA configuration and backups. Only the admin options UI edits credentials. The legacy config entry fields are retained for compatibility.
+
+Migration preserves the active and removed ledger, PDFs, status, payments, audit, keys and historical shares. Existing nonempty property labels become registry entries; supplies with no property remain unassigned until the administrator chooses one. A private pre-migration snapshot with suffix `.pre_031` is saved. The existing email connection becomes the primary source without asking for the password again. Update the card resource URL to `/utility_bills_static/utility-bills-card.js?v=0.3.1` after restarting HA.
+
+Google Drive, OAuth for email, tenant/lease-period management and additional supplier parsers are future work.

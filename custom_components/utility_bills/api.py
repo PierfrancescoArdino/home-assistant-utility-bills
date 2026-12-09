@@ -55,6 +55,7 @@ def _fail(connection,msg,exc):
     vol.Required('type'): 'utility_bills/list',
     vol.Optional('status',default='active'):vol.In(('active','all','review','approved','excluded','archive','removed')),
     vol.Optional('supply',default=''):str,
+    vol.Optional('property_id',default=''):str,
     vol.Optional('year',default=''):vol.All(str,vol.Match(r'^(?:\d{4})?$')),
     vol.Optional('search',default=''):vol.All(str,vol.Length(max=150)),
     vol.Optional('offset',default=0):vol.All(int,vol.Range(min=0)),
@@ -65,7 +66,7 @@ async def ws_list(hass,connection,msg):
     try:
         c=_coordinator(hass)
         async with c.lock:
-            result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','offset','limit')})
+            result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','property_id','offset','limit')})
         connection.send_result(msg['id'],result)
     except (ValueError,KeyError) as exc:
         _fail(connection,msg,exc)
@@ -133,6 +134,7 @@ async def ws_pdf(hass,connection,msg):
         vol.Required('issued'):str,vol.Required('due'):str,vol.Required('period_start'):str,
         vol.Required('period_end'):str,vol.Required('amount'):str,
         vol.Optional('contract_id',default=''):str,vol.Optional('percent',default=''):str,
+        vol.Optional('property_id',default=''):str,
     }),
     vol.Optional('pdf'):str,
 })

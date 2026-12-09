@@ -84,7 +84,7 @@ def apply(db, key, operation, data, actor=None, expected=None):
             'kind':'payment' if delta>0 else 'correction','note':note})
         data = {'date':day,'delta_cents':delta,'note':note}
     elif operation == 'allocation':
-        before = {k:row.get(k) for k in ('supply_id','percent','share_cents')}
+        before = {k:row.get(k) for k in ('supply_id','percent','share_cents','property_id')}
         change_allocation(db,key,**data)
         data = {'before':before,'after':{k:row.get(k) for k in before}}
     else:
@@ -115,11 +115,16 @@ def manual_record(data, supplies):
                           allocation_source='override')
     return record, allocation
 
-def query(db, *, status='active', supply='', year='', search='', offset=0, limit=20):
+def query(db, *, status='active', supply='', year='', search='', property_id='', offset=0, limit=20):
+    from .registry import public_sources
+    def in_property(row):
+        return not property_id or row.get('property_id','') == ('' if property_id=='unassigned' else property_id)
     rows = db['removed'].values() if status=='removed' else db['invoices'].values()
     search = search.casefold().strip()
     matches=[]
     for row in rows:
+        if not in_property(row):
+            continue
         if status=='archive' and not row.get('archived'):
             continue
         if status not in ('archive','removed','all') and row.get('archived'):
@@ -138,10 +143,13 @@ def query(db, *, status='active', supply='', year='', search='', offset=0, limit
     matches.sort(key=lambda r:(r['issued'],r['key']),reverse=True)
     records=[]
     for row in matches[offset:offset+limit]:
-        item={k:deepcopy(v) for k,v in row.items() if k not in ('document','contract_id','audit','payments')}
+        item={k:deepcopy(v) for k,v in row.items() if k not in ('document','contract_id','audit','payments','pdf_sha256','source_refs')}
         item['has_pdf']=bool(row.get('document'))
+        item['source_count']=len({ref['source_id'] for ref in row.get('source_refs',[])})
         records.append(item)
-    return {'items':records,'total':len(matches),'totals':totals(db['invoices']),
-            'supplies':[{k:v for k,v in s.items() if k!='contract_id'}|{'id':sid}
+    return {'items':records,'total':len(matches),'totals':totals({k:r for k,r in db['invoices'].items() if in_property(r)}),
+            'properties':[p|{'id':pid} for pid,p in db.get('properties',{}).items()],
+            'sources':public_sources(db),
+            'supplies':[{k:v for k,v in s.items() if k!='contract_id'}|{'id':sid,'property':db.get('properties',{}).get(s.get('property_id'),{}).get('name',s.get('property',''))}
                         for sid,s in db['supplies'].items()],
             'errors':len(db['errors'])}
