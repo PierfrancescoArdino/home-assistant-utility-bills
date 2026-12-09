@@ -199,5 +199,88 @@
         "unlink": "Remove additional share for future invoices"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "outstanding": {
+        "name": "Outstanding"
+      },
+      "review": {
+        "name": "Pending review"
+      },
+      "reimbursed": {
+        "name": "Reimbursed"
+      },
+      "count": {
+        "name": "Invoice count"
+      },
+      "review_count": {
+        "name": "Review count"
+      },
+      "errors": {
+        "name": "Import errors"
+      },
+      "unassigned_count": {
+        "name": "Unassigned invoices"
+      },
+      "supply_count": {
+        "name": "Supplies"
+      },
+      "property_count": {
+        "name": "Properties"
+      },
+      "source_count": {
+        "name": "Mailbox sources"
+      },
+      "source_errors": {
+        "name": "Mailbox errors"
+      },
+      "last_sync": {
+        "name": "Last synchronization"
+      },
+      "cost": {
+        "name": "Allocated expense"
+      },
+      "month_cost": {
+        "name": "Current month expense"
+      },
+      "year_cost": {
+        "name": "Current year expense"
+      },
+      "next_due": {
+        "name": "Next invoice due"
+      },
+      "latest_amount": {
+        "name": "Latest invoice amount"
+      },
+      "latest_issued": {
+        "name": "Latest invoice date"
+      },
+      "latest_due": {
+        "name": "Latest invoice due"
+      },
+      "processed": {
+        "name": "Processed messages"
+      },
+      "last_success": {
+        "name": "Last successful synchronization"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Import problems"
+      },
+      "connected": {
+        "name": "IMAP connection"
+      }
+    },
+    "button": {
+      "sync": {
+        "name": "Synchronize invoices"
+      },
+      "retry_failed": {
+        "name": "Retry failed imports"
+      }
+    }
   }
 }

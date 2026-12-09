@@ -2,9 +2,10 @@ import asyncio
 from copy import deepcopy
 import hashlib
 import logging
-from datetime import timedelta, date
+from datetime import timedelta, date, datetime, timezone
 from pathlib import Path
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .mailbox import fetch, validate
 from .parsers import parse_message, extract_contract
@@ -13,6 +14,7 @@ from .ledger import ingest
 from .registry import migrate_registry_031, get_seen, invoice_identity, add_provenance, public_sources, save_source, save_property, validate_source, all_rows
 from .management import migrate_management, apply, event, manual_record
 from .sharing import migrate_032, apply_links, validate_links
+from .metrics import build_metrics
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -93,17 +95,25 @@ class BillsCoordinator(DataUpdateCoordinator):
             self.db = updated
 
     async def _async_update_data(self):
+        return await self._refresh_sources()
+
+    async def _refresh_sources(self, source_id=None):
         async with self.lock:
             updated=deepcopy(self.db)
+            if source_id is not None and source_id not in updated['sources']:
+                raise ValueError('Unknown source')
             for sid, source in updated['sources'].items():
-                if not source['active']:
+                if not source['active'] or (source_id is not None and sid!=source_id):
                     continue
+                health=updated['source_health'].setdefault(sid,{})
+                health['last_attempt']=datetime.now(timezone.utc).isoformat()
                 try:
                     messages = await self.hass.async_add_executor_job(fetch, source, get_seen(updated,sid))
                 except Exception:
-                    updated['source_health'][sid]={'state':'error','message':'IMAP connection or fetch failed'}
+                    health.update(state='error',message='IMAP connection or fetch failed')
                     continue
-                updated['source_health'][sid]={'state':'ok'}
+                health.update(state='ok',last_success=datetime.now(timezone.utc).isoformat())
+                health.pop('message',None)
                 for uid, raw in messages:
                     key=sid+':'+uid
                     try:
@@ -124,6 +134,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                     except Exception:
                         updated['errors'][key]='Invoice requires manual review; unsupported format or conflicting data'
                     updated['seen'].append(key)
+            updated['last_sync']=datetime.now(timezone.utc).isoformat()
             try:
                 await self.store.async_save(updated)
             except Exception as exc:
@@ -131,8 +142,14 @@ class BillsCoordinator(DataUpdateCoordinator):
             self.db=updated
             return self.snapshot()
 
+    async def sync_source(self,source_id=None):
+        if source_id is None:
+            await self.async_request_refresh()
+        else:
+            self.async_set_updated_data(await self._refresh_sources(source_id))
+
     def snapshot(self):
-        return {'invoices': deepcopy(self.db['invoices']), 'errors':len(self.db['errors']), 'start_date':self.db['sources'].get('legacy',{}).get('start_date',self.config.get('start_date','')), 'folder':self.db['sources'].get('legacy',{}).get('folder',self.config.get('folder','')), 'supplies':deepcopy(self.db['supplies']), 'properties':deepcopy(self.db['properties']), 'sources':public_sources(self.db)}
+        return {'metrics':build_metrics(self.db,dt_util.now().date()),'last_sync':self.db.get('last_sync'),'invoices': deepcopy(self.db['invoices']), 'errors':len(self.db['errors']), 'start_date':self.db['sources'].get('legacy',{}).get('start_date',self.config.get('start_date','')), 'folder':self.db['sources'].get('legacy',{}).get('folder',self.config.get('folder','')), 'supplies':deepcopy(self.db['supplies']), 'properties':deepcopy(self.db['properties']), 'sources':public_sources(self.db)}
 
     async def manage(self, key, operation, data, actor=None, expected=None):
         async with self.lock:
@@ -226,10 +243,14 @@ class BillsCoordinator(DataUpdateCoordinator):
     async def change_allocation(self, key, *, actor=None, **kwargs):
         await self.manage(key, 'allocation', kwargs, actor)
 
-    async def retry(self):
+    async def retry(self,source_id=None):
         async with self.lock:
-            failed=set(self.db['errors'])
-            self.db['seen']=[x for x in self.db['seen'] if x not in failed]
-            self.db['errors']={}
-            await self.store.async_save(self.db)
-        await self.async_request_refresh()
+            if source_id is not None and source_id not in self.db['sources']:
+                raise ValueError('Unknown source')
+            updated=deepcopy(self.db)
+            failed={k for k in updated['errors'] if source_id is None or k.startswith(source_id+':')}
+            updated['seen']=[x for x in updated['seen'] if x not in failed]
+            updated['errors']={k:v for k,v in updated['errors'].items() if k not in failed}
+            await self.store.async_save(updated)
+            self.db=updated
+        await self.sync_source(source_id)

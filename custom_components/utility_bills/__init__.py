@@ -9,7 +9,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from .coordinator import BillsCoordinator
 
 DOMAIN = 'utility_bills'
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR,Platform.BINARY_SENSOR,Platform.BUTTON]
 
 async def async_setup(hass, config):
     api.register(hass)
@@ -52,15 +52,35 @@ async def async_setup_entry(hass, entry):
             raise HomeAssistantError('Invalid invoice share or status') from exc
 
     async def sync(call):
-        await coordinator.async_request_refresh()
+        try:
+            await coordinator.sync_source(call.data.get('source_id'))
+        except ValueError as exc:
+            raise HomeAssistantError('Unknown mailbox source') from exc
 
     async def retry(call):
-        await coordinator.retry()
+        try:
+            await coordinator.retry(call.data.get('source_id'))
+        except ValueError as exc:
+            raise HomeAssistantError('Unknown mailbox source') from exc
+
+    def lifecycle(operation):
+        async def handler(call):
+            try:
+                data={'confirm':call.data['confirm']} if operation=='remove' else {}
+                await coordinator.manage(call.data['invoice'],operation,data,call.context.user_id)
+            except (ValueError,KeyError) as exc:
+                raise HomeAssistantError('Invalid invoice, state or confirmation') from exc
+        return handler
 
     async_register_admin_service(hass, DOMAIN,'review_bill',review_bill,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('decision'):vol.In(('approved','excluded','review'))}))
     async_register_admin_service(hass, DOMAIN,'set_reimbursement',set_reimbursement,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('amount'):vol.All(vol.Coerce(float),vol.Range(min=0))}))
-    async_register_admin_service(hass, DOMAIN,'sync',sync)
-    async_register_admin_service(hass, DOMAIN,'retry_failed',retry)
+    async_register_admin_service(hass, DOMAIN,'sync',sync,schema=vol.Schema({vol.Optional('source_id'):str}))
+    async_register_admin_service(hass, DOMAIN,'retry_failed',retry,schema=vol.Schema({vol.Optional('source_id'):str}))
+    for service,operation in [('archive_bill','archive'),('unarchive_bill','unarchive'),('remove_bill','remove'),('restore_bill','restore')]:
+        schema={vol.Required('invoice'):str}
+        if operation=='remove':
+            schema[vol.Required('confirm')]=vol.In([True])
+        async_register_admin_service(hass,DOMAIN,service,lifecycle(operation),schema=vol.Schema(schema))
     async_register_admin_service(hass, DOMAIN,'assign_supply',assign_supply,schema=vol.Schema({
         vol.Required('invoice'):str,vol.Required('supply_id'):str,vol.Optional('apply_rule',default=False):bool}))
     async_register_admin_service(hass, DOMAIN,'set_invoice_share',set_invoice_share,schema=vol.Schema({
@@ -74,6 +94,6 @@ async def _async_reload(hass, entry):
 async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    for service in ('review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share'):
+    for service in ('review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share','archive_bill','unarchive_bill','remove_bill','restore_bill'):
         hass.services.async_remove(DOMAIN,service)
     return True

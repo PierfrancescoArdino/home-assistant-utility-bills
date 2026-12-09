@@ -100,3 +100,11 @@ Esempio: sulla fornitura AQP già associata all'appartamento fittato lasciare 50
 L'aggiunta storica non riscrive quote o rimborsi precedenti. Se una fattura storica non è compatibile con la nuova percentuale, l'operazione non viene salvata. La rimozione di un collegamento vale per il futuro; le quote storiche restano. Per approvare, rimuovere o modificare una fattura condivisa usare Tutti gli immobili o l'immobile principale; le azioni valgono per la fattura intera. Le viste di costo sono in sola lettura salvo download PDF. La gestione di più fittuari che rimborsano la stessa fattura separatamente è futura.
 
 Aggiornare la risorsa JS a `/utility_bills_static/utility-bills-card.js?v=0.3.2`. Verificare che i saldi precedenti rimangano invariati e che la stessa fattura appaia una volta nel registro generale e in entrambi gli immobili.
+
+## 0.3.3 — dispositivi ed entità native
+
+L'integrazione rimane unica. Crea dispositivi logici per ogni immobile, fornitura e sorgente IMAP oltre al dispositivo generale. Le entità esistenti conservano gli identificativi. I nuovi sensori contabili utilizzano lo stesso registro della card e distinguono costo di competenza da saldo da rimborsare. Le forniture condivise sono dispositivi unici. I sensori mese/anno e prossima scadenza per immobile sono disabilitati di default; attivarli dall'elenco entità se servono. Il costo mensile/annuale usa la data di emissione; la scadenza non significa che il gestore non sia stato pagato.
+
+La diagnostica è raggruppata sotto Generale e le singole caselle. I pulsanti sincronizza e riprova usano le azioni amministratore; le azioni accettano source_id facoltativo. Le nuove azioni archive_bill, unarchive_bill, remove_bill (confirm: true) e restore_bill lavorano sulla fattura unica. Le configurazioni sensibili restano nel menu Configura.
+
+Il sensore Numero fatture non espone più l'attributo recent_invoices: usare la card amministrativa per le fatture. Gli stati numerici precedenti non cambiano e il database Recorder storico non viene cancellato automaticamente. La visibilità dei sensori segue i permessi HA; il filtro per immobile non è un controllo di accesso per il fittuario. Dopo aggiornamento verificare dispositivi, entità e saldi, senza modificare le fatture. La card 0.3.2 è compatibile.

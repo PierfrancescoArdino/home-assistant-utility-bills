@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3
+
+- Stable native service devices for properties, supplies and mailbox sources.
+- Native property and supply metrics, diagnostic connectivity and synchronization timestamps.
+- Scoped sync/retry buttons and lifecycle admin actions, compatible existing entity IDs.
+- Remove bulky recent invoice details from the aggregate sensor; admin card remains authoritative.
+- Pure aggregate metric regression tests, including shared expenses and removed/archived records.
+
 ## 0.3.2
 
 - Localized electricity/gas/water/phone presets and optional supply notes.

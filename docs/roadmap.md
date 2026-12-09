@@ -46,3 +46,7 @@ Independent TLS IMAP sources, stable property IDs, supply-to-property assignment
 ## 0.3.2
 
 Localized type presets and optional supply descriptions, property onboarding wizard, many-to-many expense links with per-invoice snapshots and a single recoverable primary share. Independent reimbursements for multiple tenants sharing a bill remain a later accounting feature. Drive remains next after feedback.
+
+## 0.3.3
+
+Native device grouping, scoped aggregate sensors, diagnostic timestamps, mailbox buttons and source-scoped actions. One ledger remains authoritative. No per-invoice entities or duplicate shared-supply devices. Configuration remains in Options; Drive destinations can follow the same device pattern.

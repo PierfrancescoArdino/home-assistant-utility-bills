@@ -30,10 +30,20 @@ set_reimbursement:
           mode: box
 sync:
   name: Synchronize invoices
-  description: Read the next batch from the configured Gmail label.
+  description: Read the next batch from all active IMAP sources or one selected source.
+  fields:
+    source_id:
+      required: false
+      selector:
+        text:
 retry_failed:
   name: Retry failed imports
-  description: Requeue failed messages after correcting their contents or upgrading a parser.
+  description: Requeue failed messages from all sources or one selected source.
+  fields:
+    source_id:
+      required: false
+      selector:
+        text:
 
 assign_supply:
   name: Assign supply
@@ -68,3 +78,43 @@ set_invoice_share:
           step: 0.01
           unit_of_measurement: "%"
           mode: box
+
+archive_bill:
+  name: Archive invoice
+  description: Archive an invoice without changing accounting totals.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:
+
+unarchive_bill:
+  name: Unarchive invoice
+  description: Return an archived invoice to the active list.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:
+
+remove_bill:
+  name: Remove invoice
+  description: Remove an unreimbursed invoice from the ledger into recoverable trash.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:
+    confirm:
+      required: true
+      selector:
+        boolean:
+
+restore_bill:
+  name: Restore invoice
+  description: Restore a removed invoice without duplicating its document.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:

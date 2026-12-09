@@ -199,5 +199,88 @@
         "unlink": "Rimuovi quota aggiuntiva per il futuro"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "outstanding": {
+        "name": "Da rimborsare"
+      },
+      "review": {
+        "name": "Quote da verificare"
+      },
+      "reimbursed": {
+        "name": "Rimborsato"
+      },
+      "count": {
+        "name": "Numero fatture"
+      },
+      "review_count": {
+        "name": "Fatture da verificare"
+      },
+      "errors": {
+        "name": "Errori importazione"
+      },
+      "unassigned_count": {
+        "name": "Quote da definire"
+      },
+      "supply_count": {
+        "name": "Forniture"
+      },
+      "property_count": {
+        "name": "Immobili"
+      },
+      "source_count": {
+        "name": "Sorgenti email"
+      },
+      "source_errors": {
+        "name": "Errori caselle email"
+      },
+      "last_sync": {
+        "name": "Ultima sincronizzazione"
+      },
+      "cost": {
+        "name": "Costo di competenza"
+      },
+      "month_cost": {
+        "name": "Costo mese corrente"
+      },
+      "year_cost": {
+        "name": "Costo anno corrente"
+      },
+      "next_due": {
+        "name": "Prossima scadenza fattura"
+      },
+      "latest_amount": {
+        "name": "Importo ultima fattura"
+      },
+      "latest_issued": {
+        "name": "Data ultima fattura"
+      },
+      "latest_due": {
+        "name": "Scadenza ultima fattura"
+      },
+      "processed": {
+        "name": "Messaggi elaborati"
+      },
+      "last_success": {
+        "name": "Ultima sincronizzazione riuscita"
+      }
+    },
+    "binary_sensor": {
+      "problem": {
+        "name": "Problemi di importazione"
+      },
+      "connected": {
+        "name": "Connessione IMAP"
+      }
+    },
+    "button": {
+      "sync": {
+        "name": "Sincronizza fatture"
+      },
+      "retry_failed": {
+        "name": "Riprova importazioni"
+      }
+    }
   }
 }

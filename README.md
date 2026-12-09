@@ -1,6 +1,6 @@
 # Utility Bills for Home Assistant
 
-Development version (0.3.2): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+Development version (0.3.3): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
 
 ## Status
 
@@ -147,3 +147,15 @@ One invoice and PDF appear in every allocated property view. The expense-only pr
 Supply rules affect new invoices by default. Choose Apply also to compatible history when linking a property to add a missing secondary share to existing active or removed invoices, without changing primary recoverable cents, payments, statuses or existing secondary shares. If a historical share would exceed 100%, the operation is rejected atomically. Removing a secondary link affects future invoices only. An explicit override on a review invoice must remain within the existing allocation budget. Property expense amounts include review and approved invoices, excluding excluded and removed records. Global expense is the original invoice amount once, not the sum of reimbursements.
 
 Migration adds the secondary allocation snapshot and comment fields without changing the existing ledger balances or document keys. A private pre_032 backup is stored. Update the frontend module resource to `/utility_bills_static/utility-bills-card.js?v=0.3.2` and restart HA. Google Drive is not yet implemented.
+
+## 0.3.3 — native devices and entities
+
+One integration entry and one ledger remain authoritative. Native service devices are grouped by stable IDs: Utility Bills (global), each property, each supply and each mailbox. Shared supplies are represented only once. New objects are discovered dynamically after configuration. All legacy global sensor unique IDs and action names remain unchanged.
+
+Global sensors retain existing aggregate balances and counts, and add total invoice expense, last completed synchronization and an import-problem binary sensor. Mailboxes expose processed-message count (including failed messages), import errors, connectivity and last successful poll. Global and mailbox sync/retry buttons reuse the administrator actions. Each property exposes allocated expense, recoverable balance, reimbursed amount, pending review and invoice counts. Month/year expense and next invoice due are optional, disabled by default; expenses are grouped by invoice issue date, not prorated consumption. Due date is informational, not supplier-payment status. Each supply exposes its latest non-excluded invoice amount/date/due date, invoice count and annual expense, plus non-sensitive allocation metadata. Archived records remain counted; removed and excluded expenses are not included. Secondary expense shares never create tenant receivables.
+
+The original global invoice-count sensor no longer includes the recent_invoices attribute; use the authenticated admin card/API for invoice details instead. Existing scalar states and entity IDs remain compatible. Older external templates using that attribute must migrate to the card. Previously recorded history is not purged automatically. Native entity visibility follows HA permissions; property cards are filters, not per-tenant access control. The admin API still protects the original PDFs.
+
+Actions `utility_bills.sync` and `utility_bills.retry_failed` accept optional `source_id` (omit for all sources). New admin actions archive_bill, unarchive_bill, remove_bill (requires confirm: true), restore_bill reuse the existing ledger lifecycle. Configuration stays in the options flow: source credentials, enablement and supply rules are not exposed as writable entities. Timestamps record actual synchronization attempts/completions, not invented historical values. Source failures preserve the previous success timestamp. No data migration of invoice keys or amounts is needed.
+
+Frontend card is unchanged from 0.3.2. Drive remains planned.
