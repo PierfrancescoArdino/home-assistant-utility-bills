@@ -102,7 +102,12 @@ def parse_message(raw):
     subject = str(msg['Subject'] or '')
     if not re.match(r'(?:La tua bolletta\s+(?:Luce|Gas)\s*:|(?:MyAQP|AQP Facile)\s*-\s*Fattura Online)', subject, re.I):
         raise ParseError('Unsupported message (including Edison until validated)')
-    pdfs = [p.get_payload(decode=True) for p in msg.iter_attachments() if p.get_content_type() == 'application/pdf']
+    # Older AQP messages use application/octet-stream for genuine PDF files.
+    # Require the PDF filename for generic MIME types and validate the magic bytes below.
+    pdfs = [p.get_payload(decode=True) for p in msg.iter_attachments()
+            if p.get_content_type() == 'application/pdf'
+            or (p.get_content_type() == 'application/octet-stream'
+                and (p.get_filename() or '').lower().endswith('.pdf'))]
     pdfs = [p for p in pdfs if p and p.startswith(b'%PDF-')]
     if len(pdfs) != 1 or len(pdfs[0]) > 15_000_000:
         raise ParseError('Expected exactly one PDF under 15 MB')

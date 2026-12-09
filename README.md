@@ -65,3 +65,7 @@ Only synthetic test data is committed. A live test against the target HA Core ve
 ## 0.1.1 — import settings
 
 Configure lets you change the received-email start date and shares for new invoices without deleting the entry or changing credentials. Existing records and their shares are retained. The invoice count sensor exposes `import_since` and `mailbox_label` for diagnosis. If zero invoices are found without errors, check the selected label and date, and run Sync. New entries default to January 1 of the current year.
+
+## 0.1.2 — legacy PDF attachments
+
+Accept genuine PDF attachments sent as `application/octet-stream` when the filename ends in `.pdf` and the PDF signature is valid. Older AQP emails use this format. Run `utility_bills.retry_failed` after installing the update and restarting to recover failed imports without duplicating existing invoices.

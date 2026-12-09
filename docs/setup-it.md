@@ -47,3 +47,7 @@ Impostazioni → Dispositivi e servizi → Utility Bills → Configura: modifica
 ## Dashboard di esempio
 
 Creare una dashboard riservata agli amministratori, con card Tile per i sei sensori dell'integrazione, azioni `utility_bills.sync` e `utility_bills.retry_failed`, e un registro Markdown basato sull'attributo `recent_invoices` del sensore Invoice count (ultime 25 fatture). Per approvare e registrare rimborsi usare le azioni documentate nel README. Una dashboard completa con controlli per singola fattura è ancora da implementare. Non esporre pubblicamente dati di fatturazione o PDF.
+
+## Aggiornamento 0.1.2
+
+Le vecchie fatture AQP possono arrivare come allegati `application/octet-stream` anziché `application/pdf`. Sono ora accettate se il nome termina in `.pdf` e i byte iniziali corrispondono alla firma PDF. Dopo aggiornamento e riavvio, eseguire `utility_bills.retry_failed` per riprovare gli import falliti; le fatture già archiviate non vengono duplicate.

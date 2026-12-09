@@ -68,3 +68,24 @@ def test_unsupported():
 
 def test_rounding():
     assert share_cents(10015,50)==5008
+
+
+def test_legacy_aqp_octet_stream(monkeypatch):
+    from utility_bills import parsers
+    from types import SimpleNamespace
+    monkeypatch.setattr(parsers, 'PdfReader', lambda *args: SimpleNamespace(
+        pages=[SimpleNamespace(extract_text=lambda **kwargs: PAGE)]))
+    msg=EmailMessage()
+    msg['Subject']='AQP Facile - Fattura Online'
+    msg.set_content('Fattura allegata')
+    msg.add_attachment(b'%PDF-test',maintype='application',subtype='octet-stream',filename='invoice.PDF')
+    record,pdf=parse_message(msg.as_bytes())
+    assert record['provider']=='aqp' and record['amount_cents']==10015 and pdf==b'%PDF-test'
+
+
+def test_octet_stream_invalid_pdf():
+    msg=EmailMessage()
+    msg['Subject']='AQP Facile - Fattura Online'
+    msg.set_content('Fattura allegata')
+    msg.add_attachment(b'not a PDF',maintype='application',subtype='octet-stream',filename='invoice.pdf')
+    with pytest.raises(ParseError): parse_message(msg.as_bytes())
