@@ -31,7 +31,8 @@
           "add_source": "Aggiungi sorgente email",
           "choose_source": "Modifica o disattiva sorgente email",
           "add_property": "Aggiungi immobile",
-          "choose_property": "Modifica immobile"
+          "choose_property": "Modifica immobile",
+          "link_property": "Collega immobile a una fornitura"
         }
       },
       "choose_supply": {
@@ -46,12 +47,13 @@
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
-          "utility": "Tipo (electricity, gas, water, condominium…)",
+          "utility": "Tipo di utenza",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
-          "percent": "Quota inquilino (%) — es. 50.00",
+          "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile",
-          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)"
+          "property_id": "Immobile per il rimborso (facoltativo)",
+          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)",
+          "comment": "Descrizione o nota (es. condominio)"
         }
       },
       "edit_supply": {
@@ -60,12 +62,13 @@
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
-          "utility": "Tipo (electricity, gas, water, condominium…)",
+          "utility": "Tipo di utenza",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
-          "percent": "Quota inquilino (%) — es. 50.00",
+          "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile",
-          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)"
+          "property_id": "Immobile per il rimborso (facoltativo)",
+          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)",
+          "comment": "Descrizione o nota (es. condominio)"
         }
       },
       "add_source": {
@@ -123,15 +126,78 @@
         "data": {
           "property_id": "Immobile"
         }
+      },
+      "new_property_supply": {
+        "title": "Nuova fornitura",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le fatture già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "data": {
+          "name": "Nome fornitura",
+          "provider": "Codice fornitore (windtre, aqp, edison…)",
+          "utility": "Tipo di utenza",
+          "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
+          "percent": "Quota da rimborsare (%)",
+          "active": "Attiva associazione automatica",
+          "property_id": "Immobile per il rimborso (facoltativo)",
+          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)",
+          "comment": "Descrizione o nota (es. condominio)"
+        }
+      },
+      "property_next": {
+        "title": "Immobile creato",
+        "description": "Vuoi configurare una fornitura per questo immobile?",
+        "menu_options": {
+          "new_property_supply": "Aggiungi nuova fornitura",
+          "link_existing_supply": "Collega fornitura esistente",
+          "finish_property": "Termina"
+        }
+      },
+      "link_property": {
+        "title": "Seleziona immobile",
+        "data": {
+          "property_id": "Immobile"
+        }
+      },
+      "link_existing_supply": {
+        "title": "Collega fornitura esistente",
+        "data": {
+          "supply_id": "Fornitura"
+        }
+      },
+      "link_share": {
+        "title": "Quota immobile",
+        "description": "Collega {property} a {supply}. La quota di costo aggiuntiva non costituisce un debito del fittuario. Le quote complessive non possono superare il 100%. L'associazione storica aggiunge soltanto quote mancanti senza cambiare rimborsi.",
+        "data": {
+          "role": "Tipo di associazione",
+          "percent": "Percentuale (%)",
+          "history": "Applica anche allo storico compatibile"
+        }
       }
     },
     "error": {
       "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a fatture.",
       "invalid_source": "Controlla credenziali, server, cartella e sorgenti duplicate.",
-      "invalid_property": "Nome non valido o duplicato."
+      "invalid_property": "Nome non valido o duplicato.",
+      "invalid_link": "Collegamento non valido o quote superiori al 100%, anche nello storico selezionato."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata."
+    }
+  },
+  "selector": {
+    "utility_type": {
+      "options": {
+        "electricity": "Elettricità",
+        "gas": "Gas",
+        "water": "Acqua",
+        "phone": "Telefono"
+      }
+    },
+    "link_role": {
+      "options": {
+        "primary": "Quota da rimborsare",
+        "cost": "Quota di costo (non da rimborsare)",
+        "unlink": "Rimuovi quota aggiuntiva per il futuro"
+      }
     }
   }
 }

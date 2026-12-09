@@ -31,7 +31,8 @@
           "add_source": "Add email source",
           "choose_source": "Edit or disable email source",
           "add_property": "Add property",
-          "choose_property": "Edit property"
+          "choose_property": "Edit property",
+          "link_property": "Link property to a supply"
         }
       },
       "choose_supply": {
@@ -46,12 +47,13 @@
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
-          "utility": "Utility code (electricity, gas, water, condominium…)",
+          "utility": "Utility type",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "percent": "Tenant share (%) — e.g. 50.00",
+          "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Property",
-          "assign_history": "Assign historical invoices with no property (including removed)"
+          "property_id": "Property responsible for reimbursement (optional)",
+          "assign_history": "Assign historical invoices with no property (including removed)",
+          "comment": "Description or note (e.g. communal electricity)"
         }
       },
       "edit_supply": {
@@ -60,12 +62,13 @@
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
-          "utility": "Utility code (electricity, gas, water, condominium…)",
+          "utility": "Utility type",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "percent": "Tenant share (%) — e.g. 50.00",
+          "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Property",
-          "assign_history": "Assign historical invoices with no property (including removed)"
+          "property_id": "Property responsible for reimbursement (optional)",
+          "assign_history": "Assign historical invoices with no property (including removed)",
+          "comment": "Description or note (e.g. communal electricity)"
         }
       },
       "add_source": {
@@ -123,15 +126,78 @@
         "data": {
           "property_id": "Property"
         }
+      },
+      "new_property_supply": {
+        "title": "New supply",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated invoices are unchanged. Disable a supply to archive it.",
+        "data": {
+          "name": "Supply name",
+          "provider": "Provider code (windtre, aqp, edison…)",
+          "utility": "Utility type",
+          "contract_id": "Exact contract identifier (POD, PDR, contract number)",
+          "percent": "Recoverable share (%)",
+          "active": "Enable automatic matching",
+          "property_id": "Property responsible for reimbursement (optional)",
+          "assign_history": "Assign historical invoices with no property (including removed)",
+          "comment": "Description or note (e.g. communal electricity)"
+        }
+      },
+      "property_next": {
+        "title": "Property created",
+        "description": "Would you like to configure a supply for this property?",
+        "menu_options": {
+          "new_property_supply": "Add new supply",
+          "link_existing_supply": "Link existing supply",
+          "finish_property": "Finish"
+        }
+      },
+      "link_property": {
+        "title": "Select property",
+        "data": {
+          "property_id": "Property"
+        }
+      },
+      "link_existing_supply": {
+        "title": "Link existing supply",
+        "data": {
+          "supply_id": "Supply"
+        }
+      },
+      "link_share": {
+        "title": "Property share",
+        "description": "Link {property} to {supply}. An additional expense share is not a tenant debt. Combined shares cannot exceed 100%. Historical assignment adds missing shares without changing reimbursements.",
+        "data": {
+          "role": "Link type",
+          "percent": "Share (%)",
+          "history": "Apply also to compatible history"
+        }
       }
     },
     "error": {
       "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to invoices cannot be changed.",
       "invalid_source": "Check credentials, server, folder and duplicate sources.",
-      "invalid_property": "Invalid or duplicate property name."
+      "invalid_property": "Invalid or duplicate property name.",
+      "invalid_link": "Invalid link or combined shares above 100%, including selected history."
     },
     "abort": {
       "not_loaded": "The integration is not loaded."
+    }
+  },
+  "selector": {
+    "utility_type": {
+      "options": {
+        "electricity": "Electricity",
+        "gas": "Gas",
+        "water": "Water",
+        "phone": "Phone"
+      }
+    },
+    "link_role": {
+      "options": {
+        "primary": "Recoverable share",
+        "cost": "Expense share (not recoverable)",
+        "unlink": "Remove additional share for future invoices"
+      }
     }
   }
 }

@@ -88,3 +88,15 @@ Creare gli immobili con il rispettivo nome. Modificare le forniture e selezionar
 La card 0.3.1 consente di selezionare tutti gli immobili, uno specifico oppure le fatture senza immobile. I totali della card sono relativi all'immobile selezionato; i sensori precedenti sono globali. Gli errori di importazione e delle caselle sono globali. Per una dashboard dedicata è possibile configurare `property_id` nella card. Aggiornare la risorsa JS a `/utility_bills_static/utility-bills-card.js?v=0.3.1`.
 
 La migrazione crea una copia privata del registro con suffisso .pre_031 e conserva anche le fatture rimosse. Le credenziali restano nella configurazione/archivio privato di HA e non vanno pubblicate. Controllare i conteggi e saldi prima e dopo, poi testare una seconda casella con fatture note, verificando che non compaiano duplicati. Drive e OAuth sono sviluppi successivi.
+
+## 0.3.2 — utenze condivise e tipi localizzati
+
+Selezionare Elettricità, Gas, Acqua o Telefono. Il nome e la nota sono liberamente configurabili: ad esempio Elettricità casa ed Elettricità condominio appartengono entrambe al tipo Elettricità. La categoria Telefono non introduce automaticamente un parser.
+
+Creando un immobile si può proseguire con una nuova fornitura (immobile precompilato), collegarne una esistente oppure terminare. Il collegamento è disponibile anche dalle opzioni dell'integrazione.
+
+Esempio: sulla fornitura AQP già associata all'appartamento fittato lasciare 50% come quota da rimborsare. Creare Casa, scegliere Collega fornitura esistente, selezionare AQP e impostare Quota di costo (non da rimborsare), 50%. Attivare Applica anche allo storico compatibile se si desidera associare anche le fatture precedenti. Il PDF è unico; ogni immobile vede il proprio costo, il saldo da rimborsare rimane soltanto quello del fittuario. Le quote complessive non possono superare il 100%. Per una fornitura esclusivamente personale usare 0% da rimborsare senza immobile principale, poi collegare Casa come costo al 100%.
+
+L'aggiunta storica non riscrive quote o rimborsi precedenti. Se una fattura storica non è compatibile con la nuova percentuale, l'operazione non viene salvata. La rimozione di un collegamento vale per il futuro; le quote storiche restano. Per approvare, rimuovere o modificare una fattura condivisa usare Tutti gli immobili o l'immobile principale; le azioni valgono per la fattura intera. Le viste di costo sono in sola lettura salvo download PDF. La gestione di più fittuari che rimborsano la stessa fattura separatamente è futura.
+
+Aggiornare la risorsa JS a `/utility_bills_static/utility-bills-card.js?v=0.3.2`. Verificare che i saldi precedenti rimangano invariati e che la stessa fattura appaia una volta nel registro generale e in entrambi gli immobili.

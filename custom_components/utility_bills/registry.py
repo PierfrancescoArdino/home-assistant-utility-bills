@@ -6,6 +6,7 @@ import re
 from uuid import uuid4
 from .ledger import invoice_key
 from .supplies import normalize_contract
+from .sharing import canonical_utility
 
 LEGACY_SOURCE = 'legacy'
 
@@ -108,7 +109,7 @@ def invoice_identity(db, record):
     matches=[]
     ambiguous=False
     for key,row in all_rows(db):
-        if (row['provider'],row['utility'],num(row))!=(record['provider'],record['utility'],num(record)):
+        if (row['provider'],canonical_utility(row['utility']),num(row))!=(record['provider'],canonical_utility(record['utility']),num(record)):
             continue
         other=normalize_contract(row.get('contract_id'))
         if contract and other and contract==other:

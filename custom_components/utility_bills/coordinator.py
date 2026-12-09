@@ -12,6 +12,7 @@ from .supplies import migrate_registry, allocate_new, save_supply
 from .ledger import ingest
 from .registry import migrate_registry_031, get_seen, invoice_identity, add_provenance, public_sources, save_source, save_property, validate_source, all_rows
 from .management import migrate_management, apply, event, manual_record
+from .sharing import migrate_032, apply_links, validate_links
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,6 +81,14 @@ class BillsCoordinator(DataUpdateCoordinator):
             if await backup.async_load() is None:
                 await backup.async_save(deepcopy(self.db))
             updated = migrate_registry_031(self.db, self.config)
+            await self.store.async_save(updated)
+            self.db = updated
+
+        if self.db.get('sharing_version') != 1:
+            backup = Store(self.hass, 1, 'utility_bills.'+self.config_entry.entry_id+'.pre_032', private=True)
+            if await backup.async_load() is None:
+                await backup.async_save(deepcopy(self.db))
+            updated = migrate_032(self.db)
             await self.store.async_save(updated)
             self.db = updated
 
@@ -200,6 +209,13 @@ class BillsCoordinator(DataUpdateCoordinator):
                 if row.get('supply_id')==sid and not row.get('property_id') and pid and values.get('assign_history',False):
                     row['property_id']=pid
                     event(row,'property_assignment',None,{'property_id':pid})
+                history_pid=values.get('shared_history_pid')
+                if history_pid and row.get('supply_id')==sid and row.get('percent') is not None and row.get('property_id')!=history_pid:
+                    links={p:v['percent'] for p,v in row.get('shared_costs',{}).items()}
+                    if history_pid not in links:
+                        links[history_pid]=updated['supplies'][sid]['shared_properties'][history_pid]
+                        apply_links(row,links,updated['properties'])
+                        event(row,'shared_property_assignment',None,{'property_id':history_pid})
                 if row.get('allocation_revision') != before.get('allocation_revision'):
                     event(row,'rule_allocation',None,{'supply_id':sid})
             await self.store.async_save(updated)

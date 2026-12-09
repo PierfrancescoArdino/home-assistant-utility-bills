@@ -5,6 +5,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from .mailbox import validate
 from .registry import validate_source
+from .sharing import TYPES, canonical_utility
 
 DOMAIN = 'utility_bills'
 
@@ -53,6 +54,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             options.insert(2,'choose_property')
         if self.coordinator.db['supplies']:
             options.append('choose_supply')
+            if self.coordinator.db['properties']:
+                options.append('link_property')
         return self.async_show_menu(step_id='init', menu_options=options)
 
     async def async_step_add_source(self,user_input=None):
@@ -115,15 +118,90 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         errors={}
         if user_input is not None:
             try:
-                await self.coordinator.save_property(user_input,pid)
+                new_pid=await self.coordinator.save_property(user_input,pid)
             except (ValueError,KeyError):
                 errors['base']='invalid_property'
             else:
+                if pid is None:
+                    self._new_property_id=new_pid
+                    return await self.async_step_property_next()
                 return self.async_create_entry(title='',data=dict(self.config_entry.options))
         return self.async_show_form(step_id=step,data_schema=vol.Schema({
             vol.Required('name',default=defaults.get('name','')):str,
             vol.Required('active',default=defaults.get('active',True)):bool,
         }),errors=errors)
+
+    async def async_step_property_next(self,user_input=None):
+        options=['new_property_supply','finish_property']
+        if self.coordinator.db['supplies']:
+            options.insert(1,'link_existing_supply')
+        return self.async_show_menu(step_id='property_next',menu_options=options)
+
+    async def async_step_finish_property(self,user_input=None):
+        return self.async_create_entry(title='',data=dict(self.config_entry.options))
+
+    async def async_step_new_property_supply(self,user_input=None):
+        return await self._supply_form('new_property_supply',user_input,None)
+
+    async def async_step_link_property(self,user_input=None):
+        if user_input is not None:
+            self._new_property_id=user_input['property_id']
+            return await self.async_step_link_existing_supply()
+        options=[{'value':pid,'label':prop['name']} for pid,prop in self.coordinator.db['properties'].items()]
+        return self.async_show_form(step_id='link_property',data_schema=vol.Schema({
+            vol.Required('property_id'):selector.SelectSelector(selector.SelectSelectorConfig(options=options))}))
+
+    async def async_step_link_existing_supply(self,user_input=None):
+        if user_input is not None:
+            self._link_supply_id=user_input['supply_id']
+            return await self.async_step_link_share()
+        options=[{'value':sid,'label':s['name']+((' · '+s['comment']) if s.get('comment') else '')}
+                 for sid,s in self.coordinator.db['supplies'].items()]
+        return self.async_show_form(step_id='link_existing_supply',data_schema=vol.Schema({
+            vol.Required('supply_id'):selector.SelectSelector(selector.SelectSelectorConfig(options=options))}))
+
+    async def async_step_link_share(self,user_input=None):
+        pid=self._new_property_id
+        sid=self._link_supply_id
+        supply=self.coordinator.db['supplies'][sid]
+        existing=supply.get('shared_properties',{})
+        primary=supply.get('property_id','')
+        role='primary' if not primary or primary==pid else 'cost'
+        if pid in existing:
+            role='cost'
+        errors={}
+        if user_input is not None:
+            values=dict(supply)
+            links=dict(existing)
+            try:
+                mode=user_input['role']
+                if mode=='primary':
+                    if primary and primary!=pid:
+                        raise ValueError('Primary property already assigned')
+                    links.pop(pid,None)
+                    values.update(property_id=pid,percent=user_input['percent'],assign_history=user_input['history'])
+                elif mode=='cost':
+                    if primary==pid:
+                        raise ValueError('Already primary property')
+                    links[pid]=user_input['percent']
+                    if user_input['history']:
+                        values['shared_history_pid']=pid
+                elif mode=='unlink':
+                    if pid not in links:
+                        raise ValueError('No secondary link')
+                    links.pop(pid)
+                values['shared_properties']=links
+                await self.coordinator.save_supply(values,sid)
+            except (ValueError,KeyError):
+                errors['base']='invalid_link'
+            else:
+                return self.async_create_entry(title='',data=dict(self.config_entry.options))
+        return self.async_show_form(step_id='link_share',data_schema=vol.Schema({
+            vol.Required('role',default=role):selector.SelectSelector(selector.SelectSelectorConfig(
+                options=['primary','cost','unlink'],translation_key='link_role')),
+            vol.Required('percent',default=existing.get(pid,supply['percent'] if role=='primary' else '0.00')):str,
+            vol.Required('history',default=False):bool,
+        }),errors=errors,description_placeholders={'property':self.coordinator.db['properties'][pid]['name'],'supply':supply['name']})
 
     async def async_step_add_supply(self, user_input=None):
         return await self._supply_form('add_supply', user_input, None)
@@ -148,7 +226,9 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def _supply_form(self, step, user_input, sid):
         previous = self.coordinator.db['supplies'].get(sid, {})
-        defaults = user_input if user_input is not None else previous
+        defaults = user_input if user_input is not None else dict(previous)
+        if step=='new_property_supply' and user_input is None:
+            defaults['property_id']=self._new_property_id
         errors = {}
         if user_input is not None:
             try:
@@ -161,7 +241,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         schema = vol.Schema({
             vol.Required('name', default=defaults.get('name','')): str,
             vol.Required('provider', default=defaults.get('provider','')): str,
-            vol.Required('utility', default=defaults.get('utility','')): str,
+            vol.Required('utility',default=canonical_utility(defaults.get('utility','electricity'))):selector.SelectSelector(selector.SelectSelectorConfig(options=list(TYPES),translation_key='utility_type')),
+            vol.Optional('comment',default=defaults.get('comment','')):str,
             vol.Optional('contract_id', default=defaults.get('contract_id','')): str,
             vol.Optional('property_id',default=defaults.get('property_id','')):selector.SelectSelector(selector.SelectSelectorConfig(options=properties)),
             vol.Optional('assign_history',default=False):bool,

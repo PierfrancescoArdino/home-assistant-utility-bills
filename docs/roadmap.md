@@ -42,3 +42,7 @@ Implemented: bundled admin-only Lovelace card, full paginated ledger, supply/yea
 ## 0.3.1 implementation notes
 
 Independent TLS IMAP sources, stable property IDs, supply-to-property assignment, property-scoped card totals and filters, per-source UID namespaces, cross-source deduplication and source health are implemented. The original source and existing ledger are migrated in place, including removed invoices. Existing property labels are mapped into a registry; blank associations require explicit assignment. Source identity changes use a new source rather than reusing a cursor. Email OAuth, additional supplier parsers, property-specific sensors and lease/tenant accounting remain future work. Proceed to 0.4 Google Drive only after live feedback.
+
+## 0.3.2
+
+Localized type presets and optional supply descriptions, property onboarding wizard, many-to-many expense links with per-invoice snapshots and a single recoverable primary share. Independent reimbursements for multiple tenants sharing a bill remain a later accounting feature. Drive remains next after feedback.

@@ -5,6 +5,7 @@ import re
 from uuid import uuid4
 
 from .parsers import share_cents
+from .sharing import canonical_utility, validate_links, expense_snapshot
 
 # These names are only used to read the old v0.1 configuration.
 LEGACY_TYPES = ('electricity', 'gas', 'water', 'condominium')
@@ -37,7 +38,7 @@ def _slug(value):
 
 
 def supply_key(row):
-    return row['provider'], row['utility'], normalize_contract(row.get('contract_id'))
+    return row['provider'], canonical_utility(row['utility']), normalize_contract(row.get('contract_id'))
 
 
 def validate_supply(values):
@@ -45,7 +46,7 @@ def validate_supply(values):
     if not 1 <= len(name) <= 100:
         raise ValueError('Invalid name')
     provider = _slug(values['provider'])
-    utility = _slug(values['utility'])
+    utility = canonical_utility(_slug(values['utility']))
     contract = normalize_contract(values.get('contract_id'))
     active = bool(values.get('active', False))
     if active and not contract:
@@ -60,7 +61,10 @@ def validate_supply(values):
     prop = str(values.get('property') or '').strip()
     if len(prop) > 100:
         raise ValueError('Invalid property name')
-    return dict(name=name, provider=provider, utility=utility, contract_id=contract,
+    comment=str(values.get('comment','')).strip()
+    if len(comment)>250:
+        raise ValueError('Comment too long')
+    return dict(comment=comment, name=name, provider=provider, utility=utility, contract_id=contract,
                 property=prop, property_id=str(values.get('property_id') or ''), percent=percentage(values['percent']), active=active)
 
 
@@ -113,8 +117,10 @@ def allocate_new(record, supplies):
         return dict(percent=None, share_cents=0, supply_id=None, property_id='',
                     allocation_source='unassigned', allocation_revision=0)
     percent = supplies[sid]['percent']
-    return dict(percent=percent, share_cents=share_cents(record['amount_cents'], percent),
+    allocation=dict(percent=percent, share_cents=share_cents(record['amount_cents'], percent),
                 supply_id=sid, property_id=supplies[sid].get('property_id',''), allocation_source='rule', allocation_revision=0)
+    allocation['shared_costs']=expense_snapshot({**record,**allocation},supplies[sid].get('shared_properties',{}))
+    return allocation
 
 
 def save_supply(db, values, sid=None):
@@ -127,7 +133,8 @@ def save_supply(db, values, sid=None):
     if 'properties' in db:
         row['property'] = db['properties'].get(pid,{}).get('name','')
     sid = sid or uuid4().hex
-    if row['active'] and any(k != sid and s['active'] and supply_key(s) == supply_key(row)
+    row['shared_properties']=validate_links(pid,row['percent'],values.get('shared_properties',registry.get(sid,{}).get('shared_properties',{})),db.get('properties',{}))
+    if row['active'] and any(k != sid and supply_key(s) == supply_key(row)
                              for k, s in registry.items()):
         raise ValueError('Duplicate active contract')
     previous = registry.get(sid)
@@ -157,7 +164,7 @@ def change_allocation(db, key, *, supply_id=None, percent=None, apply_rule=False
         supply = db['supplies'][supply_id]
         if not supply['active']:
             raise ValueError('Supply is inactive')
-        if (row['provider'], row['utility']) != (supply['provider'], supply['utility']):
+        if (row['provider'], canonical_utility(row['utility'])) != (supply['provider'], canonical_utility(supply['utility'])):
             raise ValueError('Supply and invoice provider/type differ')
         if row.get('contract_id') and normalize_contract(row['contract_id']) != supply['contract_id']:
             raise ValueError('Supply and invoice contract differ')
@@ -171,4 +178,10 @@ def change_allocation(db, key, *, supply_id=None, percent=None, apply_rule=False
         changes.update(percent=percent, share_cents=share_cents(row['amount_cents'], percent),
                        allocation_source=changes.get('allocation_source','override'))
     changes['allocation_revision'] = row.get('allocation_revision',0) + 1
+    candidate={**row,**changes}
+    links={pid:s['percent'] for pid,s in row.get('shared_costs',{}).items()}
+    if supply_id is not None:
+        links=db['supplies'][supply_id].get('shared_properties',{})
+    links=validate_links(candidate.get('property_id',''),candidate.get('percent'),links,db.get('properties',{}))
+    changes['shared_costs']=expense_snapshot(candidate,links)
     row.update(changes)

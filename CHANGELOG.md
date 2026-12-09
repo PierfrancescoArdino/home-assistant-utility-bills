@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Localized electricity/gas/water/phone presets and optional supply notes.
+- Property creation wizard with new/existing supply choices.
+- Additional expense-only property links and explicit historical assignment; retain one primary recoverable share and one invoice/PDF.
+- Property expense totals, over-allocation protection, stable legacy invoice keys and private migration snapshot.
+
 ## 0.3.1
 
 - Multiple independent TLS IMAP mailbox sources; per-source connection health and UID namespaces.

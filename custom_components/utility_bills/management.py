@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 import re
 from .ledger import review, reimburse, totals
 from .supplies import change_allocation, normalize_contract, percentage, allocate_new
+from .sharing import belongs, project, canonical_utility, expense_snapshot
 
 def migrate_management(db):
     result = deepcopy(db)
@@ -97,7 +98,7 @@ def manual_record(data, supplies):
     if not re.fullmatch(r'[A-Za-z0-9._/-]{1,100}',number):
         raise ValueError('Invalid invoice number')
     provider = str(data['provider']).strip().lower()
-    utility = str(data['utility']).strip().lower()
+    utility = canonical_utility(str(data['utility']).strip().lower())
     if not all(re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,39}',v) for v in (provider,utility)):
         raise ValueError('Invalid provider or utility code')
     record = dict(provider=provider, utility=utility, number=number,
@@ -111,14 +112,19 @@ def manual_record(data, supplies):
     if data.get('percent') not in ('',None):
         from .parsers import share_cents
         percent=percentage(data['percent'])
+        links={pid:s['percent'] for pid,s in allocation.get('shared_costs',{}).items()}
+        from .sharing import validate_links
+        if sum((Decimal(v) for v in links.values()),Decimal(0))+Decimal(percent)>100:
+            raise ValueError('Combined property shares must not exceed 100%')
         allocation.update(percent=percent,share_cents=share_cents(record['amount_cents'],percent),
                           allocation_source='override')
+        allocation['shared_costs']=expense_snapshot({**record,**allocation},links)
     return record, allocation
 
 def query(db, *, status='active', supply='', year='', search='', property_id='', offset=0, limit=20):
     from .registry import public_sources
     def in_property(row):
-        return not property_id or row.get('property_id','') == ('' if property_id=='unassigned' else property_id)
+        return belongs(row,property_id)
     rows = db['removed'].values() if status=='removed' else db['invoices'].values()
     search = search.casefold().strip()
     matches=[]
@@ -144,10 +150,15 @@ def query(db, *, status='active', supply='', year='', search='', property_id='',
     records=[]
     for row in matches[offset:offset+limit]:
         item={k:deepcopy(v) for k,v in row.items() if k not in ('document','contract_id','audit','payments','pdf_sha256','source_refs')}
+        item=project(item,property_id)
+        item['utility']=canonical_utility(item['utility'])
         item['has_pdf']=bool(row.get('document'))
         item['source_count']=len({ref['source_id'] for ref in row.get('source_refs',[])})
         records.append(item)
-    return {'items':records,'total':len(matches),'totals':totals({k:r for k,r in db['invoices'].items() if in_property(r)}),
+    scoped={k:project(r,property_id) for k,r in db['invoices'].items() if in_property(r)}
+    summary=totals(scoped)
+    summary['cost_cents']=sum(r['view_cost_cents'] for r in scoped.values() if r['status']!='excluded')
+    return {'items':records,'total':len(matches),'totals':summary,
             'properties':[p|{'id':pid} for pid,p in db.get('properties',{}).items()],
             'sources':public_sources(db),
             'supplies':[{k:v for k,v in s.items() if k!='contract_id'}|{'id':sid,'property':db.get('properties',{}).get(s.get('property_id'),{}).get('name',s.get('property',''))}

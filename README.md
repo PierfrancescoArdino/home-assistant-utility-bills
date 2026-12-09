@@ -1,6 +1,6 @@
 # Utility Bills for Home Assistant
 
-Development version (0.3.1): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+Development version (0.3.2): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
 
 ## Status
 
@@ -107,7 +107,7 @@ See [Italian setup guide](docs/setup-it.md) for migration and verification. Roll
 
 ## 0.3.0 — interactive invoice management
 
-The included Lovelace card uses authenticated administrator-only WebSocket commands, not the 25-invoice sensor attribute. Add a JavaScript module resource with URL `/utility_bills_static/utility-bills-card.js?v=0.3.1` under Settings → Dashboards → Resources (advanced mode may be required); then add a manual card:
+The included Lovelace card uses authenticated administrator-only WebSocket commands, not the 25-invoice sensor attribute. Add a JavaScript module resource with URL `/utility_bills_static/utility-bills-card.js?v=0.3.2` under Settings → Dashboards → Resources (advanced mode may be required); then add a manual card:
 
 ```yaml
 type: custom:utility-bills-card
@@ -132,6 +132,18 @@ A single integration instance manages multiple mailboxes and properties. The mai
 - Message identity is source ID + UIDVALIDITY + UID. Invoice deduplication uses provider + utility + contract identifier + invoice number (AQP leading zeroes normalized); matching invoice financial fields are checked. Distinct known contracts with identical invoice numbers remain distinct. Ambiguous identities, conflicting amounts or periods are flagged as errors, not merged. Removed records participate in deduplication. Provenance for new arrivals is stored without rewriting existing invoice keys. Legacy messages are namespaced to the original source; per-invoice provenance that was never stored is not fabricated.
 - Credentials are stored locally in the integration's private HA Store, never in sensors or public API results. This is not an encrypted vault; protect HA configuration and backups. Only the admin options UI edits credentials. The legacy config entry fields are retained for compatibility.
 
-Migration preserves the active and removed ledger, PDFs, status, payments, audit, keys and historical shares. Existing nonempty property labels become registry entries; supplies with no property remain unassigned until the administrator chooses one. A private pre-migration snapshot with suffix `.pre_031` is saved. The existing email connection becomes the primary source without asking for the password again. Update the card resource URL to `/utility_bills_static/utility-bills-card.js?v=0.3.1` after restarting HA.
+Migration preserves the active and removed ledger, PDFs, status, payments, audit, keys and historical shares. Existing nonempty property labels become registry entries; supplies with no property remain unassigned until the administrator chooses one. A private pre-migration snapshot with suffix `.pre_031` is saved. The existing email connection becomes the primary source without asking for the password again. Update the card resource URL to `/utility_bills_static/utility-bills-card.js?v=0.3.2` after restarting HA.
 
 Google Drive, OAuth for email, tenant/lease-period management and additional supplier parsers are future work.
+
+## 0.3.2 — localized types, shared expenses and property setup
+
+Supply type is selected from electricity, gas, water or phone, with Italian and English labels depending on the HA UI language (English fallback). The free-form supply name and optional comment distinguish private electricity, communal electricity, etc.; they do not affect matching. The legacy condominium category maps to electricity for matching and display, but existing invoice keys remain stable. Phone is available for manual invoices and supply configuration; no automatic phone parser is included.
+
+After creating a property, choose Add new supply, Link existing supply, or Finish. The new-supply form preselects the property. The existing-supply workflow is also accessible via Configure → Link property to a supply. A supply has one primary recoverable share (existing tenant balance) and any number of additional expense-only shares. Configure, for example, 50% recoverable for the rental property and 50% expense-only for the owner's home. For a personal expense only, use no primary property, recoverable share 0%, then link the owner property as a 100% expense share. Total percentages cannot exceed 100%.
+
+One invoice and PDF appear in every allocated property view. The expense-only property shows its cost, not a second receivable. The global ledger counts each original invoice only once. The existing tenant balance and payment actions remain attached to the primary share; multiple independently reimbursing tenants for the same invoice are not yet supported. Expense-only views are read-only for financial changes: manage the common invoice from All properties or the primary property view. Approvals, archive and removal remain invoice-wide.
+
+Supply rules affect new invoices by default. Choose Apply also to compatible history when linking a property to add a missing secondary share to existing active or removed invoices, without changing primary recoverable cents, payments, statuses or existing secondary shares. If a historical share would exceed 100%, the operation is rejected atomically. Removing a secondary link affects future invoices only. An explicit override on a review invoice must remain within the existing allocation budget. Property expense amounts include review and approved invoices, excluding excluded and removed records. Global expense is the original invoice amount once, not the sum of reimbursements.
+
+Migration adds the secondary allocation snapshot and comment fields without changing the existing ledger balances or document keys. A private pre_032 backup is stored. Update the frontend module resource to `/utility_bills_static/utility-bills-card.js?v=0.3.2` and restart HA. Google Drive is not yet implemented.
