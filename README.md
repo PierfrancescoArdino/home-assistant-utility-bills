@@ -10,6 +10,8 @@ Early prototype (0.1.0): import utility invoices from a dedicated Gmail label, a
 - Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No dashboard card, automatic notifications, multi-property support or editing of configuration through options flow yet.
 - Tested independently with synthetic fixtures and compile checks; not yet integration-tested on a live Home Assistant instance.
 
+[Guida completa in italiano: Gmail, installazione, collaudo e rollback](docs/setup-it.md)
+
 ## Prepare Gmail
 
 1. Enable 2-step verification and create an app password at https://myaccount.google.com/apppasswords. Enter the password only in Home Assistant, not in GitHub or chat.
