@@ -7,7 +7,7 @@ Early prototype (0.1.0): import utility invoices from a dedicated Gmail label, a
 - WindTre electricity/gas: email body and one PDF attachment, amount, dates, usage and reading type.
 - Acquedotto Pugliese (AQP): first PDF page, amount, invoice number, issue and due dates, billing period and adjustment type. Overlapping periods caused by adjustments are allowed; identity is provider + utility + invoice number.
 - Edison: not yet supported; unsupported emails are recorded as import errors, never converted into amounts.
-- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No dashboard card, automatic notifications, multi-property support or editing of configuration through options flow yet.
+- Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No bundled interactive dashboard card, automatic notifications or multi-property support yet. The Configure options allow changing the import date and shares from version 0.1.1.
 - Tested independently with synthetic fixtures and compile checks; not yet integration-tested on a live Home Assistant instance.
 
 [Guida completa in italiano: Gmail, installazione, collaudo e rollback](docs/setup-it.md)
@@ -50,7 +50,7 @@ data:
 
 Historical invoices already fully reimbursed can be approved and then set to their exact share, or excluded if not relevant. Negative credits reduce the approved balance; they are not reimbursed as positive invoices. Unsupported credit formats are flagged for manual review. No bank payment or tenant message is performed.
 
-Data lives in HA's private storage `utility_bills.<entry_id>` and PDFs in `utility_bills_documents/<entry_id>/` inside the config directory, outside `www`. Back up both before reinstallation; do not delete the integration entry to change settings (a new entry gets a new archive ID). The prototype has no archive migration or full-history UI yet. Recent invoice attributes can be recorded by HA; optionally exclude that sensor from Recorder if desired.
+Data lives in HA's private storage `utility_bills.<entry_id>` and PDFs in `utility_bills_documents/<entry_id>/` inside the config directory, outside `www`. Back up both before reinstallation; do not delete the integration entry to change settings (a new entry gets a new archive ID). The prototype has no archive migration or full-history UI yet; change the date and shares via Configure, not by deleting the entry. Recent invoice attributes can be recorded by HA; optionally exclude that sensor from Recorder if desired.
 
 ## Development
 
