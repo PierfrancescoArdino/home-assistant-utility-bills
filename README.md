@@ -1,6 +1,6 @@
 # Utility Bills for Home Assistant
 
-Early prototype (0.1.0): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+Early prototype (0.1.2): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
 
 ## Status
 
@@ -8,7 +8,7 @@ Early prototype (0.1.0): import utility invoices from a dedicated Gmail label, a
 - Acquedotto Pugliese (AQP): first PDF page, amount, invoice number, issue and due dates, billing period and adjustment type. Overlapping periods caused by adjustments are allowed; identity is provider + utility + invoice number.
 - Edison: not yet supported; unsupported emails are recorded as import errors, never converted into amounts.
 - Local archive and review/reimbursement actions; six summary sensors. All imported invoices begin in `review`, not as outstanding debt. No bundled interactive dashboard card, automatic notifications or multi-property support yet. The Configure options allow changing the import date and shares from version 0.1.1.
-- Tested independently with synthetic fixtures and compile checks; not yet integration-tested on a live Home Assistant instance.
+- Tested with synthetic fixtures and compile checks; historical WindTre and AQP imports, options reload and review totals have also been smoke-tested on a live Home Assistant instance. Full end-to-end testing remains in progress.
 
 [Guida completa in italiano: Gmail, installazione, collaudo e rollback](docs/setup-it.md)
 
@@ -69,3 +69,7 @@ Configure lets you change the received-email start date and shares for new invoi
 ## 0.1.2 — legacy PDF attachments
 
 Accept genuine PDF attachments sent as `application/octet-stream` when the filename ends in `.pdf` and the PDF signature is valid. Older AQP emails use this format. Run `utility_bills.retry_failed` after installing the update and restarting to recover failed imports without duplicating existing invoices.
+
+## Roadmap
+
+See [the proposed design](docs/roadmap.md) for user-defined supplies and allocation rules, full invoice management and optional Google Drive export. These features are not implemented in 0.1.2.
