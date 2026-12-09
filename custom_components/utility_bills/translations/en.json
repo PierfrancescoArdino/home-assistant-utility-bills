@@ -22,5 +22,20 @@
     "abort": {
       "single_instance_allowed": "Only one configuration is supported."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Import settings",
+        "description": "Change the start date and shares for newly imported invoices. Existing records are preserved.",
+        "data": {
+          "start_date": "Import emails since",
+          "electricity": "Electricity share (%)",
+          "gas": "Gas share (%)",
+          "water": "Water share (%)",
+          "condominium": "Condominium share (%)"
+        }
+      }
+    }
   }
 }

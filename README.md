@@ -61,3 +61,7 @@ python -m compileall -q custom_components
 ```
 
 Only synthetic test data is committed. A live test against the target HA Core version and actual IMAP connection is required before relying on totals. A parser should never assume a missing amount is zero; compare invoice totals and due amounts when available and flag mismatches. Add source fixtures only after anonymization.
+
+## 0.1.1 — import settings
+
+Configure lets you change the received-email start date and shares for new invoices without deleting the entry or changing credentials. Existing records and their shares are retained. The invoice count sensor exposes `import_since` and `mailbox_label` for diagnosis. If zero invoices are found without errors, check the selected label and date, and run Sync. New entries default to January 1 of the current year.

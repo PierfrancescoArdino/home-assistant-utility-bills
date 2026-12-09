@@ -22,5 +22,20 @@
     "abort": {
       "single_instance_allowed": "È supportata una sola configurazione."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Impostazioni importazione",
+        "description": "Modifica la data iniziale e le quote per le nuove fatture. Le fatture già archiviate non vengono modificate.",
+        "data": {
+          "start_date": "Importa email a partire dal",
+          "electricity": "Quota luce (%)",
+          "gas": "Quota gas (%)",
+          "water": "Quota acqua (%)",
+          "condominium": "Quota condominio (%)"
+        }
+      }
+    }
   }
 }

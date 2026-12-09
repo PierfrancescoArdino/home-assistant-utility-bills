@@ -36,7 +36,11 @@ async def async_setup_entry(hass, entry):
     hass.services.async_register(DOMAIN,'set_reimbursement',set_reimbursement,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('amount'):vol.All(vol.Coerce(float),vol.Range(min=0))}))
     hass.services.async_register(DOMAIN,'sync',sync)
     hass.services.async_register(DOMAIN,'retry_failed',retry)
+    entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
+
+async def _async_reload(hass, entry):
+    await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):

@@ -26,7 +26,7 @@ def _write_pdf(directory, key, pdf):
 class BillsCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
         super().__init__(hass, _LOGGER, name='Utility Bills', update_interval=timedelta(minutes=15), config_entry=entry)
-        self.config = dict(entry.data)
+        self.config = {**entry.data, **entry.options}
         self.store = Store(hass, 1, 'utility_bills.'+entry.entry_id, private=True)
         self.directory = Path(hass.config.path('utility_bills_documents',entry.entry_id))
         self.lock = asyncio.Lock()
@@ -59,7 +59,7 @@ class BillsCoordinator(DataUpdateCoordinator):
             return self.snapshot()
 
     def snapshot(self):
-        return {'invoices': {k:dict(v) for k,v in self.db['invoices'].items()}, 'errors':len(self.db['errors'])}
+        return {'invoices': {k:dict(v) for k,v in self.db['invoices'].items()}, 'errors':len(self.db['errors']), 'start_date':self.config['start_date'], 'folder':self.config['folder']}
 
     async def change(self, key, *, decision=None, amount=None):
         async with self.lock:
