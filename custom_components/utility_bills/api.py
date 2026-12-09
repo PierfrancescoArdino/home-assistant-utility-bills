@@ -1,0 +1,150 @@
+"""Admin-only WebSocket API. The frontend module is public code, never invoice data."""
+import base64
+import binascii
+import hashlib
+from io import BytesIO
+from pathlib import Path
+import voluptuous as vol
+from pypdf import PdfReader
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from .management import query
+
+DOMAIN='utility_bills'
+MAX_UPLOAD=5_000_000
+MAX_PDF=15_000_000
+
+def _coordinator(hass):
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state == ConfigEntryState.LOADED and getattr(entry,'runtime_data',None):
+            return entry.runtime_data
+    raise ValueError('Utility Bills is not loaded')
+
+def _read_pdf(directory, key, filename):
+    expected=hashlib.sha256(key.encode()).hexdigest()+'.pdf'
+    if filename!=expected:
+        raise ValueError('Invalid document reference')
+    path=directory / expected
+    if path.is_symlink() or path.stat().st_size>MAX_PDF:
+        raise ValueError('Invalid or oversized document')
+    payload=path.read_bytes()
+    if not payload.startswith(b'%PDF-'):
+        raise ValueError('Document is not a PDF')
+    return base64.b64encode(payload).decode('ascii')
+
+def _decode_pdf(encoded):
+    if len(encoded)>((MAX_UPLOAD+2)//3)*4:
+        raise ValueError('Upload exceeds 5 MB')
+    try:
+        payload=base64.b64decode(encoded,validate=True)
+        if len(payload)>MAX_UPLOAD or not payload.startswith(b'%PDF-'):
+            raise ValueError('Invalid PDF or upload exceeds 5 MB')
+        reader=PdfReader(BytesIO(payload))
+        if reader.is_encrypted or not len(reader.pages):
+            raise ValueError('Encrypted or empty PDF')
+        return payload
+    except Exception as exc:
+        raise ValueError('Invalid or unsupported PDF') from exc
+
+def _fail(connection,msg,exc):
+    # No raw file paths, credentials, or traceback in API errors.
+    connection.send_error(msg['id'],'operation_failed',str(exc) if isinstance(exc,ValueError) else 'Operation failed; refresh and check the integration')
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required('type'): 'utility_bills/list',
+    vol.Optional('status',default='active'):vol.In(('active','all','review','approved','excluded','archive','removed')),
+    vol.Optional('supply',default=''):str,
+    vol.Optional('year',default=''):vol.All(str,vol.Match(r'^(?:\d{4})?$')),
+    vol.Optional('search',default=''):vol.All(str,vol.Length(max=150)),
+    vol.Optional('offset',default=0):vol.All(int,vol.Range(min=0)),
+    vol.Optional('limit',default=20):vol.All(int,vol.Range(min=1,max=100)),
+})
+@websocket_api.async_response
+async def ws_list(hass,connection,msg):
+    try:
+        c=_coordinator(hass)
+        async with c.lock:
+            result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','offset','limit')})
+        connection.send_result(msg['id'],result)
+    except (ValueError,KeyError) as exc:
+        _fail(connection,msg,exc)
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required('type'):'utility_bills/detail',
+    vol.Required('invoice'):vol.All(str,vol.Length(max=250)),
+})
+@websocket_api.async_response
+async def ws_detail(hass,connection,msg):
+    try:
+        c=_coordinator(hass)
+        async with c.lock:
+            row=c.db['invoices'].get(msg['invoice']) or c.db['removed'][msg['invoice']]
+            result={k:row.get(k,[]) for k in ('audit','payments')}
+        connection.send_result(msg['id'],result)
+    except (ValueError,KeyError) as exc:
+        _fail(connection,msg,exc)
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required('type'):'utility_bills/change',
+    vol.Required('invoice'):vol.All(str,vol.Length(max=250)),
+    vol.Required('operation'):vol.In(('review','payment','allocation','archive','unarchive','remove','restore')),
+    vol.Required('revision'):vol.All(int,vol.Range(min=0)),
+    vol.Optional('data',default={}):dict,
+})
+@websocket_api.async_response
+async def ws_change(hass,connection,msg):
+    try:
+        schemas={
+            'review':vol.Schema({vol.Required('decision'):vol.In(('review','approved','excluded'))}),
+            'payment':vol.Schema({vol.Required('date'):str,vol.Required('amount_cents'):int,vol.Optional('note',default=''):str}),
+            'allocation':vol.Schema({vol.Optional('supply_id'):str,vol.Optional('percent'):vol.Any(str,int,float),vol.Optional('apply_rule',default=False):bool}),
+            'remove':vol.Schema({vol.Required('confirm'):bool}),
+        }
+        data=schemas.get(msg['operation'],vol.Schema({}))(msg['data'])
+        await _coordinator(hass).manage(msg['invoice'],msg['operation'],data,connection.user.id,msg['revision'])
+        connection.send_result(msg['id'],{})
+    except (ValueError,KeyError,TypeError,ArithmeticError,vol.Invalid,OSError) as exc:
+        _fail(connection,msg,exc)
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required('type'):'utility_bills/pdf',
+    vol.Required('invoice'):vol.All(str,vol.Length(max=250)),
+})
+@websocket_api.async_response
+async def ws_pdf(hass,connection,msg):
+    try:
+        c=_coordinator(hass)
+        async with c.lock:
+            row=c.db['invoices'].get(msg['invoice']) or c.db['removed'][msg['invoice']]
+            encoded=await hass.async_add_executor_job(_read_pdf,c.directory,msg['invoice'],row.get('document'))
+        connection.send_result(msg['id'],{'base64':encoded})
+    except (ValueError,KeyError,OSError) as exc:
+        _fail(connection,msg,exc)
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required('type'):'utility_bills/manual',
+    vol.Required('data'):vol.Schema({
+        vol.Required('provider'):str,vol.Required('utility'):str,vol.Required('number'):str,
+        vol.Required('issued'):str,vol.Required('due'):str,vol.Required('period_start'):str,
+        vol.Required('period_end'):str,vol.Required('amount'):str,
+        vol.Optional('contract_id',default=''):str,vol.Optional('percent',default=''):str,
+    }),
+    vol.Optional('pdf'):str,
+})
+@websocket_api.async_response
+async def ws_manual(hass,connection,msg):
+    try:
+        pdf=await hass.async_add_executor_job(_decode_pdf,msg['pdf']) if 'pdf' in msg else None
+        key=await _coordinator(hass).add_manual(msg['data'],pdf,connection.user.id)
+        connection.send_result(msg['id'],{'invoice':key})
+    except (ValueError,KeyError,TypeError,OSError) as exc:
+        _fail(connection,msg,exc)
+
+def register(hass):
+    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual):
+        websocket_api.async_register_command(hass,handler)

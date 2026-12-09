@@ -1,12 +1,20 @@
 {
   "domain": "utility_bills",
   "name": "Utility Bills",
-  "codeowners": ["@PierfrancescoArdino"],
+  "codeowners": [
+    "@PierfrancescoArdino"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/PierfrancescoArdino/home-assistant-utility-bills",
   "issue_tracker": "https://github.com/PierfrancescoArdino/home-assistant-utility-bills/issues",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "requirements": ["pypdf==5.9.0"],
-  "version": "0.2.0"
+  "requirements": [
+    "pypdf==5.9.0"
+  ],
+  "version": "0.3.0",
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ]
 }

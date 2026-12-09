@@ -128,7 +128,7 @@ def save_supply(db, values, sid=None):
     previous = registry.get(sid)
     if previous and supply_key(previous) != supply_key(row):
         # A confirmed historical association is not rewritten into another contract.
-        if any(r.get('supply_id') == sid for r in db['invoices'].values()):
+        if any(r.get('supply_id') == sid for r in [*db['invoices'].values(), *db.get('removed',{}).values()]):
             raise ValueError('Create a new supply instead of changing its linked identity')
     registry[sid] = row
     if row['active']:

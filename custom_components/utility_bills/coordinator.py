@@ -2,14 +2,15 @@ import asyncio
 from copy import deepcopy
 import hashlib
 import logging
-from datetime import timedelta
+from datetime import timedelta, date
 from pathlib import Path
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .mailbox import fetch
 from .parsers import parse_message, extract_contract
-from .supplies import migrate_registry, allocate_new, save_supply, change_allocation
-from .ledger import ingest, invoice_key, review, reimburse
+from .supplies import migrate_registry, allocate_new, save_supply
+from .ledger import ingest, invoice_key
+from .management import migrate_management, apply, event, manual_record
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +65,14 @@ class BillsCoordinator(DataUpdateCoordinator):
                     await self.migration_backup.async_save(old)
             await self.store.async_save(updated)
             self.db = updated
+        if 'removed' not in self.db:
+            # Additive schema change: preserve the entire previous Store.
+            backup = Store(self.hass, 1, 'utility_bills.'+self.config_entry.entry_id+'.pre_030', private=True)
+            if await backup.async_load() is None:
+                await backup.async_save(deepcopy(self.db))
+            updated = migrate_management(self.db)
+            await self.store.async_save(updated)
+            self.db = updated
 
     async def _async_update_data(self):
         async with self.lock:
@@ -75,11 +84,15 @@ class BillsCoordinator(DataUpdateCoordinator):
                             raise ValueError('Message too large')
                         record, pdf = await self.hass.async_add_executor_job(parse_message, raw)
                         identity = invoice_key(record)
-                        if identity not in self.db['invoices']:
+                        if identity in self.db['removed']:
+                            # Removed records act as tombstones and survive retries.
+                            if self.db['removed'][identity]['amount_cents'] != record['amount_cents']:
+                                raise ValueError('Removed invoice has conflicting amount')
+                        elif identity not in self.db['invoices']:
                             name = await self.hass.async_add_executor_job(_write_pdf,self.directory,identity,pdf)
                             allocation = allocate_new(record, self.db['supplies'])
                             ingest(self.db['invoices'], record, allocation['percent'], name)
-                            self.db['invoices'][identity].update(allocation)
+                            self.db['invoices'][identity].update(allocation, archived=False, revision=0, audit=[], payments=[])
                         elif self.db['invoices'][identity]['amount_cents'] != record['amount_cents']:
                             raise ValueError('Duplicate with different amount')
                     except Exception:
@@ -91,33 +104,57 @@ class BillsCoordinator(DataUpdateCoordinator):
             return self.snapshot()
 
     def snapshot(self):
-        return {'invoices': {k:dict(v) for k,v in self.db['invoices'].items()}, 'errors':len(self.db['errors']), 'start_date':self.config['start_date'], 'folder':self.config['folder'], 'supplies':deepcopy(self.db['supplies'])}
+        return {'invoices': deepcopy(self.db['invoices']), 'errors':len(self.db['errors']), 'start_date':self.config['start_date'], 'folder':self.config['folder'], 'supplies':deepcopy(self.db['supplies'])}
 
-    async def change(self, key, *, decision=None, amount=None):
+    async def manage(self, key, operation, data, actor=None, expected=None):
         async with self.lock:
-            if decision is not None:
-                review(self.db['invoices'],key,decision)
-            else:
-                reimburse(self.db['invoices'],key,amount)
-            await self.store.async_save(self.db)
+            updated = deepcopy(self.db)
+            apply(updated, key, operation, data, actor, expected)
+            await self.store.async_save(updated)
+            self.db = updated
             self.async_set_updated_data(self.snapshot())
+
+    async def change(self, key, *, decision=None, amount=None, actor=None):
+        if decision is not None:
+            await self.manage(key, 'review', {'decision':decision}, actor)
+        else:
+            await self.manage(key, 'payment', {'amount_cents':amount, 'date':date.today().isoformat(),
+                              'note':'Legacy set_reimbursement action'}, actor)
+
+    async def add_manual(self, data, pdf=None, actor=None):
+        async with self.lock:
+            updated = deepcopy(self.db)
+            record, allocation = manual_record(data, updated['supplies'])
+            key = invoice_key(record)
+            if key in updated['invoices'] or key in updated['removed']:
+                raise ValueError('Invoice already exists (including removed invoices)')
+            name = None
+            if pdf is not None:
+                name = await self.hass.async_add_executor_job(_write_pdf,self.directory,key,pdf)
+            ingest(updated['invoices'],record,allocation['percent'],name)
+            row = updated['invoices'][key]
+            row.update(allocation, archived=False, revision=0, audit=[], payments=[])
+            event(row,'manual_import',actor)
+            await self.store.async_save(updated)
+            self.db = updated
+            self.async_set_updated_data(self.snapshot())
+            return key
 
     async def save_supply(self, values, sid=None):
         async with self.lock:
             updated = deepcopy(self.db)
             sid = save_supply(updated, values, sid)
+            for key, row in updated['invoices'].items():
+                before = self.db['invoices'][key]
+                if row.get('allocation_revision') != before.get('allocation_revision'):
+                    event(row,'rule_allocation',None,{'supply_id':sid})
             await self.store.async_save(updated)
             self.db = updated
             self.async_set_updated_data(self.snapshot())
             return sid
 
-    async def change_allocation(self, key, **kwargs):
-        async with self.lock:
-            updated = deepcopy(self.db)
-            change_allocation(updated, key, **kwargs)
-            await self.store.async_save(updated)
-            self.db = updated
-            self.async_set_updated_data(self.snapshot())
+    async def change_allocation(self, key, *, actor=None, **kwargs):
+        await self.manage(key, 'allocation', kwargs, actor)
 
     async def retry(self):
         async with self.lock:

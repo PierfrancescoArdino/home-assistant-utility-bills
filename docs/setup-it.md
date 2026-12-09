@@ -63,3 +63,16 @@ Prima dell'aggiornamento annotare conteggi e totali e predisporre un backup HA. 
 Un contratto non riconosciuto è da assegnare (non è una fattura gratuita); l'importo originale rimane disponibile e l'approvazione è bloccata finché non viene definita una quota. Una regola attiva assegna solo le nuove fatture e quelle in verifica ancora prive di quota. Le quote già calcolate non cambiano automaticamente. Disattivare una fornitura per archiviarla senza perdere lo storico.
 
 Per correggere una quota o assegnare una fornitura usare utility_bills.set_invoice_share e utility_bills.assign_supply (vedere README); solo per fatture in verifica e non rimborsate. Il nuovo sensore Unassigned invoices conta le fatture senza quota; Supplies contiene l'elenco delle forniture e i loro ID interni, non i codici di contratto. Verificare invariati i conteggi e gli importi dopo la migrazione e dopo un secondo reload. Il registro completo interattivo, lo storico delle revisioni, le regole per data, la rimozione e Drive restano nella roadmap.
+
+## 0.3.0 — card interattiva
+
+1. Aggiornare dal Marketplace e riavviare HA. La migrazione salva una copia privata del registro con suffisso .pre_030; non cancellare la config entry.
+2. In Impostazioni → Plance → Risorse aggiungere una risorsa di tipo modulo JavaScript con URL `/utility_bills_static/utility-bills-card.js?v=0.3.0`. Se necessario abilitare la modalità avanzata del profilo.
+3. Aggiungere una card manuale `type: custom:utility-bills-card` in una dashboard riservata agli amministratori. La card usa il registro completo, con paginazione, ricerca, filtri per anno/fornitura/stato. Non richiede entity_id.
+4. Espandere una fattura per vedere importo, quota, periodo, scadenza, PDF e cronologia. Controllare i dati prima di approvare o escludere. Per cambiare una quota già approvata occorre riaprire la verifica e non avere rimborsi registrati.
+5. Il rimborso è il totale ricevuto per la fattura, non un nuovo versamento. La card registra la differenza, la data e una nota; per correggere in diminuzione la nota è obbligatoria. I rimborsi precedenti sono conservati come saldo storico senza data inventata.
+6. Archiviare per nascondere una fattura elaborata senza alterare la contabilità. Rimuovere solo con conferma: il record resta ripristinabile e non sarà reimportato. Le fatture rimborsate non possono essere rimosse senza correggere il saldo; preferire l'archiviazione. Nessuna cancellazione automatica di email o documenti.
+7. Nuova fattura: inserire i dati manualmente e allegare facoltativamente un PDF (massimo 5 MB). Il PDF non viene interpretato automaticamente. Scaricare i PDF già archiviati tramite la card. L'API è riservata agli amministratori; i PDF restano fuori da www.
+8. Aggiornare la card dopo modifiche esterne con Aggiorna. Verificare che conteggi e importi siano invariati dopo l'upgrade, che il PDF sia accessibile e che una seconda sincronizzazione non crei duplicati. Testare le azioni contabili con dati sintetici o fatture che si intende effettivamente modificare.
+
+Restano da implementare azioni massive, parsing automatico dei PDF caricati manualmente, cancellazione definitiva dei documenti, parser Edison e Google Drive.

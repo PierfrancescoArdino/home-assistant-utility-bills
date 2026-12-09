@@ -1,6 +1,6 @@
 # Utility Bills for Home Assistant
 
-Development version (0.2.0): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
+Development version (0.3.0): import utility invoices from a dedicated Gmail label, archive the original PDFs locally and calculate each tenant's share and reimbursements in integer cents. No AI or external invoice processing service is used.
 
 ## Status
 
@@ -72,7 +72,7 @@ Accept genuine PDF attachments sent as `application/octet-stream` when the filen
 
 ## Roadmap
 
-See [the proposed design](docs/roadmap.md) for user-defined supplies and allocation rules, full invoice management and optional Google Drive export. Dynamic supplies and invoice share overrides are implemented in 0.2.0. Full invoice management and Drive export remain planned.
+See [the proposed design](docs/roadmap.md) for user-defined supplies and allocation rules, full invoice management and optional Google Drive export. Dynamic supplies and invoice share overrides are implemented in 0.2.0. The interactive invoice card and local invoice lifecycle are implemented in 0.3.0; Drive export remains planned.
 
 ## 0.2.0 — configurable supplies
 
@@ -101,6 +101,22 @@ data:
   percent: 35.50
 ```
 
-Both actions require admin authorization and an unreimbursed invoice in review. Approved invoices must be explicitly reopened first. The stored percentage and cents are snapshots; `allocation_revision` counts explicit changes, but a full audit log and effective-dated rules are not implemented yet. Invoice approval, exclusion and reimbursement remain the existing actions. Full dashboard controls, deletion and Google Drive export remain future work.
+Both actions require admin authorization and an unreimbursed invoice in review. Approved invoices must be explicitly reopened first. The stored percentage and cents are snapshots; `allocation_revision` counts explicit changes, but a full audit log and effective-dated rules are not implemented yet. Invoice approval, exclusion and reimbursement remain the existing actions. The 0.3.0 card now provides local lifecycle controls; permanent PDF deletion and Google Drive export remain future work.
 
 See [Italian setup guide](docs/setup-it.md) for migration and verification. Rollback must preserve the ledger and PDFs: back up Home Assistant before upgrading; do not delete or overwrite the live archive with the pre-migration snapshot after new changes have been recorded.
+
+## 0.3.0 — interactive invoice management
+
+The included Lovelace card uses authenticated administrator-only WebSocket commands, not the 25-invoice sensor attribute. Add a JavaScript module resource with URL `/utility_bills_static/utility-bills-card.js?v=0.3.0` under Settings → Dashboards → Resources (advanced mode may be required); then add a manual card:
+
+```yaml
+type: custom:utility-bills-card
+```
+
+The card supports Italian and English according to the HA interface language. Search, filter by year or supply, paginate and expand each invoice. Refresh after external changes; Sync email and Retry failed imports are available from the card. Approve, exclude, reopen, assign an active supply, override the share, record the total reimbursed with a payment date, or record full reimbursement. A downward correction requires a note. The audit trail records actions and payment deltas; the existing balance migrates as a legacy payment with unknown date. All writes are serialized; stale card revisions are rejected.
+
+Archive hides approved/excluded invoices without changing the balance. Remove takes an unreimbursed invoice out of the active ledger and preserves the full record in a private recoverable trash area; its key prevents IMAP retries from reimporting it. Restore returns the original state. A bill with a recorded reimbursement cannot be removed until that balance is explicitly corrected; use Archive instead. No original email or PDF is deleted, and nothing is sent to the tenant. Permanent deletion and bulk actions are not implemented.
+
+New invoice lets administrators transcribe a bill from any supplier and optionally upload a PDF (5 MB max). The manual entry is initially in review, does not automatically interpret unsupported PDFs, and checks invoice identity against the active and removed ledger. For automatic allocations use the matching supply identifier or enter an explicit share. Imported PDF downloads (up to 15 MB) are authenticated through the admin-only WebSocket API; the static route serves the JavaScript card only, not the private archive. Protect HA backups and administrator credentials.
+
+The 0.3.0 migration is additive and idempotent and creates a private `utility_bills.<entry_id>.pre_030` ledger snapshot before saving. Existing share and payment totals are preserved. The eight pre-existing sensors retain their entity IDs; the recent-invoices attribute is retained for compatibility, but audit and payment history are not exposed through it. The card is manually refreshed; a full frontend integration test, auto-refresh subscriptions, automatic manual-PDF parsing, batch operations, permanent document deletion, Edison parsing and Drive export remain future work.

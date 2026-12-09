@@ -34,3 +34,7 @@ Status: the core of 0.2 is implemented in 0.2.0 (dynamic registry, exact identif
 - Tests cover cent rounding, duplicates, partial payments, negative credits, deletion tombstones, restore, batch operations and authorization.
 - Drive export is opt-in and idempotent, including interrupted requests and expired tokens.
 - Verify on a live HA instance with anonymized/synthetic regression fixtures; do not commit actual invoices, addresses, identifiers or secrets.
+
+## 0.3.0 implementation notes
+
+Implemented: bundled admin-only Lovelace card, full paginated ledger, supply/year/status/search filters, invoice-level approval/exclusion/reopen, allocations, dated reimbursement deltas and corrections, audit events, separate archive state, recoverable removal with deduplication, restore, authenticated PDF download and manual entry with optional PDF. A private pre-0.3 migration snapshot is created. Remaining: batch operations, permanent deletion with a separate confirmation, supplier-specific manual PDF extraction, detailed import-error recovery UI, real frontend integration tests and live end-to-end checks, Edison and Google Drive. Supplier payment is not inferred from tenant reimbursement.

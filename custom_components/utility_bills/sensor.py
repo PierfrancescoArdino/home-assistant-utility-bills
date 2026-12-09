@@ -41,4 +41,4 @@ class BillsSensor(CoordinatorEntity,SensorEntity):
         if self.key!='count':
             return None
         records=sorted(self.coordinator.data['invoices'].values(),key=lambda x:x['issued'],reverse=True)
-        return {'import_since': self.coordinator.data['start_date'], 'mailbox_label': self.coordinator.data['folder'], 'recent_invoices':[{k:v for k,v in r.items() if k not in ('document','contract_id')} for r in records[:25]]}
+        return {'import_since': self.coordinator.data['start_date'], 'mailbox_label': self.coordinator.data['folder'], 'recent_invoices':[{k:v for k,v in r.items() if k not in ('document','contract_id','audit','payments')} for r in records[:25]]}

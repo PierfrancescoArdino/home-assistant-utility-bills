@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Bundled interactive administrator-only invoice card with search, filters and pagination.
+- Approval, exclusion, reopening, allocation editing, dated reimbursement corrections and audit history.
+- Independent archive state and recoverable removal with duplicate-import protection.
+- Manual invoice creation with optional PDF; authenticated PDF download.
+- Additive migration and private pre-migration snapshot; preserve previous ledger totals.
+- Regression tests for lifecycle, validation and migration; frontend JavaScript syntax check.
+
 ## 0.2.0
 
 - Separate connection configuration from a dynamic supply registry.
