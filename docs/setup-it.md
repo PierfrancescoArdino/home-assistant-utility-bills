@@ -36,7 +36,7 @@ Le credenziali rimangono nella configurazione locale di Home Assistant: protegge
 
 ## 4. Limiti della v0.1.0
 
-Parser Edison, dashboard dedicata, notifiche, esportazione, gestione di più immobili, riconfigurazione via options flow e interfaccia per tutto lo storico non sono ancora implementati. La verifica su un'istanza HA reale è un passaggio distinto dai test Python. I documenti e le credenziali reali non devono mai essere pubblicati.
+Parser Edison, dashboard dedicata, notifiche, esportazione, gestione di più immobili, riconfigurazione delle credenziali e interfaccia per tutto lo storico non sono ancora implementati. La verifica su un'istanza HA reale è un passaggio distinto dai test Python. I documenti e le credenziali reali non devono mai essere pubblicati.
 
 Per aggiornare, usare il Marketplace, quindi riavviare se richiesto. Per un rollback conservare prima una copia della configurazione, dell'archivio privato e dei PDF (vedere README). Non cancellare l'entry per modificare una password: la versione iniziale non dispone di migrazione dell'archivio tra entry.
 
