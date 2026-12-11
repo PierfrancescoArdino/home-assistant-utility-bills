@@ -270,28 +270,45 @@ class UtilityBillsCard extends HTMLElement {
       }
     }
   }
-  driveSettings(body,supplies){
+  async driveSettings(body,supplies){
     body.replaceChildren();
     if(!this.result.drive_connected){body.append(this.el('p',this.t('driveHelp')));return;}
+    const it = (this._hass?.language || 'en').startsWith('it');
+    const loading = this.el('p', it ? 'Caricamento delle cartelle…' : 'Loading folders…');
+    body.append(loading);
+    let choices;
+    try {
+      choices = await this.ws('drive_folders');
+    } catch (error) {
+      loading.textContent = error.message || String(error);
+      return;
+    }
+    if (!loading.isConnected) return;
+    loading.remove();
     const editor=this.el('div','','detail');
     const draw=scope=>{
       editor.replaceChildren();const route=this.result.drive_routes[scope]||{};
-      const it = (this._hass?.language || document.documentElement.lang || '').startsWith('it');
-      const instructions = this.el('a', it ? 'Autorizza le cartelle da Utility Bills · Google Drive → Riconfigura, poi inserisci i due ID Drive.' : 'Authorize folders via Utility Bills · Google Drive → Reconfigure, then enter both Drive folder IDs.');
+      const instructions = this.el('a', it ? 'Autorizza altre cartelle in Google Drive' : 'Authorize more Google Drive folders');
       instructions.href = '/config/integrations/integration/utility_bills';
-      editor.append(instructions);
       const folders={};
       for(const [k,title] of [['new','driveNew'],['paid','drivePaid']]){
-        const field=this.field(this.t(title),route[k]||'');folders[k]=field.input;
-        editor.append(field.root);
+        const options = [['', it ? 'Seleziona una cartella' : 'Choose a folder'], ...choices.map(f => [f.id, f.name])];
+        if (route[k] && !choices.some(f => f.id === route[k])) {
+          options.push([route[k], it ? 'Cartella salvata · verifica accesso' : 'Saved folder · check access']);
+        }
+        const label = this.el('label', this.t(title), 'field');
+        folders[k] = this.select(options, route[k] || '', () => {});
+        label.append(folders[k]);
+        editor.append(label);
       }
+      editor.append(instructions);
       const criterion=this.select([['supplier',this.t('supplier')],['reimbursed',this.t('tenantCriterion')]],route.criterion||'supplier',()=>{});
       const history=this.field(this.t('historyExport'),'','checkbox');
       const save=disable=>this.run(async()=>{
         if(history.input.checked && !disable){
           const q=await this.ws('drive_preview',{scope});
           const preview=this.t('historyExport')+' ('+q.count+') · '+this.t('waiting_pdf')+' ('+q.waiting_pdf+')';
-          if(!window.confirm(preview+'\n'+folders.new.value+' → '+folders.paid.value))return;
+          if(!window.confirm(preview+'\n'+folders.new.selectedOptions[0].textContent+' → '+folders.paid.selectedOptions[0].textContent))return;
         }
         await this.ws('drive_route',{scope,new:disable?'':folders.new.value,paid:disable?'':folders.paid.value,
           criterion:criterion.value,history:history.input.checked});
