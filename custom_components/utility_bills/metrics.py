@@ -20,8 +20,40 @@ def accounting(rows, property_id='', today=None):
     result['managed_cost'] = (sum(sum(line['cost_cents'] for pid,line in property_lines(row).items() if pid)
                                   for row in rows.values() if row['status']=='approved')
                               if not property_id else result['cost'])
+    result['open_bills'] = sum(balance(row, property_id) > 0 for row in rows.values())
     result['next_due']=min((r['due'] for r in visible if r['due']>=period and supplier_state(r)!='paid'),default=None)
     return result
+
+def balance(row, pid):
+    if row["status"] != "approved" or not belongs(row, pid):
+        return 0
+    scoped = project(row, pid)
+    return max(0, scoped["share_cents"] - scoped["reimbursed_cents"])
+
+
+def statement(db, pid):
+    if pid not in db["properties"]:
+        raise ValueError("Unknown property")
+    items = []
+    for row in sorted(db["invoices"].values(), key=lambda r: (r["issued"], r["key"])):
+        amount = balance(row, pid)
+        if amount:
+            items.append({"utility": row["utility"], "provider": row["provider"],
+                          "period_start": row["period_start"], "period_end": row["period_end"],
+                          "outstanding_cents": amount})
+    total = sum(item["outstanding_cents"] for item in items)
+    def euros(cents):
+        return f"{cents // 100},{cents % 100:02d} €"
+    name = db["properties"][pid]["name"]
+    labels = {"electricity":"Elettricità", "gas":"Gas", "water":"Acqua", "condominium":"Condominio"}
+    lines = [f"{name} · Resoconto bollette"]
+    for item in items:
+        lines.append(f"{labels.get(item['utility'], item['utility'])} · {item['provider'].upper()} · "
+                     f"{item['period_start']} – {item['period_end']} · {euros(item['outstanding_cents'])}")
+    lines.append(f"Totale da rimborsare: {euros(total)}")
+    return {"property_id": pid, "property_name": name, "count": len(items),
+            "total_cents": total, "items": items, "message": "\n".join(lines)}
+
 
 def supply_metrics(rows,sid,today=None):
     today=today or date.today()

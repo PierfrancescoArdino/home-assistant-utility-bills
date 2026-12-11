@@ -222,6 +222,7 @@
   },
   "entity": {
     "sensor": {
+      "open_bills": {"name": "Open bills"},
       "outstanding": {
         "name": "Outstanding"
       },

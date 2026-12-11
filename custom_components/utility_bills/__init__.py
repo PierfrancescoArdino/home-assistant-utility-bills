@@ -39,6 +39,18 @@ async def async_setup_entry(hass, entry):
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry,PLATFORMS)
 
+    from homeassistant.core import SupportsResponse
+    from .metrics import statement
+
+    async def get_statement(call):
+        try:
+            return statement(coordinator.db, call.data["property_id"])
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+
+    async_register_admin_service(hass, DOMAIN, "get_statement", get_statement,
+        schema=vol.Schema({vol.Required("property_id"): str}), supports_response=SupportsResponse.ONLY)
+
     async def review_bill(call):
         try:
             await coordinator.change(call.data['invoice'],decision=call.data['decision'],actor=call.context.user_id)
@@ -132,6 +144,6 @@ async def async_unload_entry(hass, entry):
         return True
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    for service in ('set_supplier_payment','review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share','archive_bill','unarchive_bill','remove_bill','restore_bill'):
+    for service in ('get_statement','set_supplier_payment','review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share','archive_bill','unarchive_bill','remove_bill','restore_bill'):
         hass.services.async_remove(DOMAIN,service)
     return True

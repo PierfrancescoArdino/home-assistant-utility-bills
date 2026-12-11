@@ -9,8 +9,8 @@ title:'Gestione bollette',refresh:'Aggiorna',sync:'Sincronizza email',retry:'Rip
 const EN={electricity:'Electricity',gas:'Gas',water:'Water',phone:'Phone',condominium:'Electricity',cost:'Allocated expense',costOnly:'Expense only, not recoverable',sharedEdit:'Use All properties or the reimbursement property to change this shared bill.',shared:'Property allocation',allProperties:'All properties',noProperty:'No property',sourceErrors:'Mailbox errors',sources:'Email sources',
 title:'Bill management',refresh:'Refresh',sync:'Sync email',retry:'Retry failed imports',manual:'New bill',search:'Search bills',year:'Year',supply:'All supplies',active:'Not archived',all:'All',review:'Review',approved:'Approved',excluded:'Excluded',archive:'Archived',removed:'Removed',outstanding:'Outstanding',pending:'Pending review shares',reimbursed:'Reimbursed',errors:'Import errors',unassigned:'Allocation required',empty:'No matching bills',previous:'Previous',next:'Next',amount:'Bill amount',share:'Tenant share',paid:'Already reimbursed',period:'Billing period',due:'Due date',pdf:'Download PDF',approve:'Approve',exclude:'Exclude',reopen:'Reopen review',archiveAction:'Archive',unarchive:'Unarchive',remove:'Remove from ledger',restore:'Restore',save:'Save',close:'Close',totalPayment:'Total reimbursed (€)',date:'Payment date',note:'Note (required for corrections)',recordPayment:'Record reimbursement',fullPayment:'Fully reimbursed',override:'Override share (%)',applyShare:'Save share',choose:'Choose supply',assign:'Assign',applyRule:'Apply rule',history:'History',noHistory:'No recorded changes',provider:'Provider code',utility:'Utility type',number:'Bill number',issued:'Issue date',contract:'Contract identifier (optional)',start:'From',end:'To',optionalShare:'Share % (optional)',file:'Optional PDF, max 5 MB',manualHint:'Transcribe the bill fields. The PDF is not parsed automatically.',confirmRemove:'Remove this bill from the ledger? The PDF and history remain recoverable. Sync will not reimport it.',confirmArchive:'Archive this bill? The accounting balance remains unchanged.',confirmPayment:'Record this amount as the total already received?',confirmApprove:'Confirm the share for this bill?',loading:'Loading…',denied:'Administrators only',noPdf:'PDF unavailable',saved:'Operation completed',property:'Property',allYears:'All years'
 };
-Object.assign(IT, {auth_required:'Accesso richiesto',stale:'Ultimo controllo scaduto',check_layout:'Verifica la pagina delle bollette',waiting_worker:'In attesa del primo controllo',managedCost:'Quota degli appartamenti gestiti',sourceErrors:'Fonti da controllare',sources:'Fonti di importazione',settings:'Riparti e Google Drive',rules:'Regole di riparto',split:'Riparto della bolletta',equal:'Parti uguali',percent:'Percentuali',millesimi:'Millesimi',effective:'Valida dal',weight:'Quota',recover:'Recuperabile (%)',external:'Attribuisci il residuo a unità esterne',supplierPay:'Pagamento al fornitore',supplierStatus:'Stato verso il fornitore',paidSupplier:'Saldata',partial:'Parziale',unknown:'Sconosciuto',unpaid:'Da pagare',paidAmount:'Totale versato al fornitore',settle:'Registra saldo',recipient:'Appartamento da rimborsare',driveNew:'Cartella nuove',drivePaid:'Cartella pagate',globalRoute:'Predefinita per tutte le forniture',criterion:'Sposta in Pagate quando',supplier:'Fornitore saldato',tenantCriterion:'Tutte le quote rimborsate',historyExport:'Includi le bollette già presenti',driveHelp:'Aggiungi nuovamente Utility Bills in Dispositivi e servizi per collegare Google Drive.',inbox:'Documenti da verificare',complete:'Completa i dati',attach:'Allega originale',sync:'Controlla ora',pending:'Spesa da approvare',externalAmount:'Quota esterna',dueAmount:'Importo dovuto al fornitore',off:'Disattivato',waiting_pdf:'In attesa del PDF',synced:'Sincronizzato',error:'Errore',pendingExport:'In attesa',suspend:'Disattiva questa destinazione',chooseFolder:'Scegli cartella',drive:'Archivio Drive',ruleConflict:'Il periodo attraversa un cambio di riparto. Scegli la regola per questa bolletta.',manualHint:'Allega un PDF per precompilare i formati riconosciuti, oppure inserisci i dati.',readPdf:'Leggi PDF',customType:'Tipo di utenza (codice)',pdfUnknown:'Formato da trascrivere. Il PDF resta allegato.',previousRules:'Versioni della regola',saveRule:'Salva regola',viewReceipt:'Rimborsato',include:'Includi',managed:'Costo appartamenti gestiti'});
-Object.assign(EN, {auth_required:'Sign in again',stale:'Last check is overdue',check_layout:'Check the bill page',waiting_worker:'Waiting for the first check',managedCost:'Managed properties’ share',sourceErrors:'Sources requiring attention',sources:'Import sources',settings:'Allocations and Google Drive',rules:'Allocation rules',split:'Bill allocation',equal:'Equal shares',percent:'Percentages',millesimi:'Thousandths',effective:'Effective from',weight:'Weight',recover:'Recoverable (%)',external:'Allocate remainder outside managed properties',supplierPay:'Supplier payment',supplierStatus:'Supplier status',paidSupplier:'Paid',partial:'Partial',unknown:'Unknown',unpaid:'Unpaid',paidAmount:'Total paid to supplier',settle:'Record full payment',recipient:'Reimbursement property',driveNew:'New folder',drivePaid:'Paid folder',globalRoute:'Default for all supplies',criterion:'Move to Paid when',supplier:'Supplier fully paid',tenantCriterion:'All recoverable shares reimbursed',historyExport:'Include existing bills',driveHelp:'Add Utility Bills again in Devices & services to connect Google Drive.',inbox:'Documents to review',complete:'Complete fields',attach:'Attach original',sync:'Check now',pending:'Cost pending approval',externalAmount:'External share',dueAmount:'Amount due to supplier',off:'Disabled',waiting_pdf:'Waiting for PDF',synced:'Synced',error:'Error',pendingExport:'Pending',suspend:'Disable destination',chooseFolder:'Choose folder',drive:'Drive archive',ruleConflict:'The billing period overlaps a rule change. Choose the allocation for this bill.',manualHint:'Attach a PDF to fill recognized layouts, or enter the fields manually.',readPdf:'Read PDF',customType:'Utility type (code)',pdfUnknown:'Enter the fields manually. The PDF remains attached.',previousRules:'Rule versions',saveRule:'Save rule',viewReceipt:'Reimbursed',include:'Include',managed:'Managed property cost'});
+Object.assign(IT, {auth_required:'Accesso richiesto',stale:'Ultimo controllo scaduto',check_layout:'Verifica la pagina delle bollette',waiting_worker:'In attesa del primo controllo',managedCost:'Quota degli appartamenti gestiti',sourceErrors:'Fonti da controllare',sources:'Fonti di importazione',settings:'Riparti e Google Drive',rules:'Regole di riparto',split:'Riparto della bolletta',equal:'Parti uguali',percent:'Percentuali',millesimi:'Millesimi',effective:'Valida dal',weight:'Quota',recover:'Recuperabile (%)',external:'Attribuisci il residuo a unità esterne',supplierPay:'Pagamento al fornitore',supplierStatus:'Stato verso il fornitore',paidSupplier:'Saldata',partial:'Parziale',unknown:'Sconosciuto',unpaid:'Da pagare',paidAmount:'Totale versato al fornitore',settle:'Registra saldo',recipient:'Appartamento da rimborsare',driveNew:'Cartella nuove',drivePaid:'Cartella pagate',ledgerHistory:'Storico',preferences:'Impostazioni',contact:'Contatto WhatsApp',push:'Invia al mio dispositivo',inherited:'Destinazione ereditata dalle impostazioni generali o dell’appartamento.',globalRoute:'Predefinita per tutte le forniture',criterion:'Sposta in Pagate quando',supplier:'Fornitore saldato',tenantCriterion:'Tutte le quote rimborsate',historyExport:'Includi le bollette già presenti',driveHelp:'Aggiungi nuovamente Utility Bills in Dispositivi e servizi per collegare Google Drive.',inbox:'Documenti da verificare',complete:'Completa i dati',attach:'Allega originale',sync:'Controlla ora',pending:'Spesa da approvare',externalAmount:'Quota esterna',dueAmount:'Importo dovuto al fornitore',off:'Disattivato',waiting_pdf:'In attesa del PDF',synced:'Sincronizzato',error:'Errore',pendingExport:'In attesa',suspend:'Disattiva questa destinazione',chooseFolder:'Scegli cartella',drive:'Archivio Drive',ruleConflict:'Il periodo attraversa un cambio di riparto. Scegli la regola per questa bolletta.',manualHint:'Allega un PDF per precompilare i formati riconosciuti, oppure inserisci i dati.',readPdf:'Leggi PDF',customType:'Tipo di utenza (codice)',pdfUnknown:'Formato da trascrivere. Il PDF resta allegato.',previousRules:'Versioni della regola',saveRule:'Salva regola',viewReceipt:'Rimborsato',include:'Includi',managed:'Costo appartamenti gestiti'});
+Object.assign(EN, {auth_required:'Sign in again',stale:'Last check is overdue',check_layout:'Check the bill page',waiting_worker:'Waiting for the first check',managedCost:'Managed properties’ share',sourceErrors:'Sources requiring attention',sources:'Import sources',settings:'Allocations and Google Drive',rules:'Allocation rules',split:'Bill allocation',equal:'Equal shares',percent:'Percentages',millesimi:'Thousandths',effective:'Effective from',weight:'Weight',recover:'Recoverable (%)',external:'Allocate remainder outside managed properties',supplierPay:'Supplier payment',supplierStatus:'Supplier status',paidSupplier:'Paid',partial:'Partial',unknown:'Unknown',unpaid:'Unpaid',paidAmount:'Total paid to supplier',settle:'Record full payment',recipient:'Reimbursement property',driveNew:'New folder',drivePaid:'Paid folder',ledgerHistory:'History',preferences:'Settings',contact:'WhatsApp contact',push:'Send to my device',inherited:'Using the inherited archive destination.',globalRoute:'Default for all supplies',criterion:'Move to Paid when',supplier:'Supplier fully paid',tenantCriterion:'All recoverable shares reimbursed',historyExport:'Include existing bills',driveHelp:'Add Utility Bills again in Devices & services to connect Google Drive.',inbox:'Documents to review',complete:'Complete fields',attach:'Attach original',sync:'Check now',pending:'Cost pending approval',externalAmount:'External share',dueAmount:'Amount due to supplier',off:'Disabled',waiting_pdf:'Waiting for PDF',synced:'Synced',error:'Error',pendingExport:'Pending',suspend:'Disable destination',chooseFolder:'Choose folder',drive:'Drive archive',ruleConflict:'The billing period overlaps a rule change. Choose the allocation for this bill.',manualHint:'Attach a PDF to fill recognized layouts, or enter the fields manually.',readPdf:'Read PDF',customType:'Utility type (code)',pdfUnknown:'Enter the fields manually. The PDF remains attached.',previousRules:'Rule versions',saveRule:'Save rule',viewReceipt:'Reimbursed',include:'Include',managed:'Managed property cost'});
 const css = ':host{display:block;color:var(--primary-text-color)}ha-card{overflow:hidden} .wrap{padding:16px;display:grid;gap:14px}h2,h3,p{margin:0}h2{font-size:20px;font-weight:600}h3{font-size:15px} .toolbar,.filters,.actions,.pager,.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.toolbar{justify-content:space-between}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px}.metric,.invoice,.detail,.manual{border:1px solid var(--divider-color,#8885);border-radius:12px;padding:12px;min-width:0}.metric small,.muted{color:var(--secondary-text-color);font-size:12px}.metric strong{display:block;font-size:19px;margin-top:5px;font-weight:600}.invoice{display:grid;gap:8px}.invoice-head{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;background:none;border:0;padding:0;color:inherit;width:100%;font:inherit}.invoice-head strong{font-size:15px}.right{text-align:right}.pill{font-size:12px;color:var(--secondary-text-color)}.detail,.manual{display:grid;gap:10px;background:var(--secondary-background-color,transparent)}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.field{display:grid;gap:4px;min-width:0}.field label{font-size:12px;color:var(--secondary-text-color)}input,select,button{box-sizing:border-box;font:inherit;min-height:38px;border-radius:8px;border:1px solid var(--divider-color,#8885);background:var(--card-background-color,#fff);color:var(--primary-text-color,#222);padding:7px 10px;max-width:100%}input,select{width:100%;min-width:0}button{cursor:pointer;white-space:normal}button.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}button.danger{color:var(--error-color,#b00020)}button:disabled{opacity:.55;cursor:default}.filters>*{flex:1 1 115px}.list{display:grid;gap:8px}.pager{justify-content:space-between}.message{font-size:13px;overflow-wrap:anywhere}.error{color:var(--error-color,#b00020)}.history{display:grid;gap:6px;max-height:220px;overflow:auto}.history div{padding:6px 0;border-bottom:1px solid var(--divider-color,#8885)}.amount{font-weight:600;font-size:17px}.badge{color:var(--primary-color)}input[type=checkbox]{width:auto;min-width:0;margin-inline-start:8px}@media(max-width:420px){.wrap{padding:12px}.actions button{flex:1 1 120px}.metric strong{font-size:17px}}';
 Object.assign(IT,{report:'Resoconto bollette',chooseProperty:'Seleziona un appartamento per il resoconto.',nothingDue:'Nessuna quota da rimborsare.',totalDue:'Totale da rimborsare:',openWhatsApp:'Apri in WhatsApp',invalidPhone:'Controlla il numero WhatsApp nelle impostazioni della card.'});
 Object.assign(EN,{report:'Bills statement',chooseProperty:'Choose a property for the statement.',nothingDue:'No outstanding shares.',totalDue:'Total outstanding:',openWhatsApp:'Open in WhatsApp',invalidPhone:'Check the WhatsApp number in the card settings.'});
@@ -25,7 +25,7 @@ const billsStyle = `
 .report{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}.report-actions{display:flex;gap:12px;align-items:center}
 `;
 class UtilityBillsCard extends HTMLElement {
-  constructor(){super();this.attachShadow({mode:'open'});this.offset=0;this.limit=20;this.status='active';this.search='';this.year='';this.supply='';this.propertyId='';this.openKey=null;this.seq=0;}
+  constructor(){super();this.attachShadow({mode:'open'});this.offset=0;this.limit=20;this.status='outstanding';this.search='';this.year='';this.supply='';this.propertyId='';this.openKey=null;this.seq=0;}
   static getConfigElement(){return document.createElement('utility-bills-editor');}
   static getStubConfig(){return {show_metrics:true,compact:false};}
   setConfig(config){
@@ -59,9 +59,14 @@ class UtilityBillsCard extends HTMLElement {
     this.reportBox=this.el('div');wrap.append(head,this.reportBox);this.msg=this.el('div','','message');this.msg.setAttribute('role','status');
     if(!this._hass.user.is_admin){wrap.append(this.el('p',this.t('denied')));return;}
     const tools=this.el('div','','actions');
-    tools.append(this.button(this.t('refresh'),()=>this.load()),this.button(this.t('sync'),()=>this.run(async()=>{await this._hass.callService('utility_bills','sync',{});await this.load();})),this.button(this.t('retry'),()=>this.run(async()=>{await this._hass.callService('utility_bills','retry_failed',{});await this.load();})),this.button(this.t('manual'),()=>this.showManual(),'primary'));
+    tools.append(this.button(this.t('manual'),()=>this.showManual(),'primary'));
     this.metrics=this.el('div','','metrics');const filters=this.el('div','','filters');
-    this.filter=this.select(['active','review','approved','excluded','archive','removed','all'].map(k=>[k,this.t(k)]),this.status,v=>{this.status=v;this.reset();});
+    this.tabs=this.el('div','','actions');
+    for(const [key,label] of [['review',this.t('review')],['outstanding',this.t('outstanding')],['all',this.t('ledgerHistory')]]){
+      const tab=this.button(label,()=>{this.status=key;this.filter.value=key;this.reset();});
+      tab.dataset.status=key;this.tabs.append(tab);
+    }
+    this.filter=this.select(['all','active','review','outstanding','approved','excluded','archive','removed'].map(k=>[k,this.t(k)]),this.status,v=>{this.status=v;this.reset();});
     this.filter.setAttribute('aria-label',this.t('title'));
     this.propertySelect=this.select([['',this.t('allProperties')],['unassigned',this.t('noProperty')]],this.propertyId,v=>{this.propertyId=v;this.supply='';this.reset();});
     this.propertySelect.setAttribute('aria-label',this.t('property'));
@@ -70,9 +75,10 @@ class UtilityBillsCard extends HTMLElement {
     this.supplySelect.setAttribute('aria-label',this.t('supply'));
     this.yearInput=this.el('input');this.yearInput.placeholder=this.t('year');this.yearInput.inputMode='numeric';this.yearInput.maxLength=4;this.yearInput.setAttribute('aria-label',this.t('year'));this.yearInput.addEventListener('change',()=>{if(!/^(?:\d{4})?$/.test(this.yearInput.value)){this.message('YYYY',true);return;}this.year=this.yearInput.value;this.reset();});
     this.searchInput=this.el('input');this.searchInput.type='search';this.searchInput.placeholder=this.t('search');this.searchInput.maxLength=150;this.searchInput.addEventListener('change',()=>{this.search=this.searchInput.value;this.reset();});
-    filters.append(this.propertySelect,this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.settingsBox=this.el('div');this.candidates=this.el('div');tools.append(this.button(this.t('settings'),()=>this.showSettings()));this.list=this.el('div','','list');const pager=this.el('div','','pager');
+    if(!this.config.property_id)filters.append(this.propertySelect);
+    filters.append(this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.settingsBox=this.el('div');this.candidates=this.el('div');tools.append(this.button(this.t('preferences'),()=>this.showSettings()));this.list=this.el('div','','list');const pager=this.el('div','','pager');
     this.prev=this.button(this.t('previous'),()=>{this.offset=Math.max(0,this.offset-this.limit);this.openKey=null;this.load();});this.pageLabel=this.el('span','','muted');this.next=this.button(this.t('next'),()=>{this.offset+=this.limit;this.openKey=null;this.load();});pager.append(this.prev,this.pageLabel,this.next);
-    wrap.append(tools,...(this.config.show_metrics===false?[]:[this.metrics]),filters,this.settingsBox,this.candidates,this.manualBox,this.msg,this.list,pager);
+    wrap.append(tools,...(this.config.show_metrics===false?[]:[this.metrics]),this.tabs,filters,this.settingsBox,this.candidates,this.manualBox,this.msg,this.list,pager);
   }
   async showReport(){
     const pid=this.propertyId;
@@ -81,26 +87,23 @@ class UtilityBillsCard extends HTMLElement {
     const box=this.reportBox;
     box.replaceChildren();
     try{
-      const lines=[];let total=0,offset=0;
-      while(true){
-        const batch=await this.ws('list',{property_id:pid,status:'all',offset,limit:100});
-        for(const row of batch.items){
-          const due=row.share_cents-row.reimbursed_cents;
-          if(row.status!=='approved'||row.view_cost_only||!(due>0))continue;
-          lines.push(this.typeName(row.utility)+' · '+row.period_start+' – '+row.period_end+' · '+money(due));total+=due;
-        }
-        offset+=batch.items.length;
-        if(!batch.items.length||offset>=batch.total)break;
-      }
+      const reply=await this._hass.callWS({type:'call_service',domain:'utility_bills',service:'get_statement',
+        service_data:{property_id:pid},return_response:true});
+      const report=reply.response;
       if(pid!==this.propertyId||!box.isConnected)return;
-      if(!lines.length){box.textContent=this.t('nothingDue');return;}
-      const message=[property.name+' · '+this.t('report'),...lines,this.t('totalDue')+' '+money(total)].join('\n');
+      if(!report.count){box.textContent=this.t('nothingDue');return;}
+      const message=report.message;
       const preview=this.el('div',message,'report');
       const link=this.el('a',this.t('openWhatsApp'));
-      const phone=String(this.config.whatsapp_number||'').replace(/[+ ()-]/g,'');
+      const phone=String(this.result.contacts?.[pid]??this.config.whatsapp_number??'').replace(/[+ ()-]/g,'');
       if(phone&&!/^\d{7,15}$/.test(phone))throw Error(this.t('invalidPhone'));
       link.href='https://wa.me/'+phone+'?text='+encodeURIComponent(message);link.target='_blank';link.rel='noopener noreferrer';
       const actions=this.el('div','','report-actions');
+      if(this.config.notify_service){
+        actions.append(this.button(this.t('push'),()=>this.run(async()=>{
+          await this._hass.callService('notify',this.config.notify_service,{title:this.t('report'),message});
+        })));
+      }
       actions.append(link,this.button(this.t('close'),()=>box.replaceChildren()));
       box.replaceChildren(preview,actions);
     }catch(error){this.message(error.message||String(error),true);}
@@ -118,7 +121,12 @@ class UtilityBillsCard extends HTMLElement {
   render(){
     const r=this.result;this.metrics.replaceChildren();
     for(const [label,value] of [['cost',money(r.totals.cost_cents??0)],...(!this.propertyId?[['managedCost',money(r.totals.managed_cost??0)]]:[]),['outstanding',money(r.totals.outstanding)],['pending',money(r.totals.pending_cost??r.totals.review)],['reimbursed',money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
+      if((label==='errors'||label==='sourceErrors')&&Number(value)===0)continue;
       const m=this.el('div','','metric');m.classList.toggle('balance',label==='outstanding');m.append(this.el('small',this.t(label)),this.el('strong',value));this.metrics.append(m);
+    }
+    for(const tab of this.tabs.children){
+      const selected=tab.dataset.status===this.status;
+      tab.classList.toggle('primary',selected);tab.setAttribute('aria-pressed',String(selected));
     }
     this.renderCandidates();
     this.propertySelect.replaceChildren();
@@ -188,7 +196,7 @@ class UtilityBillsCard extends HTMLElement {
     const issues=(this.result.sources||[]).filter(s=>s.active && ['auth_required','error','stale','check_layout','waiting_worker'].includes(s.health.state));
     for(const source of issues)this.candidates.append(this.el('p',source.name+' · '+this.t(source.health.state),'muted'));
     const refs=this.result.candidates||[];
-    if(!refs.length) return;
+    if(!refs.length || !['review','all','active'].includes(this.status)) return;
     const group=this.el('details');group.append(this.el('summary',this.t('inbox')+' ('+refs.length+')'));
     for(const ref of refs){
       const source=this.result.sources.find(s=>s.id===ref.split(':')[0]);
@@ -224,7 +232,24 @@ class UtilityBillsCard extends HTMLElement {
       body.append(selector,editor);render(selector.value);
     };
     tabs.append(this.button(this.t('rules'),rules),this.button('Google Drive',()=>this.driveSettings(body,supplies)));
-    panel.append(tabs,body);rules();
+    tabs.append(this.button(this.t('sync'),()=>this.run(async()=>{await this._hass.callService('utility_bills','sync',{});await this.load();})),
+      this.button(this.t('retry'),()=>this.run(async()=>{await this._hass.callService('utility_bills','retry_failed',{});await this.load();})));
+    const contact=()=>{
+      body.replaceChildren();
+      const properties=this.result.properties;
+      if(!properties.length)return;
+      const draw=pid=>{
+        const phone=this.field(this.t('contact'),this.result.contacts?.[pid]||'','tel');
+        editor.replaceChildren(phone.root,this.button(this.t('save'),()=>this.run(async()=>{
+          await this.ws('property_contact',{property_id:pid,phone:phone.input.value});await this.load();
+        })));
+      };
+      const editor=this.el('div','','fields');
+      const selector=this.select(properties.map(p=>[p.id,p.name]),properties.some(p=>p.id===this.propertyId)?this.propertyId:properties[0].id,draw);
+      body.append(selector,editor);draw(selector.value);
+    };
+    tabs.prepend(this.button(this.t('contact'),contact));
+    panel.append(tabs,body);contact();
   }
   splitEditor(box,supply,invoice){
     const rules=supply?.rules||[];
@@ -341,6 +366,7 @@ class UtilityBillsCard extends HTMLElement {
     const editor=this.el('div','','detail');
     const draw=scope=>{
       editor.replaceChildren();const route=this.result.drive_routes[scope]||{};
+      if(!route.new)editor.append(this.el('p',this.t('inherited'),'muted'));
       const instructions = this.el('a', it ? 'Autorizza altre cartelle in Google Drive' : 'Authorize more Google Drive folders');
       instructions.href = '/config/integrations/integration/utility_bills';
       const folders={};
@@ -381,7 +407,10 @@ class UtilityBillsCard extends HTMLElement {
       editor.append(this.el('label',this.t('criterion')),criterion,pathHint,history.root,this.button(this.t('save'),()=>save(false),'primary'));
       if(route.new)editor.append(this.button(this.t('suspend'),()=>save(true)));
     };
-    const scope=this.select([['*',this.t('globalRoute')],...supplies],'*',draw);body.append(scope,editor);draw('*');
+    const propertyScopes=this.result.properties.map(p=>['property:'+p.id,this.t('property')+' · '+p.name]);
+    const initial=propertyScopes.some(([key])=>key==='property:'+this.propertyId)?'property:'+this.propertyId:'*';
+    const scope=this.select([['*',this.t('globalRoute')],...propertyScopes,...supplies],initial,draw);
+    body.append(scope,editor);draw(initial);
   }
   showManual(candidate=null){
     if(this.manualBox.childNodes.length){this.manualBox.replaceChildren();return;}
@@ -450,6 +479,7 @@ class UtilityBillsEditor extends HTMLElement {
     }).catch(()=>{property.title=it?'Accesso amministratore richiesto':'Administrator access required';});
     field('show_metrics',it?'Mostra riepilogo importi':'Show balance summary','checkbox',true);
     field('compact',it?'Vista compatta':'Compact layout','checkbox',false);
+    field('notify_service',it?'Azione notify (es. mobile_app_iphone_di_pier)':'Notify action (e.g. mobile_app_phone)','text');
     field('whatsapp_number',it?'WhatsApp con prefisso internazionale (facoltativo)':'WhatsApp with country code (optional)','tel');
     this.replaceChildren(form);
   }

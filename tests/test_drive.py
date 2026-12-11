@@ -196,3 +196,26 @@ def test_create_missing_year_and_recover_after_lost_create_reply():
     create = client.request.await_args_list[2]
     assert create.args == ("POST", API)
     assert create.kwargs["json"] == folder
+
+
+def test_archive_scope_prefers_supply_then_property_then_global():
+    from utility_bills.drive import route_scope
+    row = {"supply_id": "water", "property_id": "rented"}
+    routes = {"*": ROUTE, "property:rented": ROUTE, "water": ROUTE}
+    assert route_scope(row, routes) == "water"
+    del routes["water"]
+    assert route_scope(row, routes) == "property:rented"
+    assert route_scope(dict(row, property_id="owner"), routes) == "*"
+
+
+def test_statement_uses_only_approved_outstanding_property_share():
+    from utility_bills.metrics import statement
+    row = {"key": "bill", "issued": "2026-03-01", "status": "approved", "utility": "water",
+           "amount_cents": 10000, "property_id": "rented", "provider": "aqp",
+           "period_start": "2026-01-01", "period_end": "2026-02-28",
+           "share_cents": 5000, "reimbursed_cents": 1234}
+    db = {"properties": {"rented": {"name": "Casa"}}, "invoices": {
+        "one": row, "two": dict(row, status="review"), "three": dict(row, property_id="other")}}
+    report = statement(db,"rented")
+    assert report["count"] == 1 and report["total_cents"] == 3766
+    assert "37,66 €" in report["message"]

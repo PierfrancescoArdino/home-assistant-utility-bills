@@ -164,12 +164,13 @@ async def browser_check(token):
               card.setConfig({}); card.hass={language:'it',user:{is_admin:true},callWS};
               document.body.append(card);
             }""", token)
-            await page.get_by_role("button", name="Riparti e Google Drive").click()
+            await page.get_by_role("button", name="Impostazioni").click()
             await page.get_by_role("button", name="Google Drive", exact=True).click()
             await page.get_by_text("Aggiungi nuovamente Utility Bills", exact=False).wait_for()
-            await page.get_by_role("button", name="Nuova fattura").click()
+            await page.get_by_role("button", name="Nuova bolletta").click()
             await page.get_by_role("combobox", name="Scegli fornitura").select_option(label="Acqua comune")
             await page.get_by_role("button", name="Chiudi").click()
+            await page.get_by_role("button", name="Storico", exact=True).click()
             await page.get_by_role("button", name="TEST-001", exact=False).click()
             await page.get_by_role("button", name="Approva", exact=True).click()
             await page.locator("article.invoice .pill").filter(has_text="Approvate").wait_for()

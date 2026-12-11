@@ -155,3 +155,12 @@ set_supplier_payment:
     note:
       selector:
         text:
+
+get_statement:
+  name: Resoconto bollette
+  description: Restituisce le quote approvate ancora da rimborsare per un appartamento.
+  fields:
+    property_id:
+      required: true
+      selector:
+        text:

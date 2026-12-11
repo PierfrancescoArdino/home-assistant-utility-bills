@@ -9,7 +9,7 @@ GLOBAL={'outstanding':'Outstanding','review':'Pending review','reimbursed':'Reim
         'unassigned_count':'Unassigned bills','supply_count':'Supplies',
         'property_count':'Properties','source_count':'Import sources','source_errors':'Source errors',
         'last_sync':'Last synchronization','cost':'Allocated expense','managed_cost':'Managed properties expense','pending_cost':'Expense pending approval'}
-PROPERTY={'cost':'Allocated expense','outstanding':'Outstanding','review':'Pending review',
+PROPERTY={'open_bills':'Open bills','cost':'Allocated expense','outstanding':'Outstanding','review':'Pending review',
           'reimbursed':'Reimbursed','count':'Bill count','review_count':'Review count',
           'pending_cost':'Expense pending approval','month_cost':'Current month expense','year_cost':'Current year expense','next_due':'Next bill due'}
 SUPPLY={'latest_amount':'Latest bill amount','latest_issued':'Latest bill date',
@@ -39,7 +39,7 @@ class BillsSensor(BillsEntity,SensorEntity):
             self._attr_device_class=SensorDeviceClass.TIMESTAMP
         if scope=='source' or (scope=='global' and key in DIAGNOSTIC):
             self._attr_entity_category=EntityCategory.DIAGNOSTIC
-        if scope=='property' and key in ('month_cost','year_cost','next_due'):
+        if scope=='property' and key in ('month_cost',):
             self._attr_entity_registry_enabled_default=False
 
     @property

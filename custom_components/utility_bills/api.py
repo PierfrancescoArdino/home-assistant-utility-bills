@@ -63,7 +63,7 @@ rule_schema = vol.Schema({vol.Required("mode"):vol.In(("equal","percent","milles
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     vol.Required('type'): 'utility_bills/list',
-    vol.Optional('status',default='active'):vol.In(('active','all','review','approved','excluded','archive','removed')),
+    vol.Optional('status',default='active'):vol.In(('active','all','outstanding','review','approved','excluded','archive','removed')),
     vol.Optional('supply',default=''):str,
     vol.Optional('property_id',default=''):str,
     vol.Optional('year',default=''):vol.All(str,vol.Match(r'^(?:\d{4})?$')),
@@ -79,6 +79,7 @@ async def ws_list(hass,connection,msg):
             result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','property_id','offset','limit')})
             result["candidates"] = list(c.db.get("candidates", {}))
             result["drive_routes"] = c.db.get("drive_routes", {})
+            result["contacts"] = c.db.get("property_contacts", {})
             result["drive_connected"] = drive_entry(hass) is not None
         connection.send_result(msg['id'],result)
     except (ValueError,KeyError) as exc:
@@ -288,6 +289,26 @@ async def ws_drive_folders(hass, connection, msg):
         _fail(connection, msg, exc)
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "utility_bills/property_contact",
+                                  vol.Required("property_id"): str, vol.Required("phone"): str})
+@websocket_api.async_response
+async def ws_contact(hass, connection, msg):
+    import re
+    from copy import deepcopy
+    c = _coordinator(hass)
+    pid = msg["property_id"]
+    phone = re.sub(r"[ +()-]", "", msg["phone"])
+    if pid not in c.db["properties"] or (phone and not re.fullmatch(r"[1-9][0-9]{6,14}", phone)):
+        connection.send_error(msg["id"], "invalid_contact", "Check property and international phone number")
+        return
+    async with c.lock:
+        updated = deepcopy(c.db)
+        updated.setdefault("property_contacts", {})[pid] = phone
+        await c.commit(updated)
+    connection.send_result(msg["id"], {})
+
+
 def register(hass):
-    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
+    for handler in (ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
         websocket_api.async_register_command(hass,handler)

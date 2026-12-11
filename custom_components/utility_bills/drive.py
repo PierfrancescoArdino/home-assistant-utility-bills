@@ -15,21 +15,33 @@ def folder_id(value):
     return value
 
 
+def route_scope(row, routes):
+    sid = row.get("supply_id")
+    if sid in routes:
+        return sid
+    pid = row.get("property_id")
+    if pid and "property:" + pid in routes:
+        return "property:" + pid
+    return "*"
+
+
 def historical_candidates(db, scope):
     """Previously unqueued originals affected by opting in to this route."""
-    if scope != "*" and scope not in db["supplies"]:
+    if scope != "*" and scope not in db["supplies"] and scope not in {"property:"+p for p in db["properties"]}:
         raise ValueError("Unknown supply")
     for row in db["invoices"].values():
         sid = row.get("supply_id")
         if row["status"] == "excluded" or row.get("export_enabled") or sid in row.get("export_on_assignment", ()):
             continue
-        if (scope == "*" and sid not in db["drive_routes"]) or sid == scope:
+        if route_scope(row, {**db["drive_routes"], scope: True}) == scope:
             yield row
 
 
 def desired(row, routes):
-    route = routes.get(row.get("supply_id")) or routes.get("*")
+    scope = route_scope(row, routes)
+    route = routes.get(scope)
     eligible = row.get("export_enabled") or row.get("supply_id") in row.get("export_on_assignment", ())
+    eligible = eligible or scope in row.get("export_on_assignment", ())
     if not route or not eligible or row["status"] == "excluded":
         return None
     paid = supplier_state(row) == "paid"

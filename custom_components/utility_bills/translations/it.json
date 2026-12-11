@@ -222,6 +222,7 @@
   },
   "entity": {
     "sensor": {
+      "open_bills": {"name": "Bollette da rimborsare"},
       "outstanding": {
         "name": "Da rimborsare"
       },

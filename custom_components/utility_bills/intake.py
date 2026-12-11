@@ -112,7 +112,8 @@ def reconcile(db, record, pdf, origin, uid, write_pdf, *, allocation=None, actor
         event(row, "manual_import" if origin == "manual" else "import", actor)
         # New invoices enter the export queue only under a configured routing policy.
         routes = db.get("drive_routes", {})
-        row["export_enabled"] = bool(routes.get(row.get("supply_id")) or routes.get("*"))
+        from .drive import route_scope
+        row["export_enabled"] = route_scope(row, routes) in routes
         if routes and not row["export_enabled"] and not row.get("supply_id"):
             row["export_on_assignment"] = list(routes)
     elif pdf is not None and not row.get("document"):

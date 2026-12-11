@@ -125,6 +125,7 @@ def manual_record(data, supplies):
     return record, allocation
 
 def query(db, *, status='active', supply='', year='', search='', property_id='', offset=0, limit=20):
+    from .metrics import balance
     from .registry import public_sources
     def in_property(row):
         return belongs(row,property_id)
@@ -134,9 +135,11 @@ def query(db, *, status='active', supply='', year='', search='', property_id='',
     for row in rows:
         if not in_property(row):
             continue
+        if status == "outstanding" and not balance(row, property_id):
+            continue
         if status=='archive' and not row.get('archived'):
             continue
-        if status not in ('archive','removed','all') and row.get('archived'):
+        if status not in ('archive','removed','all','outstanding') and row.get('archived'):
             continue
         if status in ('review','approved','excluded') and row['status']!=status:
             continue

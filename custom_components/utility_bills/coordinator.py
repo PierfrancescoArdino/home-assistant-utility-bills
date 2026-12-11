@@ -300,7 +300,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         entry = drive_entry(self.hass)
         if entry is None:
             raise ValueError("Connect Google Drive in Add integration first")
-        if scope != "*" and scope not in self.db["supplies"]:
+        if scope != "*" and scope not in self.db["supplies"] and scope not in {"property:"+p for p in self.db["properties"]}:
             raise ValueError("Unknown supply")
         property_archive = criterion.startswith("property:") and criterion[9:] in self.db["properties"] and scope != "*"
         if not property_archive and criterion not in ("supplier","reimbursed"):
