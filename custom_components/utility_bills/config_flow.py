@@ -3,35 +3,51 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
-from .mailbox import validate
+import logging
+from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 from .registry import validate_source
 from .sharing import TYPES, canonical_utility
 
 DOMAIN = 'utility_bills'
 
-class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class ConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
+    DOMAIN = DOMAIN
+    logger = logging.getLogger(__name__)
+
+    @property
+    def extra_authorize_data(self):
+        return {"scope":"https://www.googleapis.com/auth/drive.file", "access_type":"offline", "prompt":"consent"}
+
+    async def async_step_drive(self, user_input=None):
+        await self.async_set_unique_id("utility_bills_drive")
+        self._abort_if_unique_id_configured()
+        if user_input is not None:
+            self.picker_settings = user_input
+            return await self.async_step_pick_implementation()
+        return self.async_show_form(step_id="drive", data_schema=vol.Schema({
+            vol.Required("project_number"):vol.Match(r"^[0-9]+$"), vol.Required("picker_key"): str}))
+
+    async def async_step_reauth(self, entry_data):
+        self.picker_settings = {k: entry_data[k] for k in ("project_number","picker_key")}
+        return await self.async_step_pick_implementation()
+
+    async def async_oauth_create_entry(self, data):
+        data.update(self.picker_settings, kind="drive")
+        if self.source == "reauth":
+            return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=data)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(title="Utility Bills · Google Drive", data=data)
+
     VERSION = 1
 
     async def async_step_user(self, user_input=None):
-        if self._async_current_entries():
-            return self.async_abort(reason='single_instance_allowed')
-        errors = {}
+        if any(e.data.get("kind") != "drive" for e in self._async_current_entries()):
+            return await self.async_step_drive()
+        await self.async_set_unique_id("utility_bills_ledger")
+        self._abort_if_unique_id_configured()
         if user_input is not None:
-            try:
-                source=validate_source({**user_input,'name':'Primary mailbox'})
-                await self.hass.async_add_executor_job(validate, source)
-            except Exception:
-                errors['base'] = 'cannot_connect'
-            else:
-                return self.async_create_entry(title='Utility Bills', data=user_input)
-        return self.async_show_form(step_id='user', data_schema=vol.Schema({
-            vol.Required('host', default='imap.gmail.com'): str,
-            vol.Required('port', default=993): vol.All(vol.Coerce(int),vol.Range(min=1,max=65535)),
-            vol.Required('email'): str,
-            vol.Required('password'): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-            vol.Required('folder', default='Bollette'): str,
-            vol.Required('start_date', default=date(date.today().year,1,1).isoformat()): selector.DateSelector(),
-        }), errors=errors)
+            return self.async_create_entry(title="Utility Bills", data={"kind":"ledger"})
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
     @staticmethod
     @callback
@@ -45,10 +61,12 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         return self.config_entry.runtime_data
 
     async def async_step_init(self, user_input=None):
+        if self.config_entry.data.get('kind') == 'drive':
+            return self.async_abort(reason='drive_options')
         if not hasattr(self.config_entry, 'runtime_data'):
             return self.async_abort(reason='not_loaded')
-        options = ['add_source','add_property','add_supply']
-        if self.coordinator.db['sources']:
+        options = ['add_source','folder_source','add_property','add_supply']
+        if any(s.get('kind','imap') == 'imap' for s in self.coordinator.db['sources'].values()):
             options.insert(0,'choose_source')
         if self.coordinator.db['properties']:
             options.insert(2,'choose_property')
@@ -58,6 +76,15 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                 options.append('link_property')
         return self.async_show_menu(step_id='init', menu_options=options)
 
+    async def async_step_folder_source(self, user_input=None):
+        if user_input is not None:
+            await self.coordinator.configure_inbox(user_input["active"], user_input["myaqp"])
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="folder_source", data_schema=vol.Schema({
+            vol.Required("active", default=self.coordinator.db["sources"].get("folder", {}).get("active",False)):bool,
+            vol.Required("myaqp",default=self.coordinator.db["sources"].get("myaqp",{}).get("active",False)):bool
+        }), description_placeholders={"path":str(self.coordinator.inbox)})
+
     async def async_step_add_source(self,user_input=None):
         return await self._source_form('add_source',user_input,None)
 
@@ -66,7 +93,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             self._source_id=user_input['source_id']
             return await self.async_step_edit_source()
         options=[{'value':sid,'label':s['name']+(' [active]' if s['active'] else ' [inactive]')}
-                 for sid,s in self.coordinator.db['sources'].items()]
+                 for sid,s in self.coordinator.db['sources'].items() if s.get('kind','imap')=='imap']
         return self.async_show_form(step_id='choose_source',data_schema=vol.Schema({
             vol.Required('source_id'):selector.SelectSelector(selector.SelectSelectorConfig(options=options))}))
 
@@ -241,7 +268,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         schema = vol.Schema({
             vol.Required('name', default=defaults.get('name','')): str,
             vol.Required('provider', default=defaults.get('provider','')): str,
-            vol.Required('utility',default=canonical_utility(defaults.get('utility','electricity'))):selector.SelectSelector(selector.SelectSelectorConfig(options=list(TYPES),translation_key='utility_type')),
+            vol.Required('utility',default=canonical_utility(defaults.get('utility','electricity'))):selector.SelectSelector(selector.SelectSelectorConfig(options=list(TYPES),custom_value=True,translation_key='utility_type')),
             vol.Optional('comment',default=defaults.get('comment','')):str,
             vol.Optional('contract_id', default=defaults.get('contract_id','')): str,
             vol.Optional('property_id',default=defaults.get('property_id','')):selector.SelectSelector(selector.SelectSelectorConfig(options=properties)),

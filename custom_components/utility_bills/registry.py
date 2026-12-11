@@ -84,7 +84,7 @@ def save_property(db, values, pid=None):
 def save_source(db, values, sid=None):
     sid=sid or uuid4().hex
     source=validate_source(values,db['sources'].get(sid))
-    if any(k!=sid and source_identity(s)==source_identity(source) for k,s in db['sources'].items()):
+    if any(k!=sid and s.get('kind','imap')=='imap' and source_identity(s)==source_identity(source) for k,s in db['sources'].items()):
         raise ValueError('Mailbox already configured; edit existing source')
     db['sources'][sid]=source
     return sid
@@ -124,7 +124,8 @@ def invoice_identity(db, record):
         raise ValueError('Ambiguous invoice identity; review duplicate candidates')
     if matches:
         key,row=matches[0]
-        if any(row.get(k)!=record.get(k) for k in ('amount_cents','issued','due','period_start','period_end')):
+        if (any(row.get(k)!=record.get(k) for k in ('amount_cents','issued','due','period_start','period_end'))
+                or row.get('due_cents', row['amount_cents']) != record.get('due_cents', record['amount_cents'])):
             raise ValueError('Conflicting invoice with same contract and number')
         return key,row
     if base not in db['invoices'] and base not in db.get('removed',{}):
@@ -141,6 +142,18 @@ def add_provenance(row,sid,uid):
         refs.append(ref)
 
 def public_sources(db):
-    return [{'id':sid,'name':s['name'],'active':s['active'],
+    return [{'id':sid,'name':s['name'],'active':s['active'],'kind':s.get('kind','imap'),
              'health':db.get('source_health',{}).get(sid,{'state':'not_checked'})}
             for sid,s in db.get('sources',{}).items()]
+
+
+def migrate_billing(db):
+    if db.get("billing_version", 0) >= 4:
+        return
+    for collection in ("invoices", "removed"):
+        for row in db.get(collection, {}).values():
+            row.setdefault("supplier_paid_cents", None)
+            row.setdefault("export_enabled", False)
+    db.setdefault("drive_routes", {})
+    db.setdefault("candidates", {})
+    db["billing_version"] = 4

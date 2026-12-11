@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 import re
 from uuid import uuid4
 
-from .parsers import share_cents
+from .allocations import share_cents, for_period
 from .sharing import canonical_utility, validate_links, expense_snapshot
 
 # These names are only used to read the old v0.1 configuration.
@@ -120,6 +120,7 @@ def allocate_new(record, supplies):
     allocation=dict(percent=percent, share_cents=share_cents(record['amount_cents'], percent),
                 supply_id=sid, property_id=supplies[sid].get('property_id',''), allocation_source='rule', allocation_revision=0)
     allocation['shared_costs']=expense_snapshot({**record,**allocation},supplies[sid].get('shared_properties',{}))
+    allocation.update(for_period(record, supplies[sid].get('rules', [])))
     return allocation
 
 
@@ -138,6 +139,8 @@ def save_supply(db, values, sid=None):
                              for k, s in registry.items()):
         raise ValueError('Duplicate active contract')
     previous = registry.get(sid)
+    if previous and "rules" in previous:
+        row["rules"] = previous["rules"]
     if previous and supply_key(previous) != supply_key(row):
         # A confirmed historical association is not rewritten into another contract.
         if any(r.get('supply_id') == sid for r in [*db['invoices'].values(), *db.get('removed',{}).values()]):
@@ -157,6 +160,10 @@ def change_allocation(db, key, *, supply_id=None, percent=None, apply_rule=False
     row = db['invoices'][key]
     if row['status'] != 'review' or row['reimbursed_cents']:
         raise ValueError('Only unreimbursed review invoices may be reallocated')
+    if "allocations" in row and (percent is not None or not apply_rule):
+        raise ValueError("Edit the property allocation table for this invoice")
+    if row.get("rule_conflict") and percent is not None:
+        raise ValueError("Choose the allocation table for this billing period")
     if supply_id is None and percent is None:
         raise ValueError('Specify a supply or an explicit percentage')
     changes = {}
@@ -177,6 +184,12 @@ def change_allocation(db, key, *, supply_id=None, percent=None, apply_rule=False
         percent = percentage(percent)
         changes.update(percent=percent, share_cents=share_cents(row['amount_cents'], percent),
                        allocation_source=changes.get('allocation_source','override'))
+    if supply_id and db['supplies'][supply_id].get('rules') and (apply_rule or row.get('percent') is None):
+        applied = for_period(row, db['supplies'][supply_id]['rules'])
+        if applied:
+            _clear_snapshot(row)
+            row.update(applied, supply_id=supply_id, allocation_source='rule', allocation_revision=row.get('allocation_revision',0)+1)
+            return
     changes['allocation_revision'] = row.get('allocation_revision',0) + 1
     candidate={**row,**changes}
     links={pid:s['percent'] for pid,s in row.get('shared_costs',{}).items()}
@@ -184,4 +197,10 @@ def change_allocation(db, key, *, supply_id=None, percent=None, apply_rule=False
         links=db['supplies'][supply_id].get('shared_properties',{})
     links=validate_links(candidate.get('property_id',''),candidate.get('percent'),links,db.get('properties',{}))
     changes['shared_costs']=expense_snapshot(candidate,links)
+    _clear_snapshot(row)
     row.update(changes)
+
+
+def _clear_snapshot(row):
+    for key in ('allocations', 'applied_rule', 'rule_conflict', 'external_cents'):
+        row.pop(key, None)

@@ -12,8 +12,9 @@
   "requirements": [
     "pypdf==5.9.0"
   ],
-  "version": "0.3.3",
+  "version": "0.4.0",
   "dependencies": [
+    "application_credentials",
     "http",
     "websocket_api"
   ]

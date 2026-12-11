@@ -1,6 +1,7 @@
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorDeviceClass
 from homeassistant.const import EntityCategory
 from .entity import BillsEntity, discover
+from .metrics import SOURCE_FAILURES
 
 async def async_setup_entry(hass,entry,async_add_entities):
     discover(entry,async_add_entities,lambda c,e,s,i:
@@ -17,7 +18,7 @@ class BillsBinary(BillsEntity,BinarySensorEntity):
     def is_on(self):
         if self.scope=='global':
             d=self.coordinator.data
-            return bool(d['errors'] or any(s['active'] and s['health']['state']=='error' for s in d['sources']))
+            return bool(d['errors'] or any(s['active'] and s['health']['state'] in SOURCE_FAILURES for s in d['sources']))
         return self.metric.get('connected')
     @property
     def available(self):

@@ -2,16 +2,21 @@ import asyncio
 from copy import deepcopy
 import hashlib
 import logging
+import os
+import tempfile
+from functools import partial
+from . import intake
+from .exporter import Exporter, DriveClient, drive_entry, read_original
+from .allocations import validate_rule
 from datetime import timedelta, date, datetime, timezone
 from pathlib import Path
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from .mailbox import fetch, validate
-from .parsers import parse_message, extract_contract
-from .supplies import migrate_registry, allocate_new, save_supply
-from .ledger import ingest
-from .registry import migrate_registry_031, get_seen, invoice_identity, add_provenance, public_sources, save_source, save_property, validate_source, all_rows
+from .mailbox import validate
+from .parsers import extract_contract
+from .supplies import migrate_registry, save_supply
+from .registry import migrate_registry_031, migrate_billing, get_seen, add_provenance, public_sources, save_source, save_property, validate_source, all_rows
 from .management import migrate_management, apply, event, manual_record
 from .sharing import migrate_032, apply_links, validate_links
 from .metrics import build_metrics
@@ -23,10 +28,20 @@ def _write_pdf(directory, key, pdf):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     name = hashlib.sha256(key.encode()).hexdigest()+'.pdf'
     path = directory / name
-    if not path.exists():
-        with path.open('xb') as f:
-            f.write(pdf)
-        path.chmod(0o600)
+    if path.exists():
+        if path.is_symlink() or path.read_bytes() != pdf:
+            raise ValueError("Archived original differs from incoming PDF")
+        return name
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(pdf)
+            handle.flush()
+            os.fsync(handle.fileno())
+            handle.close()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
     return name
 
 
@@ -54,6 +69,9 @@ class BillsCoordinator(DataUpdateCoordinator):
         self.store = Store(hass, 1, 'utility_bills.'+entry.entry_id, private=True)
         self.directory = Path(hass.config.path('utility_bills_documents',entry.entry_id))
         self.lock = asyncio.Lock()
+        self.sync_lock = asyncio.Lock()
+        self.inbox = Path(hass.config.path('utility_bills_inbox', entry.entry_id))
+        self.exporter = Exporter(self)
         self.db = {'invoices':{}, 'seen':[], 'errors':{}}
 
     async def _async_setup(self):
@@ -94,53 +112,92 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.store.async_save(updated)
             self.db = updated
 
+        if self.db.get("billing_version") != 4:
+            backup = Store(self.hass, 1, "utility_bills."+self.config_entry.entry_id+".pre_040", private=True)
+            if await backup.async_load() is None:
+                await backup.async_save(deepcopy(self.db))
+            updated = deepcopy(self.db)
+            migrate_billing(updated)
+            await self.store.async_save(updated)
+            self.db = updated
+
+    async def commit(self, updated):
+        await self.store.async_save(updated)
+        self.db = updated
+        self.async_set_updated_data(self.snapshot())
+
+    async def configure_inbox(self, active, portal=False):
+        await self.hass.async_add_executor_job(partial(self.inbox.mkdir, mode=0o700, parents=True, exist_ok=True))
+        async with self.lock:
+            updated = deepcopy(self.db)
+            updated["sources"]["folder"] = {"kind":"folder", "active":active, "name":"PDF inbox"}
+            updated["sources"]["myaqp"] = {"kind":"myaqp","active":portal,"name":"MyAQP"}
+            await self.commit(updated)
+
     async def _async_update_data(self):
         return await self._refresh_sources()
 
     async def _refresh_sources(self, source_id=None):
-        async with self.lock:
-            updated=deepcopy(self.db)
-            if source_id is not None and source_id not in updated['sources']:
-                raise ValueError('Unknown source')
-            for sid, source in updated['sources'].items():
-                if not source['active'] or (source_id is not None and sid!=source_id):
-                    continue
-                health=updated['source_health'].setdefault(sid,{})
-                health['last_attempt']=datetime.now(timezone.utc).isoformat()
-                try:
-                    messages = await self.hass.async_add_executor_job(fetch, source, get_seen(updated,sid))
-                except Exception:
-                    health.update(state='error',message='IMAP connection or fetch failed')
-                    continue
-                health.update(state='ok',last_success=datetime.now(timezone.utc).isoformat())
-                health.pop('message',None)
-                for uid, raw in messages:
-                    key=sid+':'+uid
-                    try:
-                        if raw is None:
-                            raise ValueError('Message too large')
-                        record, pdf = await self.hass.async_add_executor_job(parse_message, raw)
-                        record['pdf_sha256']=hashlib.sha256(pdf).hexdigest()
-                        identity, existing=invoice_identity(updated,record)
-                        if existing is not None:
-                            add_provenance(existing,sid,uid)
-                        else:
-                            name=await self.hass.async_add_executor_job(_write_pdf,self.directory,identity,pdf)
-                            allocation=allocate_new(record,updated['supplies'])
-                            ingest(updated['invoices'],record,allocation['percent'],name,key=identity)
-                            row=updated['invoices'][identity]
-                            row.update(allocation,archived=False,revision=0,audit=[],payments=[])
-                            add_provenance(row,sid,uid)
-                    except Exception:
-                        updated['errors'][key]='Invoice requires manual review; unsupported format or conflicting data'
-                    updated['seen'].append(key)
-            updated['last_sync']=datetime.now(timezone.utc).isoformat()
-            try:
-                await self.store.async_save(updated)
-            except Exception as exc:
-                raise UpdateFailed('Invoice storage unavailable') from exc
-            self.db=updated
+        async with self.sync_lock:
+            if source_id is not None and source_id not in self.db["sources"]:
+                raise ValueError("Unknown source")
+            sources = list(self.db["sources"].items())
+            await asyncio.gather(*(self.poll(sid, source) for sid, source in sources
+                if source["active"] and source_id in (None, sid)))
+            async with self.lock:
+                updated = deepcopy(self.db)
+                updated["last_sync"] = datetime.now(timezone.utc).isoformat()
+                await self.commit(updated)
+            self.exporter.schedule()
             return self.snapshot()
+
+    async def poll(self, sid, source):
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            messages = await self.hass.async_add_executor_job(intake.read_source, source, get_seen(self.db,sid), self.inbox)
+        except Exception:
+            async with self.lock:
+                updated = deepcopy(self.db)
+                updated["source_health"].setdefault(sid, {}).update(state="error", last_attempt=now)
+                await self.commit(updated)
+            return
+        for uid, raw in messages:
+            ref = sid + ":" + uid
+            try:
+                record, pdf = await self.hass.async_add_executor_job(intake.decode, source, raw)
+            except Exception:
+                record = None
+                pdf = await self.hass.async_add_executor_job(intake.candidate_pdf, source, raw)
+            async with self.lock:
+                if self.db["sources"].get(sid) != source or ref in self.db["seen"]:
+                    continue
+                updated = deepcopy(self.db)
+                try:
+                    if record is None:
+                        raise ValueError("Unreadable document")
+                    await self.hass.async_add_executor_job(intake.reconcile, updated, record, pdf, sid, uid,
+                                                           partial(_write_pdf, self.directory))
+                except (ValueError, KeyError):
+                    updated = deepcopy(self.db)
+                    updated["errors"][ref] = "Review the original or correct the source and retry"
+                    if pdf:
+                        name = await self.hass.async_add_executor_job(_write_pdf, self.directory, "candidate/"+ref, pdf)
+                        updated["candidates"][ref] = name
+                else:
+                    updated["errors"].pop(ref, None)
+                    updated["candidates"].pop(ref, None)
+                updated["seen"].append(ref)
+                await self.commit(updated)
+        state = "ok"
+        if source.get("kind") == "myaqp":
+            state = await self.hass.async_add_executor_job(intake.portal_health, self.inbox)
+        async with self.lock:
+            updated = deepcopy(self.db)
+            health = updated["source_health"].setdefault(sid, {})
+            health.update(state=state, last_attempt=now)
+            if state == "ok":
+                health["last_success"] = datetime.now(timezone.utc).isoformat()
+            await self.commit(updated)
 
     async def sync_source(self,source_id=None):
         if source_id is None:
@@ -159,6 +216,8 @@ class BillsCoordinator(DataUpdateCoordinator):
             self.db = updated
             self.async_set_updated_data(self.snapshot())
 
+        self.exporter.schedule()
+
     async def change(self, key, *, decision=None, amount=None, actor=None):
         if decision is not None:
             await self.manage(key, 'review', {'decision':decision}, actor)
@@ -166,40 +225,113 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.manage(key, 'payment', {'amount_cents':amount, 'date':date.today().isoformat(),
                               'note':'Legacy set_reimbursement action'}, actor)
 
-    async def add_manual(self, data, pdf=None, actor=None):
+    async def add_manual(self, data, pdf=None, actor=None, candidate=None):
         async with self.lock:
             updated = deepcopy(self.db)
-            record, allocation = manual_record(data, updated['supplies'])
-            if pdf is not None:
-                record['pdf_sha256']=hashlib.sha256(pdf).hexdigest()
-            pid=data.get('property_id','')
+            record, allocation = manual_record(data, updated["supplies"])
+            pid = data.get("property_id")
             if pid:
-                if pid not in updated['properties'] or not updated['properties'][pid]['active']:
-                    raise ValueError('Unknown or inactive property')
-                if allocation.get('supply_id') and allocation.get('property_id') != pid:
-                    raise ValueError('Property differs from matched supply')
-                allocation['property_id']=pid
-            key, existing=invoice_identity(updated,record)
-            if existing is not None:
-                raise ValueError('Invoice already exists (including removed invoices)')
-            name = None
-            if pdf is not None:
-                name = await self.hass.async_add_executor_job(_write_pdf,self.directory,key,pdf)
-            ingest(updated['invoices'],record,allocation['percent'],name,key=key)
-            row = updated['invoices'][key]
-            row.update(allocation, archived=False, revision=0, audit=[], payments=[])
-            event(row,'manual_import',actor)
-            await self.store.async_save(updated)
-            self.db = updated
-            self.async_set_updated_data(self.snapshot())
-            return key
+                if not updated["properties"].get(pid, {}).get("active"):
+                    raise ValueError("Unknown or inactive property")
+                if allocation.get("supply_id") and allocation.get("property_id") != pid and pid not in allocation.get("allocations",{}):
+                    raise ValueError("Property differs from matched supply")
+                if not allocation.get("supply_id"):
+                    allocation["property_id"] = pid
+            if candidate:
+                pdf = await self.hass.async_add_executor_job(read_original, self.directory, "candidate/"+candidate,
+                                                            updated["candidates"][candidate])
+            key = await self.hass.async_add_executor_job(partial(intake.reconcile, updated, record, pdf,
+                "manual", record["number"], partial(_write_pdf,self.directory), allocation=allocation, actor=actor))
+            if candidate:
+                sid, uid = candidate.split(":",1)
+                add_provenance(updated["invoices"][key],sid,uid)
+                updated["errors"].pop(candidate, None)
+                updated["candidates"].pop(candidate)
+            await self.commit(updated)
+        self.exporter.schedule()
+        return key
+
+    async def attach_original(self, key, revision, pdf, actor):
+        from .parsers import parse_pdf, ParseError
+        try:
+            extracted = await self.hass.async_add_executor_job(parse_pdf, pdf)
+        except ParseError:
+            extracted = None
+        async with self.lock:
+            updated = deepcopy(self.db)
+            row = updated["invoices"][key]
+            if row.get("document") or row.get("revision", 0) != revision:
+                raise ValueError("The invoice changed or already has an original")
+            if extracted:
+                from .supplies import normalize_contract
+                old_id = normalize_contract(row.get("contract_id"))
+                new_id = normalize_contract(extracted.get("contract_id"))
+                if old_id and new_id and old_id != new_id:
+                    raise ValueError("The PDF belongs to another contract")
+                fields = ("provider", "utility", "amount_cents", "issued", "due", "period_start", "period_end")
+                same_number = (row["number"] == extracted["number"] or (row["provider"] == "aqp" and
+                               row["number"].lstrip("0") == extracted["number"].lstrip("0")))
+                same_due = row.get("due_cents", row["amount_cents"]) == extracted.get("due_cents", extracted["amount_cents"])
+                if any(row[k] != extracted[k] for k in fields) or not same_number or not same_due:
+                    raise ValueError("The PDF does not match this invoice")
+                if new_id and not old_id:
+                    row["contract_id"] = new_id
+            row["document"] = await self.hass.async_add_executor_job(_write_pdf, self.directory, key, pdf)
+            row["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
+            event(row,"attach_original",actor)
+            await self.commit(updated)
+        self.exporter.schedule()
+
+    async def set_rule(self, sid, data, expected):
+        async with self.lock:
+            updated = deepcopy(self.db)
+            supply = updated["supplies"][sid]
+            rules = supply.setdefault("rules", [])
+            if len(rules) != expected:
+                raise ValueError("Rules changed; refresh the card")
+            rule = validate_rule(data, updated["properties"])
+            rule["revision"] = len(rules) + 1
+            rules.append(rule)
+            await self.commit(updated)
+
+    async def configure_drive(self, scope, new, paid, criterion, history):
+        entry = drive_entry(self.hass)
+        if entry is None:
+            raise ValueError("Connect Google Drive in Add integration first")
+        if scope != "*" and scope not in self.db["supplies"]:
+            raise ValueError("Unknown supply")
+        if criterion not in ("supplier","reimbursed"):
+            raise ValueError("Unknown routing criterion")
+        route = None
+        if new or paid:
+            if new == paid:
+                raise ValueError("Choose two different folders")
+            client = DriveClient(entry.runtime_data)
+            for fid in (new, paid):
+                await client.check_folder(fid)
+            route = {"new":new, "paid":paid, "criterion":criterion}
+        async with self.lock:
+            updated = deepcopy(self.db)
+            if route:
+                updated["drive_routes"][scope] = route
+                if history:
+                    for row in updated["invoices"].values():
+                        if scope in ("*", row.get("supply_id")) and row["status"] != "excluded":
+                            row["export_enabled"] = True
+            else:
+                updated["drive_routes"].pop(scope, None)
+            await self.commit(updated)
+        self.exporter.schedule()
 
     async def save_source(self, values, sid=None):
+        previous = self.db["sources"].get(sid)
+        source = validate_source(values, previous)
+        if source["active"]:
+            await self.hass.async_add_executor_job(validate, source)
         async with self.lock:
-            updated=deepcopy(self.db)
-            source=validate_source(values,updated['sources'].get(sid))
-            if source['active']:
-                await self.hass.async_add_executor_job(validate,source)
+            if self.db["sources"].get(sid) != previous:
+                raise ValueError("Source changed during validation")
+            updated = deepcopy(self.db)
             sid=save_source(updated,source,sid)
             updated['source_health'].pop(sid,None)
             await self.store.async_save(updated)
@@ -223,11 +355,11 @@ class BillsCoordinator(DataUpdateCoordinator):
             pid=updated['supplies'][sid].get('property_id','')
             for key,row in all_rows(updated):
                 before=self.db['invoices'].get(key) or self.db['removed'][key]
-                if row.get('supply_id')==sid and not row.get('property_id') and pid and values.get('assign_history',False):
+                if 'allocations' not in row and row.get('supply_id')==sid and not row.get('property_id') and pid and values.get('assign_history',False):
                     row['property_id']=pid
                     event(row,'property_assignment',None,{'property_id':pid})
                 history_pid=values.get('shared_history_pid')
-                if history_pid and row.get('supply_id')==sid and row.get('percent') is not None and row.get('property_id')!=history_pid:
+                if history_pid and 'allocations' not in row and row.get('supply_id')==sid and row.get('percent') is not None and row.get('property_id')!=history_pid:
                     links={p:v['percent'] for p,v in row.get('shared_costs',{}).items()}
                     if history_pid not in links:
                         links[history_pid]=updated['supplies'][sid]['shared_properties'][history_pid]
@@ -250,7 +382,6 @@ class BillsCoordinator(DataUpdateCoordinator):
             updated=deepcopy(self.db)
             failed={k for k in updated['errors'] if source_id is None or k.startswith(source_id+':')}
             updated['seen']=[x for x in updated['seen'] if x not in failed]
-            updated['errors']={k:v for k,v in updated['errors'].items() if k not in failed}
             await self.store.async_save(updated)
             self.db=updated
         await self.sync_source(source_id)

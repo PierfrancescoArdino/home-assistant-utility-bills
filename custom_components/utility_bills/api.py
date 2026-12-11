@@ -9,6 +9,9 @@ from pypdf import PdfReader
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from .management import query
+from .exporter import drive_entry
+from .parsers import parse_pdf
+from .supplies import normalize_contract
 
 DOMAIN='utility_bills'
 MAX_UPLOAD=5_000_000
@@ -16,7 +19,7 @@ MAX_PDF=15_000_000
 
 def _coordinator(hass):
     for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state == ConfigEntryState.LOADED and getattr(entry,'runtime_data',None):
+        if entry.data.get("kind") != "drive" and entry.state == ConfigEntryState.LOADED and getattr(entry,'runtime_data',None):
             return entry.runtime_data
     raise ValueError('Utility Bills is not loaded')
 
@@ -50,6 +53,13 @@ def _fail(connection,msg,exc):
     # No raw file paths, credentials, or traceback in API errors.
     connection.send_error(msg['id'],'operation_failed',str(exc) if isinstance(exc,ValueError) else 'Operation failed; refresh and check the integration')
 
+payment_schema = vol.Schema({vol.Required("date"):str, vol.Required("amount_cents"):int,
+                             vol.Optional("note",default=""):str, vol.Optional("property_id"):str})
+rule_schema = vol.Schema({vol.Required("mode"):vol.In(("equal","percent","millesimi")), vol.Required("effective"):str,
+                          vol.Optional("external",default=False):bool, vol.Required("members"):vol.All([
+                              {vol.Required("property_id"):str, vol.Required("weight"):vol.Any(str,int,float),
+                               vol.Required("recover"):vol.Any(str,int,float)}], vol.Length(min=1,max=500))})
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     vol.Required('type'): 'utility_bills/list',
@@ -67,6 +77,9 @@ async def ws_list(hass,connection,msg):
         c=_coordinator(hass)
         async with c.lock:
             result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','property_id','offset','limit')})
+            result["candidates"] = list(c.db.get("candidates", {}))
+            result["drive_routes"] = c.db.get("drive_routes", {})
+            result["drive_connected"] = drive_entry(hass) is not None
         connection.send_result(msg['id'],result)
     except (ValueError,KeyError) as exc:
         _fail(connection,msg,exc)
@@ -82,7 +95,7 @@ async def ws_detail(hass,connection,msg):
         c=_coordinator(hass)
         async with c.lock:
             row=c.db['invoices'].get(msg['invoice']) or c.db['removed'][msg['invoice']]
-            result={k:row.get(k,[]) for k in ('audit','payments')}
+            result={k:row.get(k,[]) for k in ('audit','payments','supplier_payments')}
         connection.send_result(msg['id'],result)
     except (ValueError,KeyError) as exc:
         _fail(connection,msg,exc)
@@ -91,7 +104,7 @@ async def ws_detail(hass,connection,msg):
 @websocket_api.websocket_command({
     vol.Required('type'):'utility_bills/change',
     vol.Required('invoice'):vol.All(str,vol.Length(max=250)),
-    vol.Required('operation'):vol.In(('review','payment','allocation','archive','unarchive','remove','restore')),
+    vol.Required('operation'):vol.In(('review','payment','supplier_payment','split','allocation','archive','unarchive','remove','restore')),
     vol.Required('revision'):vol.All(int,vol.Range(min=0)),
     vol.Optional('data',default={}):dict,
 })
@@ -100,7 +113,9 @@ async def ws_change(hass,connection,msg):
     try:
         schemas={
             'review':vol.Schema({vol.Required('decision'):vol.In(('review','approved','excluded'))}),
-            'payment':vol.Schema({vol.Required('date'):str,vol.Required('amount_cents'):int,vol.Optional('note',default=''):str}),
+            'payment':payment_schema,
+            'supplier_payment':payment_schema,
+            'split':rule_schema,
             'allocation':vol.Schema({vol.Optional('supply_id'):str,vol.Optional('percent'):vol.Any(str,int,float),vol.Optional('apply_rule',default=False):bool}),
             'remove':vol.Schema({vol.Required('confirm'):bool}),
         }
@@ -133,20 +148,96 @@ async def ws_pdf(hass,connection,msg):
         vol.Required('provider'):str,vol.Required('utility'):str,vol.Required('number'):str,
         vol.Required('issued'):str,vol.Required('due'):str,vol.Required('period_start'):str,
         vol.Required('period_end'):str,vol.Required('amount'):str,
-        vol.Optional('contract_id',default=''):str,vol.Optional('percent',default=''):str,
+        vol.Optional('supply_id'):str, vol.Optional('due_amount'):str, vol.Optional('contract_id',default=''):str,vol.Optional('percent',default=''):str,
         vol.Optional('property_id',default=''):str,
     }),
-    vol.Optional('pdf'):str,
+    vol.Optional('pdf'):str, vol.Optional('candidate'):str,
 })
 @websocket_api.async_response
 async def ws_manual(hass,connection,msg):
     try:
         pdf=await hass.async_add_executor_job(_decode_pdf,msg['pdf']) if 'pdf' in msg else None
-        key=await _coordinator(hass).add_manual(msg['data'],pdf,connection.user.id)
+        key=await _coordinator(hass).add_manual(msg['data'],pdf,connection.user.id,msg.get("candidate"))
         connection.send_result(msg['id'],{'invoice':key})
     except (ValueError,KeyError,TypeError,OSError) as exc:
         _fail(connection,msg,exc)
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"):"utility_bills/preview_pdf", vol.Required("pdf"):str})
+@websocket_api.async_response
+async def ws_preview(hass, connection, msg):
+    try:
+        pdf = await hass.async_add_executor_job(_decode_pdf, msg["pdf"])
+        row = await hass.async_add_executor_job(parse_pdf, pdf)
+        connection.send_result(msg["id"], row)
+    except Exception:
+        connection.send_error(msg["id"], "unknown_layout", "Enter the fields manually; the PDF can still be attached")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"):"utility_bills/candidate_pdf", vol.Required("candidate"):str})
+@websocket_api.async_response
+async def ws_candidate(hass, connection, msg):
+    try:
+        c = _coordinator(hass)
+        ref = msg["candidate"]
+        encoded = await hass.async_add_executor_job(_read_pdf, c.directory, "candidate/"+ref, c.db["candidates"][ref])
+        connection.send_result(msg["id"], {"base64":encoded})
+    except (ValueError, KeyError, OSError) as exc:
+        _fail(connection,msg,exc)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"):"utility_bills/rule", vol.Required("supply_id"):str,
+                                 vol.Required("data"):rule_schema, vol.Required("revision"):int})
+@websocket_api.async_response
+async def ws_rule(hass, connection, msg):
+    try:
+        await _coordinator(hass).set_rule(msg["supply_id"], msg["data"], msg["revision"])
+        connection.send_result(msg["id"], {})
+    except (ValueError, KeyError) as exc:
+        _fail(connection,msg,exc)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"):"utility_bills/drive_picker"})
+@websocket_api.async_response
+async def ws_picker(hass, connection, msg):
+    try:
+        entry = drive_entry(hass)
+        if entry is None:
+            raise ValueError("Connect Google Drive first")
+        await entry.runtime_data.async_ensure_token_valid()
+        connection.send_result(msg["id"], {"token":entry.runtime_data.token["access_token"],
+            "key":entry.data["picker_key"], "project":entry.data["project_number"]})
+    except Exception:
+        connection.send_error(msg["id"],"drive_auth","Reconnect Google Drive")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"):"utility_bills/drive_route", vol.Required("scope"):str,
+                                 vol.Required("new"):str, vol.Required("paid"):str, vol.Required("criterion"):str,
+                                 vol.Optional("history",default=False):bool})
+@websocket_api.async_response
+async def ws_drive(hass, connection, msg):
+    try:
+        await _coordinator(hass).configure_drive(*(msg[k] for k in ("scope","new","paid","criterion","history")))
+        connection.send_result(msg["id"], {})
+    except Exception as exc:
+        _fail(connection,msg,exc)
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"):"utility_bills/attach", vol.Required("invoice"):str,
+                                 vol.Required("revision"):int, vol.Required("pdf"):str})
+@websocket_api.async_response
+async def ws_attach(hass, connection, msg):
+    try:
+        pdf = await hass.async_add_executor_job(_decode_pdf, msg["pdf"])
+        await _coordinator(hass).attach_original(msg["invoice"], msg["revision"], pdf, connection.user.id)
+        connection.send_result(msg["id"], {})
+    except (ValueError, KeyError, OSError) as exc:
+        _fail(connection,msg,exc)
+
 def register(hass):
-    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual):
+    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_attach):
         websocket_api.async_register_command(hass,handler)

@@ -37,7 +37,10 @@ def test_aqp():
     assert (r['amount_cents'],r['due'],r['reading_type'])==(10015,'2026-12-31','Conguaglio e Acconto')
 
 def test_aqp_conflict():
-    with pytest.raises(ParseError): aqp('AQP Facile - Fattura Online',PAGE.replace('Totale fattura € 100,15','Totale fattura € 110,15'))
+    row = aqp('AQP Facile - Fattura Online', PAGE.replace('Totale fattura € 100,15', 'Totale fattura € 110,15'))
+    assert (row['amount_cents'], row['due_cents']) == (11015, 10015)
+    with pytest.raises(ParseError):
+        aqp('', PAGE + '\nTotale fattura € 110,15')
 
 def test_missing_fields():
     with pytest.raises(ParseError): windtre(SUBJECT,BODY.replace('Totale da pagare','Importo diverso'))
