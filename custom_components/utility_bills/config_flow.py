@@ -16,7 +16,19 @@ class ConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     @property
     def extra_authorize_data(self):
-        return {"scope":"https://www.googleapis.com/auth/drive.file", "access_type":"offline", "prompt":"consent"}
+        params = {"scope": "https://www.googleapis.com/auth/drive.file", "access_type": "offline", "prompt": "consent"}
+        if self.source == "reconfigure":
+            params.update(trigger_onepick="true", allow_multiple="true", allow_folder_selection="true",
+                          mimetypes="application/vnd.google-apps.folder")
+        return params
+
+    async def async_step_reconfigure(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        if entry.data.get("kind") != "drive":
+            return self.async_abort(reason="not_supported")
+        self.picker_settings = {k: entry.data[k] for k in ("project_number", "picker_key")}
+        self.context["auth_implementation"] = entry.data["auth_implementation"]
+        return await self.async_step_pick_implementation()
 
     async def async_step_drive(self, user_input=None):
         await self.async_set_unique_id("utility_bills_drive")
@@ -38,6 +50,8 @@ class ConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     async def async_oauth_create_entry(self, data):
         data.update(self.picker_settings, kind="drive")
+        if self.source == "reconfigure":
+            return self.async_update_reload_and_abort(self._get_reconfigure_entry(), data_updates=data)
         if self.source == "reauth":
             return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=data)
         self._abort_if_unique_id_configured()
