@@ -26,8 +26,9 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     if entry.data.get("kind") == "drive":
         from homeassistant.helpers import config_entry_oauth2_flow as oauth
+        from .application_credentials import DriveSession
         implementation = await oauth.async_get_config_entry_implementation(hass, entry)
-        entry.runtime_data = oauth.OAuth2Session(hass, entry, implementation)
+        entry.runtime_data = DriveSession(hass, entry, implementation)
         for ledger in hass.config_entries.async_entries(DOMAIN):
             runtime = getattr(ledger, "runtime_data", None)
             if isinstance(runtime, BillsCoordinator):

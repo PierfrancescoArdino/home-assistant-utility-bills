@@ -21,11 +21,16 @@ class ConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
     async def async_step_drive(self, user_input=None):
         await self.async_set_unique_id("utility_bills_drive")
         self._abort_if_unique_id_configured()
+        errors = {}
         if user_input is not None:
-            self.picker_settings = user_input
-            return await self.async_step_pick_implementation()
-        return self.async_show_form(step_id="drive", data_schema=vol.Schema({
-            vol.Required("project_number"):vol.Match(r"^[0-9]+$"), vol.Required("picker_key"): str}))
+            project = user_input["project_number"].strip()
+            key = user_input["picker_key"].strip()
+            if project.isascii() and project.isdigit() and key:
+                self.picker_settings = {"project_number": project, "picker_key": key}
+                return await self.async_step_pick_implementation()
+            errors["base"] = "invalid_picker"
+        return self.async_show_form(step_id="drive", errors=errors, data_schema=vol.Schema({
+            vol.Required("project_number"): str, vol.Required("picker_key"): str}))
 
     async def async_step_reauth(self, entry_data):
         self.picker_settings = {k: entry_data[k] for k in ("project_number","picker_key")}

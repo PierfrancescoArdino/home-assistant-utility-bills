@@ -12,14 +12,23 @@
           "project_number": "Project number",
           "picker_key": "Google Picker API key"
         }
+      },
+      "pick_implementation": {
+        "title": "Google Drive credentials",
+        "data": {
+          "implementation": "OAuth credential"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect or open the Gmail label."
+      "cannot_connect": "Cannot connect or open the Gmail label.",
+      "invalid_picker": "Enter the Google Cloud project number and Picker API key."
     },
     "abort": {
       "single_instance_allowed": "Only one configuration is supported.",
-      "already_configured": "Account already connected"
+      "already_configured": "Account already connected",
+      "missing_credentials": "Add a client ID and client secret for Utility Bills in Application credentials.",
+      "reauth_successful": "Google Drive has been reconnected."
     }
   },
   "options": {

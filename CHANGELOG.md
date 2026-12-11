@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Local setup with optional IMAP, PDF inbox, manual entry and an experimental external MyAQP worker.
+- Effective-dated equal, percentage and thousandth allocations across properties with separate recovery percentages, an explicit outside share and per-invoice overrides.
+- Approved-only spending totals and separate pending expense. Supplier settlement and per-property tenant reimbursements have independent histories.
+- Optional OAuth Google Drive destination with user-selected New and Paid folders, per-supply overrides, durable retry and explicit export of historical originals.
+- Private additive migration from 0.3.3. Existing invoice IDs, original filenames, reimbursements and source cursors are retained.
+- Automated checks for multi-property accounting, failed uploads, application setup and the card.
+
 ## 0.3.3
 
 - Stable native service devices for properties, supplies and mailbox sources.

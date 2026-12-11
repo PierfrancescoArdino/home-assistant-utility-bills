@@ -2,10 +2,8 @@
 import asyncio
 from copy import deepcopy
 from hashlib import md5, sha256
-from pathlib import Path
 from types import SimpleNamespace
 import pytest
-from test_core import SUBJECT
 from test_modular_billing import configured, write, change, DAY, PDF
 from test_sharing import invoice
 from utility_bills import intake

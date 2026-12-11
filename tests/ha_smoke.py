@@ -114,6 +114,8 @@ async def smoke():
             assert data["items"][0]["has_pdf"] and not data["candidates"] and not data["errors"]
             fresh = await post(FLOW, {"handler": "utility_bills"})
             assert fresh["step_id"] == "drive"
+            invalid = await post(FLOW + "/" + fresh["flow_id"], {"project_number": "wrong", "picker_key": "fake"})
+            assert invalid.get("errors", {}).get("base") == "invalid_picker"
             await browser_check(token)
             data = await ledger()
             assert data["totals"]["cost"] == 12345 and data["totals"]["pending_cost"] == 0
