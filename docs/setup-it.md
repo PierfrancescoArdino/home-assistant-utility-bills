@@ -46,6 +46,8 @@ In **Da verificare** controlla importo, periodo e riparto, poi premi **Approva**
 
 La scheda indica se un originale attende il PDF, è sincronizzato o ha riscontrato un errore. Un problema Drive lascia disponibile la contabilità locale. I tentativi successivi riutilizzano l'ID del file prenotato. Se il file remoto è stato modificato o cestinato, il dettaglio mostra l'errore per consentire il ripristino dell'originale.
 
+Per un archivio di un appartamento, scegli la fornitura e **Quota rimborsata** con il nome dell’appartamento. Imposta come destinazioni le cartelle degli stati (per esempio `non_pagate` e `pagate`). All’interno di ciascuna il sistema cerca il tipo di utenza e l’anno di fine del periodo di competenza. Un rimborso parziale mantiene il PDF in `non_pagate`. Autorizza anche le sottocartelle esistenti di tipo e anno nel selettore Google. Se una cartella manca, non è visibile o ha un nome duplicato, il dettaglio della bolletta segnala il problema. Crea o autorizza la cartella e riprova.
+
 ## MyAQP sperimentale
 
 Il programma opzionale `tools/myaqp.py` si esegue su un computer con accesso alla cartella di ingresso di Home Assistant. Attiva **MyAQP** nelle opzioni della cartella PDF. Usa una directory privata per il profilo e indica come `--inbox` la sottocartella `myaqp` del registro, tramite il percorso montato **sul computer che esegue il programma**.
