@@ -60,15 +60,13 @@ def click_invoice(page, target, directory):
             if responses and "attachment" not in responses[0].headers.get("content-disposition", "").lower():
                 break
             page.wait_for_timeout(100)
-        if downloads:
+        if downloads and downloads[0].failure() is None:
             download = downloads[0]
-            try:
-                path = download.path()
-                if not path or path.stat().st_size > 15_000_000:
-                    return "error"
-                save_pdf(directory, path.read_bytes())
-            finally:
-                download.delete()
+            path = download.path()
+            if not path or path.stat().st_size > 15_000_000:
+                return "error"
+            save_pdf(directory, path.read_bytes())
+            download.delete()
         elif responses:
             response = responses[0]
             if not response.ok or int(response.headers.get("content-length", "0")) > 15_000_000:
@@ -114,7 +112,8 @@ def capture(page, directory, known=None):
             stable_id = hashlib.sha256((page.url + "|" + path).encode()).hexdigest()
             if stable_id in known:
                 continue
-        if direct:
+        download_link = link and on_portal(link) and target.get_attribute("download") is not None
+        if direct or download_link:
             response = page.context.request.get(link, max_redirects=0, timeout=30000)
             try:
                 if response.status in (301,302,303,307,308,401,403):
