@@ -302,7 +302,8 @@ class BillsCoordinator(DataUpdateCoordinator):
             raise ValueError("Connect Google Drive in Add integration first")
         if scope != "*" and scope not in self.db["supplies"]:
             raise ValueError("Unknown supply")
-        if criterion not in ("supplier","reimbursed"):
+        property_archive = criterion.startswith("property:") and criterion[9:] in self.db["properties"] and scope != "*"
+        if not property_archive and criterion not in ("supplier","reimbursed"):
             raise ValueError("Unknown routing criterion")
         route = None
         if new or paid:
