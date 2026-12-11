@@ -276,10 +276,14 @@ class UtilityBillsCard extends HTMLElement {
     const editor=this.el('div','','detail');
     const draw=scope=>{
       editor.replaceChildren();const route=this.result.drive_routes[scope]||{};
+      const it = (this._hass?.language || document.documentElement.lang || '').startsWith('it');
+      const instructions = this.el('a', it ? 'Autorizza le cartelle da Utility Bills · Google Drive → Riconfigura, poi inserisci i due ID Drive.' : 'Authorize folders via Utility Bills · Google Drive → Reconfigure, then enter both Drive folder IDs.');
+      instructions.href = '/config/integrations/integration/utility_bills';
+      editor.append(instructions);
       const folders={};
       for(const [k,title] of [['new','driveNew'],['paid','drivePaid']]){
         const field=this.field(this.t(title),route[k]||'');folders[k]=field.input;
-        editor.append(field.root,this.button(this.t('chooseFolder'),()=>this.pickFolder(field.input)));
+        editor.append(field.root);
       }
       const criterion=this.select([['supplier',this.t('supplier')],['reimbursed',this.t('tenantCriterion')]],route.criterion||'supplier',()=>{});
       const history=this.field(this.t('historyExport'),'','checkbox');
@@ -297,32 +301,6 @@ class UtilityBillsCard extends HTMLElement {
       if(route.new)editor.append(this.button(this.t('suspend'),()=>save(true)));
     };
     const scope=this.select([['*',this.t('globalRoute')],...supplies],'*',draw);body.append(scope,editor);draw('*');
-  }
-  async pickFolder(input){
-    try{
-      const response = await fetch('/utility_bills_static/drive-picker.html', {redirect: 'error'});
-      if (!response.ok) throw new Error('Google Picker unavailable');
-      // A data document isolates Google's loader from HA. Its nested HTTPS
-      // frames can keep their own origins and load Google's resources.
-      const pickerDocument = 'data:text/html;charset=utf-8,' + encodeURIComponent(await response.text());
-      const token=await this.ws('drive_picker');
-      const dialog=this.el('dialog'),frame=this.el('iframe');
-      dialog.style.cssText='width:min(90vw,900px);height:78vh';
-      frame.style.cssText='width:100%;height:90%;border:0';
-      frame.setAttribute('sandbox','allow-scripts allow-popups allow-forms allow-same-origin');
-      const channel=new MessageChannel();
-      const close=()=>{channel.port1.close();dialog.close();dialog.remove();};
-      dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
-      channel.port1.onmessage=e=>{
-        if(e.data.ready){channel.port1.postMessage(token);return;}
-        if(e.data.id)input.value=e.data.id;
-        if(e.data.error)this.message('Google Picker unavailable',true);
-        close();
-      };
-      frame.onload=()=>frame.contentWindow.postMessage('utility-bills-picker','*',[channel.port2]);
-      frame.src=pickerDocument;
-      dialog.append(frame,this.button(this.t('close'),close));this.shadowRoot.append(dialog);dialog.showModal();
-    }catch(e){this.message(e.message||String(e),true);}
   }
   showManual(candidate=null){
     if(this.manualBox.childNodes.length){this.manualBox.replaceChildren();return;}
