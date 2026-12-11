@@ -17,7 +17,8 @@ def folder_id(value):
 
 def desired(row, routes):
     route = routes.get(row.get("supply_id")) or routes.get("*")
-    if not route or not row.get("export_enabled") or row["status"] == "excluded":
+    eligible = row.get("export_enabled") or row.get("supply_id") in row.get("export_on_assignment", ())
+    if not route or not eligible or row["status"] == "excluded":
         return None
     paid = supplier_state(row) == "paid"
     if route["criterion"] == "reimbursed":

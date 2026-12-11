@@ -1,0 +1,157 @@
+"""Exercise the actual exporter and Drive v3 client against an in-memory transport."""
+import asyncio
+from copy import deepcopy
+from hashlib import md5, sha256
+from pathlib import Path
+from types import SimpleNamespace
+import pytest
+from test_core import SUBJECT
+from test_modular_billing import configured, write, change, DAY, PDF
+from test_sharing import invoice
+from utility_bills import intake
+from utility_bills.drive import API, UPLOAD, FOLDER, DriveClient, DriveError, desired
+from utility_bills.exporter import Exporter
+
+ROUTE = {"new": "inbox", "paid": "paid", "criterion": "supplier"}
+
+
+class Response:
+    def __init__(self, status, value):
+        self.status = status
+        self.value = deepcopy(value)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def json(self):
+        return self.value
+
+
+class Google:
+    def __init__(self):
+        self.files = {}
+        self.generated = self.uploads = self.moves = 0
+        self.lose_reply = False
+
+    async def async_request(self, method, url, *, params, allow_redirects, **args):
+        assert not allow_redirects
+        fid = url.rsplit("/", 1)[-1]
+        if url == API + "/generateIds":
+            self.generated += 1
+            return Response(200, {"ids": [f"file-{self.generated}"]})
+        if url == API and method == "POST":
+            body = args["json"]
+            if body["id"] in self.files:
+                return Response(409, {})
+            self.files[body["id"]] = dict(body)
+            return Response(200, body)
+        if url.startswith(UPLOAD):
+            assert method == "PATCH" and params["uploadType"] == "media"
+            self.uploads += 1
+            self.files[fid]["md5Checksum"] = md5(args["data"], usedforsecurity=False).hexdigest()
+            if self.lose_reply:
+                self.lose_reply = False
+                raise TimeoutError("Lost upload response")
+        elif method == "PATCH":
+            assert self.files[fid]["parents"] == [params["removeParents"]]
+            self.files[fid]["parents"] = [params["addParents"]]
+            self.moves += 1
+        return Response(200, self.files[fid]) if fid in self.files else Response(404, {})
+
+
+class Coordinator:
+    def __init__(self, db, tmp_path, remote):
+        self.db = deepcopy(db)
+        self.directory = tmp_path
+        self.lock = asyncio.Lock()
+        self.config_entry = SimpleNamespace(entry_id="ledger")
+        drive = SimpleNamespace(data={"kind": "drive"}, runtime_data=remote)
+        self.hass = SimpleNamespace(config_entries=SimpleNamespace(async_entries=lambda _: [drive]),
+                                    async_add_executor_job=asyncio.to_thread)
+
+    async def commit(self, updated):
+        self.db = deepcopy(updated)
+
+
+def test_lost_reply_restart_and_routing_reuses_one_file(tmp_path):
+    async def scenario():
+        db, sid = configured()
+        db["drive_routes"]["*"] = ROUTE
+        rec = invoice(due_cents=500)
+        key = intake.reconcile(db, rec, None, "manual", "id", write)
+        remote = Google()
+        c = Coordinator(db, tmp_path, remote)
+        exporter = Exporter(c)
+        exporter.again = True
+        await exporter.run()
+        assert c.db["invoices"][key]["drive_export"]["state"] == "waiting_pdf"
+        name = sha256(key.encode()).hexdigest() + ".pdf"
+        (tmp_path / name).write_bytes(PDF)
+        intake.reconcile(c.db, rec, PDF, "folder", "2", lambda *_: name)
+        remote.lose_reply = True
+        exporter.again = True
+        await exporter.run()
+        state = c.db["invoices"][key]["drive_export"]
+        assert state["state"] == "error" and state["file_id"] == "file-1"
+        assert remote.files["file-1"]["parents"] == ["inbox"]
+        c = Coordinator(c.db, tmp_path, remote)
+        client = DriveClient(remote)
+        await Exporter(c).one(client, key)
+        assert c.db["invoices"][key]["drive_export"]["state"] == "synced"
+        change(c.db, key, "supplier_payment", amount_cents=499, date=DAY)
+        await Exporter(c).one(client, key)
+        assert remote.moves == 0
+        change(c.db, key, "supplier_payment", amount_cents=500, date=DAY)
+        await Exporter(c).one(client, key)
+        assert remote.files["file-1"]["parents"] == ["paid"] and remote.moves == 1
+        change(c.db, key, "supplier_payment", amount_cents=0, date=DAY, note="rettifica")
+        await Exporter(c).one(client, key)
+        assert remote.files["file-1"]["parents"] == ["inbox"] and remote.moves == 2
+        assert remote.generated == remote.uploads == len(remote.files) == 1
+    asyncio.run(scenario())
+
+
+def test_scopes_and_historical_opt_in():
+    db, sid = configured()
+    key = intake.reconcile(db, invoice(), PDF, "folder", "1", write)
+    row = db["invoices"][key]
+    routes = {"*": ROUTE, sid: dict(ROUTE, new="other", criterion="reimbursed")}
+    assert desired(row, routes) is None
+    row["export_enabled"] = True
+    assert desired(row, routes) == "other"
+    change(db, key, "review", decision="approved")
+    for pid, line in row["allocations"].items():
+        assert desired(row, routes) == "other"
+        change(db, key, "payment", property_id=pid, amount_cents=line["recoverable_cents"], date=DAY)
+    assert desired(row, routes) == "paid"
+    assert desired(row, {"*": ROUTE}) == "inbox"
+    assert desired(row | {"status": "excluded"}, routes) is None
+    db["drive_routes"] = {sid: ROUTE}
+    incoming = invoice(contract_id="", number="incoming")
+    new_key = intake.reconcile(db, incoming, PDF, "folder", "2", write)
+    assert desired(db["invoices"][new_key], db["drive_routes"]) is None
+    change(db, new_key, "allocation", supply_id=sid, apply_rule=True)
+    assert desired(db["invoices"][new_key], db["drive_routes"]) == "inbox"
+
+
+def test_invalid_destination_and_altered_remote_are_recoverable():
+    async def scenario():
+        remote = Google()
+        client = DriveClient(remote)
+        remote.files["writable"] = {"mimeType": FOLDER, "capabilities": {"canAddChildren": True}}
+        await client.check_folder("writable")
+        remote.files["readonly"] = {"mimeType": FOLDER, "capabilities": {"canAddChildren": False}}
+        for value in ("readonly", "missing", "../folder"):
+            with pytest.raises(ValueError):
+                await client.check_folder(value)
+        await client.ensure("id", "inbox", "ledger", "invoice.pdf", PDF)
+        before = deepcopy(remote.files)
+        with pytest.raises(DriveError):
+            await client.ensure("id", "paid", "different-owner", "invoice.pdf", PDF)
+        with pytest.raises(DriveError):
+            await client.ensure("id", "paid", "ledger", "invoice.pdf", PDF + b" changed")
+        assert remote.files == before
+    asyncio.run(scenario())

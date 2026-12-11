@@ -16,3 +16,40 @@ jobs:
       - run: python -m pytest -q
       - run: python -m compileall -q custom_components
       - run: node --check custom_components/utility_bills/frontend/utility-bills-card.js
+
+  home-assistant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install aiohttp playwright pypdf==5.9.0
+      - name: Start an isolated Home Assistant at the minimum supported version
+        run: |
+          config="$RUNNER_TEMP/utility-bills-ha"
+          mkdir -p "$config/custom_components"
+          cp -R custom_components/utility_bills "$config/custom_components/"
+          cat > "$config/configuration.yaml" <<'YAML'
+          homeassistant:
+            name: Utility Bills CI
+            time_zone: Europe/Rome
+            country: IT
+            language: en
+          frontend:
+          config:
+          api:
+          http:
+          onboarding:
+          websocket_api:
+          YAML
+          docker run -d --name utility-ha -p 127.0.0.1:8123:8123 -v "$config:/config" ghcr.io/home-assistant/home-assistant:2026.1.0
+      - name: Configure the integration, import a PDF and approve it in the card
+        run: |
+          if ! command -v google-chrome && ! command -v chromium; then python -m playwright install --with-deps chromium; fi
+          python tests/ha_smoke.py
+          python tests/portal_smoke.py
+      - name: Show integration errors on failure
+        if: failure()
+        run: docker logs utility-ha 2>&1 | tail -160
