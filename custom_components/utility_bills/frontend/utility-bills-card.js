@@ -15,7 +15,7 @@ const css = ':host{display:block;color:var(--primary-text-color)}ha-card{overflo
 Object.assign(IT,{report:'Resoconto bollette',chooseProperty:'Seleziona un appartamento per il resoconto.',nothingDue:'Nessuna quota da rimborsare.',totalDue:'Totale da rimborsare:',openWhatsApp:'Apri in WhatsApp',invalidPhone:'Controlla il numero WhatsApp nelle impostazioni della card.'});
 Object.assign(EN,{report:'Bills statement',chooseProperty:'Choose a property for the statement.',nothingDue:'No outstanding shares.',totalDue:'Total outstanding:',openWhatsApp:'Open in WhatsApp',invalidPhone:'Check the WhatsApp number in the card settings.'});
 const billsStyle = `
-.toolbar h2{font-size:clamp(21px,3vw,30px);letter-spacing:-.025em}
+.wrap > :empty{display:none}.filters [hidden]{display:none}\n.toolbar h2{font-size:clamp(21px,3vw,30px);letter-spacing:-.025em}
 .metrics{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
 .metric{background:var(--secondary-background-color);border:0}
 .metric.balance{order:-1;background:var(--primary-color);color:var(--text-primary-color,#fff)}
@@ -124,7 +124,7 @@ class UtilityBillsCard extends HTMLElement {
       if((label==='errors'||label==='sourceErrors')&&Number(value)===0)continue;
       const m=this.el('div','','metric');m.classList.toggle('balance',label==='outstanding');m.append(this.el('small',this.t(label)),this.el('strong',value));this.metrics.append(m);
     }
-    for(const tab of this.tabs.children){
+    this.filter.hidden=['review','outstanding'].includes(this.status);\n    for(const tab of this.tabs.children){
       const selected=tab.dataset.status===this.status;
       tab.classList.toggle('primary',selected);tab.setAttribute('aria-pressed',String(selected));
     }
