@@ -63,6 +63,21 @@ class Exporter:
             updated["invoices"][key].setdefault("drive_export", {}).update(values)
             await self.c.commit(updated)
 
+    async def reserve_folder(self, parent, name, client):
+        key = parent + "/" + name
+        existing = self.c.db.get("drive_folder_ids", {}).get(key)
+        if existing:
+            return existing
+        fid = await client.generate_id()
+        async with self.c.lock:
+            updated = deepcopy(self.c.db)
+            ids = updated.setdefault("drive_folder_ids", {})
+            if key in ids:
+                return ids[key]
+            ids[key] = fid
+            await self.c.commit(updated)
+        return fid
+
     async def one(self, client, key):
         row = self.c.db["invoices"].get(key)
         if not row:
@@ -87,7 +102,7 @@ class Exporter:
         payload = await self.c.hass.async_add_executor_job(read_original, self.c.directory, key, row["document"])
         owner = sha256((self.c.config_entry.entry_id + "/" + key).encode()).hexdigest()
         name = f"{row['issued']} {row['provider']} {row['number']}.pdf".replace("/", "-")
-        destination = await client.resolve_destination(parent) if "/" in parent else parent
+        destination = await client.resolve_destination(parent, self.reserve_folder) if "/" in parent else parent
         await client.ensure(fid, destination, owner, name, payload)
         await self.mark(key, parent=parent, state="synced", error="")
         if key in self.c.db["invoices"] and desired(self.c.db["invoices"][key], self.c.db["drive_routes"]) != parent:
