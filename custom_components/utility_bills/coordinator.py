@@ -6,7 +6,8 @@ import os
 import tempfile
 from functools import partial
 from . import intake
-from .exporter import Exporter, DriveClient, drive_entry, read_original
+from .exporter import Exporter, drive_entry, read_original
+from .drive import DriveClient, historical_candidates
 from .allocations import validate_rule
 from datetime import timedelta, date, datetime, timezone
 from pathlib import Path
@@ -233,7 +234,8 @@ class BillsCoordinator(DataUpdateCoordinator):
             if pid:
                 if not updated["properties"].get(pid, {}).get("active"):
                     raise ValueError("Unknown or inactive property")
-                if allocation.get("supply_id") and allocation.get("property_id") != pid and pid not in allocation.get("allocations",{}):
+                if (allocation.get("supply_id") and allocation.get("property_id") != pid and
+                        pid not in allocation.get("allocations", {}) and pid not in allocation.get("shared_costs", {})):
                     raise ValueError("Property differs from matched supply")
                 if not allocation.get("supply_id"):
                     allocation["property_id"] = pid
@@ -315,9 +317,8 @@ class BillsCoordinator(DataUpdateCoordinator):
             if route:
                 updated["drive_routes"][scope] = route
                 if history:
-                    for row in updated["invoices"].values():
-                        if scope in ("*", row.get("supply_id")) and row["status"] != "excluded":
-                            row["export_enabled"] = True
+                    for row in historical_candidates(updated, scope):
+                        row["export_enabled"] = True
             else:
                 updated["drive_routes"].pop(scope, None)
             await self.commit(updated)

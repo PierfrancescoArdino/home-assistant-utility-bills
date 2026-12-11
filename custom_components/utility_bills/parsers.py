@@ -125,7 +125,10 @@ def extract_contract(provider, utility, pdf):
 
 def parse_pdf(pdf):
     """Recognize invoice layouts from document content alone."""
-    page = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode='layout') or ''
+    try:
+        page = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode='layout') or ''
+    except Exception as exc:
+        raise ParseError('Unreadable PDF text; enter the fields manually') from exc
     for marker, parser in PDF_PARSERS:
         if marker.casefold() in page.casefold():
             record = parser(page)

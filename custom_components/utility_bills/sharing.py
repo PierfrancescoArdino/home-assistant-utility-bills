@@ -1,7 +1,7 @@
 """Shared expense allocations. One recoverable share; additional properties are own costs."""
 from copy import deepcopy
 from decimal import Decimal, ROUND_FLOOR
-from .parsers import share_cents
+from .allocations import share_cents
 
 TYPES=('electricity','gas','water','phone')
 def canonical_utility(value):

@@ -7,7 +7,7 @@ import pytest
 from test_modular_billing import configured, write, change, DAY, PDF
 from test_sharing import invoice
 from utility_bills import intake
-from utility_bills.drive import API, UPLOAD, FOLDER, DriveClient, DriveError, desired
+from utility_bills.drive import API, UPLOAD, FOLDER, DriveClient, DriveError, desired, historical_candidates
 from utility_bills.exporter import Exporter
 
 ROUTE = {"new": "inbox", "paid": "paid", "criterion": "supplier"}
@@ -133,6 +133,20 @@ def test_scopes_and_historical_opt_in():
     assert desired(db["invoices"][new_key], db["drive_routes"]) is None
     change(db, new_key, "allocation", supply_id=sid, apply_rule=True)
     assert desired(db["invoices"][new_key], db["drive_routes"]) == "inbox"
+
+
+def test_history_preview_only_includes_newly_eligible_documents_in_that_route():
+    db, sid = configured()
+    existing = {"status": "approved", "supply_id": sid}
+    already = existing | {"export_enabled": True}
+    external = {"status": "review", "supply_id": None}
+    db["drive_routes"][sid] = ROUTE
+    db["invoices"] = {"one": existing, "two": already, "three": external,
+                      "four": external | {"status": "excluded"}}
+    assert list(historical_candidates(db, "*")) == [external]
+    assert list(historical_candidates(db, sid)) == [existing]
+    with pytest.raises(ValueError):
+        list(historical_candidates(db, "missing"))
 
 
 def test_invalid_destination_and_altered_remote_are_recoverable():

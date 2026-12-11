@@ -215,6 +215,21 @@ async def ws_picker(hass, connection, msg):
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "utility_bills/drive_preview", vol.Required("scope"): str})
+@websocket_api.async_response
+async def ws_drive_preview(hass, connection, msg):
+    from .drive import historical_candidates
+    try:
+        c = _coordinator(hass)
+        async with c.lock:
+            rows = list(historical_candidates(c.db, msg["scope"]))
+            preview = {"count": len(rows), "waiting_pdf": sum(not row.get("document") for row in rows)}
+        connection.send_result(msg["id"], preview)
+    except ValueError as exc:
+        _fail(connection, msg, exc)
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"):"utility_bills/drive_route", vol.Required("scope"):str,
                                  vol.Required("new"):str, vol.Required("paid"):str, vol.Required("criterion"):str,
                                  vol.Optional("history",default=False):bool})
@@ -239,5 +254,5 @@ async def ws_attach(hass, connection, msg):
         _fail(connection,msg,exc)
 
 def register(hass):
-    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_attach):
+    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_attach):
         websocket_api.async_register_command(hass,handler)

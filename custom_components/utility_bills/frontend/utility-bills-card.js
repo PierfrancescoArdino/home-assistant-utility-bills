@@ -285,8 +285,9 @@ class UtilityBillsCard extends HTMLElement {
       const history=this.field(this.t('historyExport'),'','checkbox');
       const save=disable=>this.run(async()=>{
         if(history.input.checked && !disable){
-          const q=await this.ws('list',{status:'all',supply:scope==='*'?'':scope,limit:1});
-          if(!window.confirm(this.t('historyExport')+' ('+q.total+')\n'+folders.new.value+' → '+folders.paid.value))return;
+          const q=await this.ws('drive_preview',{scope});
+          const preview=this.t('historyExport')+' ('+q.count+') · '+this.t('waiting_pdf')+' ('+q.waiting_pdf+')';
+          if(!window.confirm(preview+'\n'+folders.new.value+' → '+folders.paid.value))return;
         }
         await this.ws('drive_route',{scope,new:disable?'':folders.new.value,paid:disable?'':folders.paid.value,
           criterion:criterion.value,history:history.input.checked});

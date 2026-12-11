@@ -15,6 +15,18 @@ def folder_id(value):
     return value
 
 
+def historical_candidates(db, scope):
+    """Previously unqueued originals affected by opting in to this route."""
+    if scope != "*" and scope not in db["supplies"]:
+        raise ValueError("Unknown supply")
+    for row in db["invoices"].values():
+        sid = row.get("supply_id")
+        if row["status"] == "excluded" or row.get("export_enabled") or sid in row.get("export_on_assignment", ()):
+            continue
+        if (scope == "*" and sid not in db["drive_routes"]) or sid == scope:
+            yield row
+
+
 def desired(row, routes):
     route = routes.get(row.get("supply_id")) or routes.get("*")
     eligible = row.get("export_enabled") or row.get("supply_id") in row.get("export_on_assignment", ())

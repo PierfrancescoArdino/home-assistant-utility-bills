@@ -41,6 +41,51 @@ def save_pdf(directory, content):
     return True
 
 
+def click_invoice(page, target, directory):
+    """Accept an explicit download or an invoice returned inline by the portal."""
+    downloads, responses = [], []
+    def receive(response):
+        if on_portal(response.url) and response.headers.get("content-type", "").split(";")[0].strip().lower() == "application/pdf":
+            responses.append(response)
+
+    on_download = downloads.append
+    page.on("download", on_download)
+    page.context.on("response", receive)
+    original_url = page.url
+    original_pages = set(page.context.pages)
+    try:
+        target.click(timeout=10000)
+        deadline = time.monotonic() + 15
+        while not downloads and time.monotonic() < deadline:
+            if responses and "attachment" not in responses[0].headers.get("content-disposition", "").lower():
+                break
+            page.wait_for_timeout(100)
+        if downloads:
+            download = downloads[0]
+            try:
+                path = download.path()
+                if not path or path.stat().st_size > 15_000_000:
+                    return "error"
+                save_pdf(directory, path.read_bytes())
+            finally:
+                download.delete()
+        elif responses:
+            response = responses[0]
+            if not response.ok or int(response.headers.get("content-length", "0")) > 15_000_000:
+                return "error"
+            save_pdf(directory, response.body())
+        else:
+            return "auth_required" if page.locator("input[type=password]:visible").count() else "check_layout"
+        return "ok"
+    finally:
+        page.remove_listener("download", on_download)
+        page.context.remove_listener("response", receive)
+        for popup in set(page.context.pages) - original_pages:
+            popup.close()
+        if page.url != original_url and on_portal(original_url):
+            page.goto(original_url, wait_until="domcontentloaded", timeout=30000)
+
+
 def capture(page, directory, known=None):
     """Only explicit invoice downloads and same-site PDF links are eligible."""
     if not on_portal(page.url) or page.locator("input[type=password]:visible").count():
@@ -84,14 +129,9 @@ def capture(page, directory, known=None):
             finally:
                 response.dispose()
         else:
-            with page.expect_download(timeout=12000) as receipt:
-                target.click(timeout=10000)
-            download = receipt.value
-            path = download.path()
-            if not path or path.stat().st_size > 15_000_000:
-                return "error"
-            save_pdf(directory,path.read_bytes())
-            download.delete()
+            state = click_invoice(page, target, directory)
+            if state != "ok":
+                return state
     if matched or page.get_by_text(re.compile(r"nessuna (?:fattura|bolletta)",re.I)).count():
         return "ok"
     return "check_layout"

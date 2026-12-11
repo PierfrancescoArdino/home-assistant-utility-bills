@@ -12,9 +12,8 @@ spec.loader.exec_module(portal)
 LIST = """<html lang="it"><body>
 <a href="https://elsewhere.invalid/fattura-1234.pdf">Scarica fattura</a>
 <a href="/privacy.pdf">Informativa privacy</a>
-<button aria-label="Scarica fattura" onclick="const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob(['%PDF-1.6 test'],{type:'application/pdf'}));
- a.download='bolletta.pdf';a.click();">PDF</button></body></html>"""
+<a href="/documento/12345" download="bolletta.pdf" aria-label="Scarica fattura">PDF</a>
+</body></html>"""
 
 
 def smoke():
@@ -23,7 +22,13 @@ def smoke():
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
         try:
             page = browser.new_page(accept_downloads=True)
-            page.route("https://my.aqp.it/**", lambda route: route.fulfill(body=LIST, content_type="text/html"))
+            def serve(route):
+                if route.request.url.endswith("/documento/12345"):
+                    route.fulfill(body=b"%PDF-1.6 test", content_type="application/pdf",
+                                  headers={"Content-Disposition": 'attachment; filename="bolletta.pdf"'})
+                else:
+                    route.fulfill(body=LIST, content_type="text/html")
+            page.route("https://my.aqp.it/**", serve)
             page.goto("https://my.aqp.it/fatture")
             assert portal.capture(page, directory) == "ok"
             assert portal.capture(page, directory) == "ok"
