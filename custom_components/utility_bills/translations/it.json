@@ -54,7 +54,7 @@
       },
       "add_supply": {
         "title": "Nuova fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le fatture già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
@@ -63,13 +63,13 @@
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
           "property_id": "Immobile per il rimborso (facoltativo)",
-          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)",
+          "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)"
         }
       },
       "edit_supply": {
         "title": "Modifica fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le fatture già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
@@ -78,7 +78,7 @@
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
           "property_id": "Immobile per il rimborso (facoltativo)",
-          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)",
+          "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)"
         }
       },
@@ -140,7 +140,7 @@
       },
       "new_property_supply": {
         "title": "Nuova fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le fatture già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
@@ -149,7 +149,7 @@
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
           "property_id": "Immobile per il rimborso (facoltativo)",
-          "assign_history": "Associa anche le fatture storiche senza immobile (incluse rimosse)",
+          "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)"
         }
       },
@@ -193,7 +193,7 @@
       }
     },
     "error": {
-      "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a fatture.",
+      "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a bollette.",
       "invalid_source": "Controlla credenziali, server, cartella e sorgenti duplicate.",
       "invalid_property": "Nome non valido o duplicato.",
       "invalid_link": "Collegamento non valido o quote superiori al 100%, anche nello storico selezionato."
@@ -232,10 +232,10 @@
         "name": "Rimborsato"
       },
       "count": {
-        "name": "Numero fatture"
+        "name": "Numero bollette"
       },
       "review_count": {
-        "name": "Fatture da verificare"
+        "name": "Bollette da verificare"
       },
       "errors": {
         "name": "Errori importazione"
@@ -268,16 +268,16 @@
         "name": "Costo anno corrente"
       },
       "next_due": {
-        "name": "Prossima scadenza fattura"
+        "name": "Prossima scadenza bolletta"
       },
       "latest_amount": {
-        "name": "Importo ultima fattura"
+        "name": "Importo ultima bolletta"
       },
       "latest_issued": {
-        "name": "Data ultima fattura"
+        "name": "Data ultima bolletta"
       },
       "latest_due": {
-        "name": "Scadenza ultima fattura"
+        "name": "Scadenza ultima bolletta"
       },
       "processed": {
         "name": "Documenti elaborati"
@@ -302,7 +302,7 @@
     },
     "button": {
       "sync": {
-        "name": "Sincronizza fatture"
+        "name": "Sincronizza bollette"
       },
       "retry_failed": {
         "name": "Riprova importazioni"
