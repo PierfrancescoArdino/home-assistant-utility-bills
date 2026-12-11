@@ -253,6 +253,41 @@ async def ws_attach(hass, connection, msg):
     except (ValueError, KeyError, OSError) as exc:
         _fail(connection,msg,exc)
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "utility_bills/drive_folders"})
+@websocket_api.async_response
+async def ws_drive_folders(hass, connection, msg):
+    from .drive import API, FOLDER, DriveClient
+    try:
+        entry = drive_entry(hass)
+        if entry is None:
+            raise ValueError("Connect Google Drive first")
+        client = DriveClient(entry.runtime_data)
+        params = {"q": f"trashed = false and mimeType = '{FOLDER}'", "pageSize": 1000,
+                  "fields": "nextPageToken,files(id,name,parents,capabilities(canAddChildren))"}
+        folders = []
+        while True:
+            page = await client.request("GET", API, params=params)
+            folders.extend(page.get("files", []))
+            if not page.get("nextPageToken"):
+                break
+            params["pageToken"] = page["nextPageToken"]
+        by_id = {f["id"]: f for f in folders}
+        choices = []
+        for folder in folders:
+            if not folder.get("capabilities", {}).get("canAddChildren"):
+                continue
+            names, seen, current = [], set(), folder
+            while current and current["id"] not in seen:
+                names.append(current["name"])
+                seen.add(current["id"])
+                current = next((by_id[p] for p in current.get("parents", []) if p in by_id), None)
+            choices.append({"id": folder["id"], "name": " / ".join(reversed(names))})
+        connection.send_result(msg["id"], sorted(choices, key=lambda x: x["name"].casefold()))
+    except Exception as exc:
+        _fail(connection, msg, exc)
+
+
 def register(hass):
-    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_attach):
+    for handler in (ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
         websocket_api.async_register_command(hass,handler)
