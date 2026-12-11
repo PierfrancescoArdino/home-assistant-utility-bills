@@ -167,3 +167,15 @@ def test_invalid_destination_and_altered_remote_are_recoverable():
             await client.ensure("id", "paid", "ledger", "invoice.pdf", PDF + b" changed")
         assert remote.files == before
     asyncio.run(scenario())
+
+
+def test_property_archive_follows_only_selected_share_and_competence_year():
+    route = {"new": "unpaid", "paid": "paid", "criterion": "property:rented"}
+    row = {"supply_id": "water", "export_enabled": True, "status": "approved",
+           "amount_cents": 10000, "supplier_paid_cents": 10000, "utility": "water",
+           "period_end": "2025-12-31", "issued": "2026-01-15",
+           "allocations": {"rented": {"recoverable_cents": 5000, "received_cents": 2000},
+                           "other": {"recoverable_cents": 5000, "received_cents": 0}}}
+    assert desired(row, {"water": route}) == "unpaid/acqua/2025"
+    row["allocations"]["rented"]["received_cents"] = 5000
+    assert desired(row, {"water": route}) == "paid/acqua/2025"
