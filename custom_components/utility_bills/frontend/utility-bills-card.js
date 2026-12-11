@@ -302,7 +302,18 @@ class UtilityBillsCard extends HTMLElement {
         editor.append(label);
       }
       editor.append(instructions);
-      const criterion=this.select([['supplier',this.t('supplier')],['reimbursed',this.t('tenantCriterion')]],route.criterion||'supplier',()=>{});
+      const criteria = [['supplier',this.t('supplier')], ['reimbursed',this.t('tenantCriterion')]];
+      if (scope !== '*') {
+        for (const property of this.result.properties) {
+          criteria.push(['property:' + property.id, (it ? 'Quota rimborsata · ' : 'Share reimbursed · ') + property.name]);
+        }
+      }
+      const pathHint = this.el('p', '', 'muted');
+      const updateHint = value => {
+        pathHint.textContent = value.startsWith('property:') ? (it ? 'Percorso: stato / tipo di utenza / anno di fine competenza / PDF' : 'Path: status / utility type / billing period end year / PDF') : '';
+      };
+      const criterion=this.select(criteria,route.criterion||'supplier',updateHint);
+      updateHint(criterion.value);
       const history=this.field(this.t('historyExport'),'','checkbox');
       const save=disable=>this.run(async()=>{
         if(history.input.checked && !disable){
@@ -314,7 +325,7 @@ class UtilityBillsCard extends HTMLElement {
           criterion:criterion.value,history:history.input.checked});
         await this.load();this.driveSettings(body,supplies);
       });
-      editor.append(this.el('label',this.t('criterion')),criterion,history.root,this.button(this.t('save'),()=>save(false),'primary'));
+      editor.append(this.el('label',this.t('criterion')),criterion,pathHint,history.root,this.button(this.t('save'),()=>save(false),'primary'));
       if(route.new)editor.append(this.button(this.t('suspend'),()=>save(true)));
     };
     const scope=this.select([['*',this.t('globalRoute')],...supplies],'*',draw);body.append(scope,editor);draw('*');
