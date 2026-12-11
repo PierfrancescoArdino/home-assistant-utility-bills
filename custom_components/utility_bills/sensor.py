@@ -5,15 +5,15 @@ from .entity import BillsEntity, discover
 from .metrics import SOURCE_FAILURES
 
 GLOBAL={'outstanding':'Outstanding','review':'Pending review','reimbursed':'Reimbursed',
-        'count':'Invoice count','review_count':'Review count','errors':'Import errors',
-        'unassigned_count':'Unassigned invoices','supply_count':'Supplies',
+        'count':'Bill count','review_count':'Review count','errors':'Import errors',
+        'unassigned_count':'Unassigned bills','supply_count':'Supplies',
         'property_count':'Properties','source_count':'Import sources','source_errors':'Source errors',
         'last_sync':'Last synchronization','cost':'Allocated expense','managed_cost':'Managed properties expense','pending_cost':'Expense pending approval'}
 PROPERTY={'cost':'Allocated expense','outstanding':'Outstanding','review':'Pending review',
-          'reimbursed':'Reimbursed','count':'Invoice count','review_count':'Review count',
-          'pending_cost':'Expense pending approval','month_cost':'Current month expense','year_cost':'Current year expense','next_due':'Next invoice due'}
-SUPPLY={'latest_amount':'Latest invoice amount','latest_issued':'Latest invoice date',
-        'latest_due':'Latest invoice due','year_cost':'Current year expense','count':'Invoice count'}
+          'reimbursed':'Reimbursed','count':'Bill count','review_count':'Review count',
+          'pending_cost':'Expense pending approval','month_cost':'Current month expense','year_cost':'Current year expense','next_due':'Next bill due'}
+SUPPLY={'latest_amount':'Latest bill amount','latest_issued':'Latest bill date',
+        'latest_due':'Latest bill due','year_cost':'Current year expense','count':'Bill count'}
 SOURCE={'processed':'Processed documents','errors':'Import errors','last_success':'Last successful synchronization'}
 MONEY={'outstanding','review','reimbursed','cost','month_cost','year_cost','latest_amount','managed_cost','pending_cost'}
 DATES={'latest_issued','latest_due','next_due'}
