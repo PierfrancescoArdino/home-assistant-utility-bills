@@ -179,3 +179,20 @@ def test_property_archive_follows_only_selected_share_and_competence_year():
     assert desired(row, {"water": route}) == "unpaid/acqua/2025"
     row["allocations"]["rented"]["received_cents"] = 5000
     assert desired(row, {"water": route}) == "paid/acqua/2025"
+
+
+def test_create_missing_year_and_recover_after_lost_create_reply():
+    from unittest.mock import AsyncMock
+    client = DriveClient(None)
+    folder = {"id": "year", "name": "2027", "parents": ["water"], "mimeType": FOLDER}
+    client.request = AsyncMock(side_effect=[
+        {"files": [{"id": "water"}]}, {"files": []}, None, folder,
+        {"files": [{"id": "water"}]}, {"files": [{"id": "year"}]},
+    ])
+    reserve = AsyncMock(return_value="year")
+    for _ in range(2):
+        assert asyncio.run(client.resolve_destination("paid/acqua/2027", reserve)) == "year"
+    reserve.assert_awaited_once_with("water", "2027", client)
+    create = client.request.await_args_list[2]
+    assert create.args == ("POST", API)
+    assert create.kwargs["json"] == folder
