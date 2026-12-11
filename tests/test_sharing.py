@@ -78,7 +78,10 @@ def test_negative_credit_and_own_only():
     save_supply(db,supply(property_id='',percent='0',shared_properties={'owner':'100'}))
     row=add(db,invoice(amount_cents=-101))
     assert row['share_cents']==0 and row['shared_costs']['owner']['cost_cents']==-101
-    assert query(db,property_id='owner')['totals']['cost_cents']==-101
+    pending = query(db, property_id='owner')['totals']
+    assert (pending['cost_cents'], pending['pending_cost']) == (0, -101)
+    review(db['invoices'], row['key'], 'approved')
+    assert query(db, property_id='owner')['totals']['cost_cents'] == -101
     assert query(db,property_id='unassigned')['total']==0
 
 def test_unknown_property_and_duplicate_primary():

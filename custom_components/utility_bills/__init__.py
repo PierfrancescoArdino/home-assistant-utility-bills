@@ -1,6 +1,8 @@
 import voluptuous as vol
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from datetime import date
+from .management import money
 from homeassistant.const import Platform
 from homeassistant.components.http import StaticPathConfig
 from . import api
@@ -15,11 +17,23 @@ async def async_setup(hass, config):
     api.register(hass)
     await hass.http.async_register_static_paths([StaticPathConfig(
         '/utility_bills_static/utility-bills-card.js',
-        str(Path(__file__).parent / 'frontend' / 'utility-bills-card.js'), False)])
+        str(Path(__file__).parent / 'frontend' / 'utility-bills-card.js'), False),
+        StaticPathConfig('/utility_bills_static/drive-picker.html',
+                         str(Path(__file__).parent / 'frontend' / 'drive-picker.html'), False)])
     return True
 
 
 async def async_setup_entry(hass, entry):
+    if entry.data.get("kind") == "drive":
+        from homeassistant.helpers import config_entry_oauth2_flow as oauth
+        from .application_credentials import DriveSession
+        implementation = await oauth.async_get_config_entry_implementation(hass, entry)
+        entry.runtime_data = DriveSession(hass, entry, implementation)
+        for ledger in hass.config_entries.async_entries(DOMAIN):
+            runtime = getattr(ledger, "runtime_data", None)
+            if isinstance(runtime, BillsCoordinator):
+                runtime.exporter.schedule()
+        return True
     coordinator = BillsCoordinator(hass,entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
@@ -34,7 +48,11 @@ async def async_setup_entry(hass, entry):
     async def set_reimbursement(call):
         try:
             amount=int((Decimal(str(call.data['amount']))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
-            await coordinator.change(call.data['invoice'],amount=amount,actor=call.context.user_id)
+            data = {"amount_cents": amount, "date": call.data.get("date", date.today().isoformat()),
+                    "note": call.data.get("note", "Set reimbursement")}
+            if "property_id" in call.data:
+                data["property_id"] = call.data["property_id"]
+            await coordinator.manage(call.data["invoice"], "payment", data, call.context.user_id)
         except (KeyError,ValueError,ArithmeticError) as exc:
             raise HomeAssistantError('Invalid invoice or reimbursement') from exc
 
@@ -55,13 +73,13 @@ async def async_setup_entry(hass, entry):
         try:
             await coordinator.sync_source(call.data.get('source_id'))
         except ValueError as exc:
-            raise HomeAssistantError('Unknown mailbox source') from exc
+            raise HomeAssistantError('Unknown import source') from exc
 
     async def retry(call):
         try:
             await coordinator.retry(call.data.get('source_id'))
         except ValueError as exc:
-            raise HomeAssistantError('Unknown mailbox source') from exc
+            raise HomeAssistantError('Unknown import source') from exc
 
     def lifecycle(operation):
         async def handler(call):
@@ -73,7 +91,8 @@ async def async_setup_entry(hass, entry):
         return handler
 
     async_register_admin_service(hass, DOMAIN,'review_bill',review_bill,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('decision'):vol.In(('approved','excluded','review'))}))
-    async_register_admin_service(hass, DOMAIN,'set_reimbursement',set_reimbursement,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('amount'):vol.All(vol.Coerce(float),vol.Range(min=0))}))
+    async_register_admin_service(hass, DOMAIN,'set_reimbursement',set_reimbursement,schema=vol.Schema({vol.Required('invoice'):str,vol.Required('amount'):vol.All(vol.Coerce(float),vol.Range(min=0)),
+        vol.Optional("property_id"):str, vol.Optional("date"):str, vol.Optional("note"):str}))
     async_register_admin_service(hass, DOMAIN,'sync',sync,schema=vol.Schema({vol.Optional('source_id'):str}))
     async_register_admin_service(hass, DOMAIN,'retry_failed',retry,schema=vol.Schema({vol.Optional('source_id'):str}))
     for service,operation in [('archive_bill','archive'),('unarchive_bill','unarchive'),('remove_bill','remove'),('restore_bill','restore')]:
@@ -85,6 +104,22 @@ async def async_setup_entry(hass, entry):
         vol.Required('invoice'):str,vol.Required('supply_id'):str,vol.Optional('apply_rule',default=False):bool}))
     async_register_admin_service(hass, DOMAIN,'set_invoice_share',set_invoice_share,schema=vol.Schema({
         vol.Required('invoice'):str,vol.Required('percent'):vol.Any(str,int,float)}))
+    async def supplier_payment(call):
+        try:
+            await coordinator.manage(call.data["invoice"], "supplier_payment", {
+                "amount_cents": int(Decimal(str(call.data["amount"])) * 100),
+                "date": call.data["date"], "note":call.data.get("note","")}, call.context.user_id)
+        except (ValueError, KeyError) as exc:
+            raise HomeAssistantError(str(exc)) from exc
+
+    def currency(value):
+        try:
+            money(value)
+        except ValueError as exc:
+            raise vol.Invalid("Invalid amount") from exc
+        return str(value).replace(",",".")
+    async_register_admin_service(hass, DOMAIN, "set_supplier_payment", supplier_payment, schema=vol.Schema({
+        vol.Required("invoice"):str, vol.Required("amount"):currency, vol.Required("date"):str, vol.Optional("note"):str}))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -92,8 +127,11 @@ async def _async_reload(hass, entry):
     await hass.config_entries.async_reload(entry.entry_id)
 
 async def async_unload_entry(hass, entry):
+    if entry.data.get("kind") == "drive":
+        entry.runtime_data = None
+        return True
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    for service in ('review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share','archive_bill','unarchive_bill','remove_bill','restore_bill'):
+    for service in ('set_supplier_payment','review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share','archive_bill','unarchive_bill','remove_bill','restore_bill'):
         hass.services.async_remove(DOMAIN,service)
     return True

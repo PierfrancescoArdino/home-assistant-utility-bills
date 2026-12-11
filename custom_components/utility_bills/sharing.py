@@ -1,7 +1,7 @@
 """Shared expense allocations. One recoverable share; additional properties are own costs."""
 from copy import deepcopy
 from decimal import Decimal, ROUND_FLOOR
-from .parsers import share_cents
+from .allocations import share_cents
 
 TYPES=('electricity','gas','water','phone')
 def canonical_utility(value):
@@ -69,6 +69,8 @@ def apply_links(row, links, properties):
     row['shared_costs']=previous
 
 def belongs(row,pid):
+    if "allocations" in row and pid:
+        return pid in row["allocations"]
     if not pid:
         return True
     if pid=='unassigned':
@@ -78,6 +80,12 @@ def belongs(row,pid):
 def project(row,pid):
     """Property view carries cost and a separate recoverable balance."""
     result=dict(row)
+    if "allocations" in row and pid in row["allocations"]:
+        line = row["allocations"][pid]
+        result.update(view_cost_cents=line["cost_cents"], share_cents=line["recoverable_cents"],
+                      reimbursed_cents=line["received_cents"], view_cost_only=not line["recoverable_cents"],
+                      view_percent=None, view_property_id=pid)
+        return result
     shares=row.get('shared_costs',{})
     if pid and pid!='unassigned' and pid in shares and row.get('property_id')!=pid:
         result.update(view_cost_cents=shares[pid]['cost_cents'],view_percent=shares[pid]['percent'],

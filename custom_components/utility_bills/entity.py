@@ -28,7 +28,7 @@ class BillsEntity(CoordinatorEntity):
             obj=data[REGISTRY[self.scope]][self.object_id]
         return DeviceInfo(identifiers={(DOMAIN,f'{self._entry_id}_{self.scope}_{self.object_id}')},
                           name=obj['name'],manufacturer='Utility Bills',
-                          model={'property':'Property','supply':'Supply','source':'Mailbox'}[self.scope],
+                          model={'property':'Property','supply':'Supply','source':'Document source'}[self.scope],
                           via_device=(DOMAIN,self._entry_id),entry_type=DeviceEntryType.SERVICE)
 
     @property

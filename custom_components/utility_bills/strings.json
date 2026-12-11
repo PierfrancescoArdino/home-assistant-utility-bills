@@ -3,22 +3,32 @@
     "step": {
       "user": {
         "title": "Utility Bills",
-        "description": "Configure email access. Manage supplies and allocation rules separately in Options.",
+        "description": "Create the local ledger. Add sources and destinations later."
+      },
+      "drive": {
+        "title": "Google Drive",
+        "description": "Use the OAuth Google Cloud project. Enable the Drive API and Google Picker API.",
         "data": {
-          "email": "Gmail address",
-          "password": "App password",
-          "folder": "Gmail label",
-          "start_date": "Import emails since",
-          "host": "IMAP server",
-          "port": "TLS port"
+          "project_number": "Project number",
+          "picker_key": "Google Picker API key"
+        }
+      },
+      "pick_implementation": {
+        "title": "Google Drive credentials",
+        "data": {
+          "implementation": "OAuth credential"
         }
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect or open the Gmail label."
+      "cannot_connect": "Cannot connect or open the Gmail label.",
+      "invalid_picker": "Enter the Google Cloud project number and Picker API key."
     },
     "abort": {
-      "single_instance_allowed": "Only one configuration is supported."
+      "single_instance_allowed": "Only one configuration is supported.",
+      "already_configured": "Account already connected",
+      "missing_credentials": "Add a client ID and client secret for Utility Bills in Application credentials.",
+      "reauth_successful": "Google Drive has been reconnected."
     }
   },
   "options": {
@@ -32,7 +42,8 @@
           "choose_source": "Edit or disable email source",
           "add_property": "Add property",
           "choose_property": "Edit property",
-          "link_property": "Link property to a supply"
+          "link_property": "Link property to a supply",
+          "folder_source": "PDF inbox folder"
         }
       },
       "choose_supply": {
@@ -171,6 +182,14 @@
           "percent": "Share (%)",
           "history": "Apply also to compatible history"
         }
+      },
+      "folder_source": {
+        "title": "PDF inbox folder",
+        "description": "Copy PDFs here: {path}.",
+        "data": {
+          "active": "Enabled",
+          "myaqp": "Enable the MyAQP source"
+        }
       }
     },
     "error": {
@@ -180,7 +199,8 @@
       "invalid_link": "Invalid link or combined shares above 100%, including selected history."
     },
     "abort": {
-      "not_loaded": "The integration is not loaded."
+      "not_loaded": "The integration is not loaded.",
+      "drive_options": "Use the card to configure Drive."
     }
   },
   "selector": {
@@ -230,10 +250,10 @@
         "name": "Properties"
       },
       "source_count": {
-        "name": "Mailbox sources"
+        "name": "Import sources"
       },
       "source_errors": {
-        "name": "Mailbox errors"
+        "name": "Source errors"
       },
       "last_sync": {
         "name": "Last synchronization"
@@ -260,10 +280,16 @@
         "name": "Latest invoice due"
       },
       "processed": {
-        "name": "Processed messages"
+        "name": "Processed documents"
       },
       "last_success": {
         "name": "Last successful synchronization"
+      },
+      "managed_cost": {
+        "name": "Managed property cost"
+      },
+      "pending_cost": {
+        "name": "Expense pending approval"
       }
     },
     "binary_sensor": {

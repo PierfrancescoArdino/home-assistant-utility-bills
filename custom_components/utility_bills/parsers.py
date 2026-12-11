@@ -1,7 +1,8 @@
 """Deterministic Italian invoice parsers; no network or Home Assistant imports."""
 import re
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
+from .allocations import share_cents  # Retain the public helper for existing callers.
 from io import BytesIO
 from html.parser import HTMLParser
 from email import policy
@@ -47,9 +48,6 @@ def cents(value):
     return int(Decimal(value.replace('.', '').replace(',', '.')) * 100)
 
 
-def share_cents(amount, percent):
-    return int((Decimal(amount) * Decimal(str(percent)) / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
-
 
 def _record(provider, utility, number, issued, due, start, end, amount, **extra):
     if start > end:
@@ -77,7 +75,7 @@ def windtre(subject, body):
 
 
 def aqp(subject, page):
-    if not re.match(r'(?:MyAQP|AQP Facile)\s*-\s*Fattura Online', subject, re.I):
+    if subject and not re.match(r'(?:MyAQP|AQP Facile)\s*-\s*Fattura Online', subject, re.I):
         raise ParseError('Unsupported AQP subject')
     if not re.search(r'Acquedotto Pugliese', page, re.I):
         raise ParseError('Unexpected PDF issuer')
@@ -86,15 +84,19 @@ def aqp(subject, page):
     due = iso(_get(r'IMPORTO DA PAGARE[^\n]*\n(?:[ \t]*\n){0,3}[^\n]*?entro il\s+('+DATE+r')', page))
     if due != iso(_get(r'Scadenza\s+('+DATE+r')', page)):
         raise ParseError('Conflicting due dates')
-    amount = cents(_get(r'IMPORTO DA PAGARE\s*€\s*('+MONEY+r')', page))
-    total = cents(_get(r'Totale fattura\s*€\s*('+MONEY+r')', page))
-    if amount != total:
-        raise ParseError('Amount due differs from invoice total; manual review required')
+    def labeled_amount(label):
+        values = {cents(v) for v in re.findall(label + r'\s*€\s*(' + MONEY + r')', page, re.I)}
+        if len(values) != 1:
+            raise ParseError('Missing or conflicting invoice amounts')
+        return values.pop()
+
+    amount = labeled_amount('Totale fattura')
+    payable = labeled_amount('IMPORTO DA PAGARE')
     period = re.search(r'Periodo dal\s+('+DATE+r')\s+al\s+('+DATE+r')\s*-\s*([^\n]+)', page, re.I)
     if not period:
         raise ParseError('Missing billing period')
     return _record('aqp', 'water', number, issued, due, iso(period[1]), iso(period[2]), amount,
-                   reading_type=period[3].strip())
+                   reading_type=period[3].strip(), due_cents=payable)
 
 
 def extract_contract(provider, utility, pdf):
@@ -121,21 +123,42 @@ def extract_contract(provider, utility, pdf):
         return ''
 
 
-def parse_message(raw):
+def parse_pdf(pdf):
+    """Recognize invoice layouts from document content alone."""
+    try:
+        page = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode='layout') or ''
+    except Exception as exc:
+        raise ParseError('Unreadable PDF text; enter the fields manually') from exc
+    for marker, parser in PDF_PARSERS:
+        if marker.casefold() in page.casefold():
+            record = parser(page)
+            record['contract_id'] = extract_contract(record['provider'], record['utility'], pdf)
+            return record
+    raise ParseError('Unsupported PDF layout; enter the fields manually')
+
+
+PDF_PARSERS = (('Acquedotto Pugliese', lambda page: aqp('', page)),)
+
+
+def message_parts(raw):
     msg = BytesParser(policy=policy.default).parsebytes(raw)
-    subject = str(msg['Subject'] or '')
-    if not re.match(r'(?:La tua bolletta\s+(?:Luce|Gas)\s*:|(?:MyAQP|AQP Facile)\s*-\s*Fattura Online)', subject, re.I):
-        raise ParseError('Unsupported message (including Edison until validated)')
-    # Older AQP messages use application/octet-stream for genuine PDF files.
-    # Require the PDF filename for generic MIME types and validate the magic bytes below.
-    pdfs = [p.get_payload(decode=True) for p in msg.iter_attachments()
-            if p.get_content_type() == 'application/pdf'
-            or (p.get_content_type() == 'application/octet-stream'
-                and (p.get_filename() or '').lower().endswith('.pdf'))]
-    pdfs = [p for p in pdfs if p and p.startswith(b'%PDF-')]
+    return msg, str(msg['Subject'] or '')
+
+
+def attachment(msg):
+    pdfs = [part.get_payload(decode=True) for part in msg.iter_attachments()
+            if part.get_content_type() == 'application/pdf'
+            or (part.get_content_type() == 'application/octet-stream'
+                and (part.get_filename() or '').lower().endswith('.pdf'))]
+    pdfs = [pdf for pdf in pdfs if pdf and pdf.startswith(b'%PDF-')]
     if len(pdfs) != 1 or len(pdfs[0]) > 15_000_000:
         raise ParseError('Expected exactly one PDF under 15 MB')
-    pdf = pdfs[0]
+    return pdfs[0]
+
+
+def parse_message(raw):
+    msg, subject = message_parts(raw)
+    pdf = attachment(msg)
     if re.match(r'La tua bolletta', subject, re.I):
         part = msg.get_body(preferencelist=('plain','html'))
         if not part:
@@ -145,7 +168,11 @@ def parse_message(raw):
             parser = _HTML(); parser.feed(body); body = ' '.join(parser.parts)
         result = windtre(subject, body)
     else:
-        page = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode='layout')
-        result = aqp(subject, page)
+        try:
+            return parse_pdf(pdf), pdf
+        except ParseError:
+            raise
+        except Exception as exc:
+            raise ParseError("Unreadable PDF") from exc
     result['contract_id'] = extract_contract(result['provider'], result['utility'], pdf)
     return result, pdf

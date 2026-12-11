@@ -28,9 +28,22 @@ set_reimbursement:
           step: 0.01
           unit_of_measurement: EUR
           mode: box
+    property_id:
+      required: false
+      description: Property receiving the reimbursement. Required for multiple recoverable shares.
+      selector:
+        text:
+    date:
+      required: false
+      selector:
+        date:
+    note:
+      required: false
+      selector:
+        text:
 sync:
   name: Synchronize invoices
-  description: Read the next batch from all active IMAP sources or one selected source.
+  description: Read the next batch from all active sources or one selected source.
   fields:
     source_id:
       required: false
@@ -116,5 +129,29 @@ restore_bill:
   fields:
     invoice:
       required: true
+      selector:
+        text:
+
+set_supplier_payment:
+  name: Record supplier payment
+  description: Set the total paid to the supplier for this invoice.
+  fields:
+    invoice:
+      required: true
+      selector:
+        text:
+    amount:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    date:
+      required: true
+      selector:
+        text:
+    note:
       selector:
         text:

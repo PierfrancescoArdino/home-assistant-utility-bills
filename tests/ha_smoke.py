@@ -1,0 +1,182 @@
+"""Run against the loopback-only, disposable Home Assistant instance started by CI."""
+import asyncio
+from io import BytesIO
+import secrets
+import shutil
+import subprocess
+import aiohttp
+from playwright.async_api import async_playwright
+from pypdf import PdfWriter
+
+URL = "http://127.0.0.1:8123"
+FLOW = "/api/config/config_entries/flow"
+OPTIONS = "/api/config/config_entries/options/flow"
+
+
+async def smoke():
+    async with aiohttp.ClientSession() as session:
+        for _ in range(150):
+            try:
+                async with session.get(URL + "/api/onboarding") as response:
+                    if response.status == 200:
+                        break
+            except aiohttp.ClientConnectionError:
+                pass
+            await asyncio.sleep(2)
+        else:
+            raise TimeoutError("Home Assistant onboarding did not start")
+
+        async def post(path, body):
+            async with session.post(URL + path, json=body) as response:
+                response.raise_for_status()
+                return await response.json()
+
+        client_id = URL + "/"
+        owner = await post("/api/onboarding/users", {"name": "Billing test", "username": "billing",
+            "password": secrets.token_urlsafe(24), "language": "en", "client_id": client_id})
+        async with session.post(URL + "/auth/token", data={"grant_type": "authorization_code",
+                "code": owner["auth_code"], "client_id": client_id}) as response:
+            response.raise_for_status()
+            token = (await response.json())["access_token"]
+        session.headers["Authorization"] = "Bearer " + token
+        flow = await post(FLOW, {"handler": "utility_bills"})
+        assert flow["step_id"] == "user", flow.get("reason")
+        created = await post(FLOW + "/" + flow["flow_id"], {})
+        assert created["type"] == "create_entry", created.get("reason")
+        entry_id = created["result"]["entry_id"]
+
+        async with session.ws_connect(URL + "/api/websocket") as socket:
+            assert (await socket.receive_json())["type"] == "auth_required"
+            await socket.send_json({"type": "auth", "access_token": token})
+            assert (await socket.receive_json())["type"] == "auth_ok"
+            counter = 0
+
+            async def ws(command, **data):
+                nonlocal counter
+                counter += 1
+                await socket.send_json({"id": counter, "type": command, **data})
+                result = await socket.receive_json(timeout=30)
+                assert result["id"] == counter and result["success"], result.get("error")
+                return result.get("result")
+
+            async def ledger():
+                return await ws("utility_bills/list")
+
+            async def ready():
+                for _ in range(80):
+                    entries = await ws("config_entries/get", domain="utility_bills")
+                    if any(e["entry_id"] == entry_id and e["state"] == "loaded" for e in entries):
+                        return
+                    await asyncio.sleep(0.5)
+                raise AssertionError("Ledger entry did not load")
+
+            async def configure(step, values, finish=False):
+                form = await post(OPTIONS, {"handler": entry_id})
+                resource = OPTIONS + "/" + form["flow_id"]
+                form = await post(resource, {"next_step_id": step})
+                assert form["step_id"] == step
+                form = await post(resource, values)
+                if finish:
+                    form = await post(resource, {"next_step_id": "finish_property"})
+                assert form["type"] == "create_entry", form.get("errors")
+                await ready()
+
+            await ready()
+            assert (await ledger())["sources"] == []
+            for name in ("Casa", "Appartamento fittato"):
+                await configure("add_property", {"name": name, "active": True}, finish=True)
+            await configure("add_supply", {"name": "Acqua comune", "provider": "acqua", "utility": "water",
+                "contract_id": "DEMO12", "property_id": "", "percent": "0", "active": True})
+            data = await ledger()
+            sid = data["supplies"][0]["id"]
+            properties = [p["id"] for p in data["properties"]]
+            await ws("utility_bills/rule", supply_id=sid, revision=0, data={"mode": "percent",
+                "effective": "2023-01-01", "members": [{"property_id": p, "weight": w, "recover": 100}
+                for p, w in zip(properties, (60, 40), strict=True)]})
+            await configure("folder_source", {"active": True, "myaqp": False})
+            writer = PdfWriter()
+            writer.add_blank_page(width=200, height=200)
+            pdf = BytesIO()
+            writer.write(pdf)
+            await asyncio.to_thread(subprocess.run, ["docker", "exec", "-i", "utility-ha", "tee",
+                f"/config/utility_bills_inbox/{entry_id}/demo.pdf"], input=pdf.getvalue(),
+                stdout=subprocess.DEVNULL, check=True)
+            await ws("call_service", domain="utility_bills", service="sync", service_data={"source_id": "folder"})
+            data = await ledger()
+            assert len(data["candidates"]) == data["errors"] == 1
+            added = await ws("utility_bills/manual", candidate=data["candidates"][0], data={
+                "provider": "acqua", "utility": "water", "supply_id": sid, "number": "TEST-001",
+                "issued": "2024-01-01", "due": "2024-02-01", "period_start": "2023-12-01",
+                "period_end": "2023-12-31", "amount": "123.45"})
+            key = added["invoice"]
+            data = await ledger()
+            assert data["totals"]["cost"] == 0 and data["totals"]["pending_cost"] == 12345
+            assert data["items"][0]["has_pdf"] and not data["candidates"] and not data["errors"]
+            fresh = await post(FLOW, {"handler": "utility_bills"})
+            assert fresh["step_id"] == "drive"
+            invalid = await post(FLOW + "/" + fresh["flow_id"], {"project_number": "wrong", "picker_key": "fake"})
+            assert invalid.get("errors", {}).get("base") == "invalid_picker"
+            await browser_check(token)
+            data = await ledger()
+            assert data["totals"]["cost"] == 12345 and data["totals"]["pending_cost"] == 0
+            scoped = await ws("utility_bills/list", property_id=properties[0])
+            assert scoped["totals"]["cost"] == 7407
+            await ws("call_service", domain="utility_bills", service="set_supplier_payment",
+                     service_data={"invoice": key, "amount": "123.45", "date": "2024-02-01"})
+            await ws("call_service", domain="utility_bills", service="set_reimbursement",
+                     service_data={"invoice": key, "property_id": properties[0], "amount": 20})
+            final = await ledger()
+            assert final["items"][0]["supplier_state"] == "paid"
+            assert final["totals"]["reimbursed"] == 2000 and final["totals"]["outstanding"] == 10345
+    print("Home Assistant config and options flows, PDF inbox, approval, card and settlements passed.")
+
+
+async def browser_check(token):
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        try:
+            page = await browser.new_page()
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("dialog", lambda dialog: dialog.accept())
+            await page.goto(URL + "/utility_bills_static/utility-bills-card.js")
+            await page.evaluate("document.body.replaceChildren()")
+            await page.add_script_tag(url=URL + "/utility_bills_static/utility-bills-card.js")
+            await page.evaluate("""async token => {
+              const socket = new WebSocket('ws://' + location.host + '/api/websocket');
+              const pending = new Map(); let seq = 0;
+              await new Promise((resolve, reject) => {
+                socket.onmessage = ({data}) => {
+                  const msg = JSON.parse(data);
+                  if (msg.type === 'auth_required') socket.send(JSON.stringify({type:'auth',access_token:token}));
+                  if (msg.type === 'auth_invalid') reject(Error('Authentication failed'));
+                  if (msg.type === 'auth_ok') resolve();
+                  if (msg.type === 'result') {
+                    const [ok,fail] = pending.get(msg.id); pending.delete(msg.id);
+                    msg.success ? ok(msg.result) : fail(Error(msg.error.message));
+                  }
+                };
+              });
+              const callWS = cmd => new Promise((ok,fail) => {
+                pending.set(++seq,[ok,fail]); socket.send(JSON.stringify({...cmd,id:seq}));
+              });
+              const card = document.createElement('utility-bills-card');
+              card.setConfig({}); card.hass={language:'it',user:{is_admin:true},callWS};
+              document.body.append(card);
+            }""", token)
+            await page.get_by_role("button", name="Riparti e Google Drive").click()
+            await page.get_by_role("button", name="Google Drive", exact=True).click()
+            await page.get_by_text("Aggiungi nuovamente Utility Bills", exact=False).wait_for()
+            await page.get_by_role("button", name="Nuova fattura").click()
+            await page.get_by_role("combobox", name="Scegli fornitura").select_option(label="Acqua comune")
+            await page.get_by_role("button", name="Chiudi").click()
+            await page.get_by_role("button", name="TEST-001", exact=False).click()
+            await page.get_by_role("button", name="Approva", exact=True).click()
+            await page.locator("article.invoice .pill").filter(has_text="Approvate").wait_for()
+            assert not errors, errors
+        finally:
+            await browser.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(smoke())

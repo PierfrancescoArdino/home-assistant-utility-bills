@@ -2,19 +2,20 @@ from datetime import date, datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.const import EntityCategory
 from .entity import BillsEntity, discover
+from .metrics import SOURCE_FAILURES
 
 GLOBAL={'outstanding':'Outstanding','review':'Pending review','reimbursed':'Reimbursed',
         'count':'Invoice count','review_count':'Review count','errors':'Import errors',
         'unassigned_count':'Unassigned invoices','supply_count':'Supplies',
-        'property_count':'Properties','source_count':'Mailbox sources','source_errors':'Mailbox errors',
-        'last_sync':'Last synchronization','cost':'Allocated expense'}
+        'property_count':'Properties','source_count':'Import sources','source_errors':'Source errors',
+        'last_sync':'Last synchronization','cost':'Allocated expense','managed_cost':'Managed properties expense','pending_cost':'Expense pending approval'}
 PROPERTY={'cost':'Allocated expense','outstanding':'Outstanding','review':'Pending review',
           'reimbursed':'Reimbursed','count':'Invoice count','review_count':'Review count',
-          'month_cost':'Current month expense','year_cost':'Current year expense','next_due':'Next invoice due'}
+          'pending_cost':'Expense pending approval','month_cost':'Current month expense','year_cost':'Current year expense','next_due':'Next invoice due'}
 SUPPLY={'latest_amount':'Latest invoice amount','latest_issued':'Latest invoice date',
         'latest_due':'Latest invoice due','year_cost':'Current year expense','count':'Invoice count'}
-SOURCE={'processed':'Processed messages','errors':'Import errors','last_success':'Last successful synchronization'}
-MONEY={'outstanding','review','reimbursed','cost','month_cost','year_cost','latest_amount'}
+SOURCE={'processed':'Processed documents','errors':'Import errors','last_success':'Last successful synchronization'}
+MONEY={'outstanding','review','reimbursed','cost','month_cost','year_cost','latest_amount','managed_cost','pending_cost'}
 DATES={'latest_issued','latest_due','next_due'}
 DIAGNOSTIC={'errors','unassigned_count','supply_count','property_count','source_count','source_errors','last_sync'}
 async def async_setup_entry(hass,entry,async_add_entities):
@@ -48,7 +49,7 @@ class BillsSensor(BillsEntity,SensorEntity):
         if self.scope=='global':
             counts={'errors':data['errors'],'unassigned_count':sum(r.get('percent') is None and r['status']=='review' for r in data['invoices'].values()),
                     'supply_count':len(data['supplies']),'property_count':len(data['properties']),
-                    'source_count':len(data['sources']),'source_errors':sum(s['active'] and s['health']['state']=='error' for s in data['sources']),
+                    'source_count':len(data['sources']),'source_errors':sum(s['active'] and s['health']['state'] in SOURCE_FAILURES for s in data['sources']),
                     'last_sync':data.get('last_sync')}
             value=counts[key] if key in counts else self.metric.get(key)
         else:

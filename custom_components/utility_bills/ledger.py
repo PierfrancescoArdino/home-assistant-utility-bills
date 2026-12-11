@@ -1,5 +1,6 @@
 """Local ledger, integer cents, explicit review and reimbursement."""
-from .parsers import share_cents
+from datetime import date
+from .allocations import share_cents, payment
 
 
 def invoice_key(record):
@@ -38,4 +39,7 @@ def reimburse(ledger, key, amount):
     r = ledger[key]
     if r['status'] != 'approved' or r['share_cents'] < 0 or not 0 <= amount <= r['share_cents']:
         raise ValueError('Approve a positive invoice and specify the total reimbursed, within its share')
-    r['reimbursed_cents'] = amount
+    if "allocations" in r:
+        payment(r, {"date": date.today().isoformat(), "amount_cents": amount, "note": "Set reimbursement"}, supplier=False)
+    else:
+        r['reimbursed_cents'] = amount

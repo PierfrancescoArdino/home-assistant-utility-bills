@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Google Drive</title></head>
+<body><p id="status">Google Drive…</p>
+<script>
+/* The parent provides a one-time message port after this sandboxed frame loads.
+   Only the narrow Drive access token is passed to the Google Picker. */
+window.addEventListener("message", function start(event) {
+  if (event.source !== parent || event.data !== "utility-bills-picker" || !event.ports[0]) return;
+  window.removeEventListener("message", start);
+  const channel = event.ports[0];
+  const parentOrigin = event.origin;
+  channel.onmessage = ({data: {token, key, project}}) => {
+  channel.onmessage = null;
+  const fail = () => channel.postMessage({error: true});
+  const script = document.createElement("script");
+  script.src = "https://apis.google.com/js/api.js";
+  script.onerror = fail;
+  script.onload = () => gapi.load("picker", {callback: () => {
+    const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+      .setIncludeFolders(true).setSelectFolderEnabled(true);
+    new google.picker.PickerBuilder().addView(view).setAppId(project).setDeveloperKey(key)
+      .setOrigin(parentOrigin).setOAuthToken(token).setCallback(data => {
+        if (data.action === google.picker.Action.PICKED) {
+          const doc = data.docs[0];
+          channel.postMessage({id: doc.id, name: doc.name});
+        } else if (data.action === google.picker.Action.CANCEL) channel.postMessage({});
+      }).build().setVisible(true);
+  }, onerror: fail, timeout: 15000, ontimeout: fail});
+  document.head.append(script);
+  };
+  channel.postMessage({ready: true});
+});
+</script></body></html>

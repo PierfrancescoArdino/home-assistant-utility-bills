@@ -3,7 +3,9 @@ from copy import deepcopy
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 import re
-from .ledger import review, reimburse, totals
+from .ledger import review
+from .allocations import payment, supplier_state, snapshot, validate_rule, share_cents
+from .metrics import accounting
 from .supplies import change_allocation, normalize_contract, percentage, allocate_new
 from .sharing import belongs, project, canonical_utility, expense_snapshot
 
@@ -49,7 +51,7 @@ def apply(db, key, operation, data, actor=None, expected=None):
     elif operation == 'remove':
         if data.get('confirm') is not True:
             raise ValueError('Explicit removal confirmation required')
-        if row['reimbursed_cents']:
+        if row['reimbursed_cents'] or row.get('supplier_paid_cents'):
             raise ValueError('Correct the reimbursement balance before removal; archive instead')
         db['removed'][key] = rows.pop(key)
     elif operation == 'archive':
@@ -64,26 +66,17 @@ def apply(db, key, operation, data, actor=None, expected=None):
         before = row['status']
         review(db['invoices'],key,data['decision'])
         data = {'from':before,'to':row['status']}
-    elif operation == 'payment':
-        day = date.fromisoformat(data['date']).isoformat()
-        if day > date.today().isoformat():
-            raise ValueError('Payment date cannot be in the future')
-        previous = row['reimbursed_cents']
-        amount = data['amount_cents']
-        if type(amount) is not int:
-            raise ValueError('Amount must be integer cents')
-        reimburse(db['invoices'],key,amount)
-        delta = amount-previous
-        if not delta:
+    elif operation in ("payment", "supplier_payment"):
+        data = payment(row, data, supplier=operation == "supplier_payment")
+        if data is None:
             return
-        note = str(data.get('note','')).strip()
-        if len(note)>300:
-            raise ValueError('Note too long')
-        if delta < 0 and not note:
-            raise ValueError('Explain the payment correction')
-        row.setdefault('payments',[]).append({'date':day,'delta_cents':delta,
-            'kind':'payment' if delta>0 else 'correction','note':note})
-        data = {'date':day,'delta_cents':delta,'note':note}
+    elif operation == "split":
+        if row["status"] != "review" or row["reimbursed_cents"]:
+            raise ValueError("Reopen the invoice before changing its allocations")
+        rule = validate_rule(data, db["properties"])
+        row.update(snapshot(row["amount_cents"], rule), allocation_source="override")
+        row["allocation_revision"] = row.get("allocation_revision", 0) + 1
+        data = {"rule": rule}
     elif operation == 'allocation':
         before = {k:row.get(k) for k in ('supply_id','percent','share_cents','property_id')}
         change_allocation(db,key,**data)
@@ -101,19 +94,29 @@ def manual_record(data, supplies):
     utility = canonical_utility(str(data['utility']).strip().lower())
     if not all(re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,39}',v) for v in (provider,utility)):
         raise ValueError('Invalid provider or utility code')
+    contract = normalize_contract(data.get('contract_id'))
+    if sid := data.get("supply_id"):
+        supply = supplies.get(sid)
+        if not supply or not supply["active"]:
+            raise ValueError("Choose an active supply")
+        if (provider, utility) != (supply["provider"], canonical_utility(supply["utility"])) or (contract and contract != supply["contract_id"]):
+            raise ValueError("The invoice details do not match the selected supply")
+        contract = supply["contract_id"]
     record = dict(provider=provider, utility=utility, number=number,
-                  contract_id=normalize_contract(data.get('contract_id')),
+                  contract_id=contract,
                   amount_cents=money(data['amount']), source='manual')
     for key in ('issued','due','period_start','period_end'):
         record[key] = date.fromisoformat(data[key]).isoformat()
     if record['period_start']>record['period_end']:
         raise ValueError('Invalid billing period')
     allocation=allocate_new(record,supplies)
+    if data.get('due_amount') not in ('',None):
+        record['due_cents'] = money(data['due_amount'])
     if data.get('percent') not in ('',None):
-        from .parsers import share_cents
+        if 'allocations' in allocation or allocation.get('rule_conflict'):
+            raise ValueError('Use the allocation table to override a shared rule')
         percent=percentage(data['percent'])
         links={pid:s['percent'] for pid,s in allocation.get('shared_costs',{}).items()}
-        from .sharing import validate_links
         if sum((Decimal(v) for v in links.values()),Decimal(0))+Decimal(percent)>100:
             raise ValueError('Combined property shares must not exceed 100%')
         allocation.update(percent=percent,share_cents=share_cents(record['amount_cents'],percent),
@@ -153,12 +156,23 @@ def query(db, *, status='active', supply='', year='', search='', property_id='',
         item={k:deepcopy(v) for k,v in row.items() if k not in ('document','contract_id','audit','payments','pdf_sha256','source_refs')}
         item=project(item,property_id)
         item['utility']=canonical_utility(item['utility'])
+        item['supplier_state'] = supplier_state(row)
+        from .drive import desired
+        target = desired(row, db.get("drive_routes", {}))
+        export = row.get("drive_export", {})
+        item["export_error"] = export.get("error", "") if target else ""
+        item["export_state"] = "off"
+        if target:
+            item["export_state"] = export.get("state", "pending") if row.get("document") else "waiting_pdf"
+            if item["export_state"] == "synced" and export.get("parent") != target:
+                item["export_state"] = "pending"
+        item.pop('drive_export', None)
+        item.pop('supplier_payments', None)
         item['has_pdf']=bool(row.get('document'))
         item['source_count']=len({ref['source_id'] for ref in row.get('source_refs',[])})
         records.append(item)
-    scoped={k:project(r,property_id) for k,r in db['invoices'].items() if in_property(r)}
-    summary=totals(scoped)
-    summary['cost_cents']=sum(r['view_cost_cents'] for r in scoped.values() if r['status']!='excluded')
+    summary=accounting(db['invoices'], property_id)
+    summary['cost_cents']=summary['cost']
     return {'items':records,'total':len(matches),'totals':summary,
             'properties':[p|{'id':pid} for pid,p in db.get('properties',{}).items()],
             'sources':public_sources(db),

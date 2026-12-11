@@ -9,7 +9,9 @@ title:'Gestione fatture',refresh:'Aggiorna',sync:'Sincronizza email',retry:'Ripr
 const EN={electricity:'Electricity',gas:'Gas',water:'Water',phone:'Phone',condominium:'Electricity',cost:'Allocated expense',costOnly:'Expense only, not recoverable',sharedEdit:'Use All properties or the reimbursement property to change this shared invoice.',shared:'Property allocation',allProperties:'All properties',noProperty:'No property',sourceErrors:'Mailbox errors',sources:'Email sources',
 title:'Invoice management',refresh:'Refresh',sync:'Sync email',retry:'Retry failed imports',manual:'New invoice',search:'Search invoices',year:'Year',supply:'All supplies',active:'Not archived',all:'All',review:'Review',approved:'Approved',excluded:'Excluded',archive:'Archived',removed:'Removed',outstanding:'Outstanding',pending:'Pending review shares',reimbursed:'Reimbursed',errors:'Import errors',unassigned:'Allocation required',empty:'No matching invoices',previous:'Previous',next:'Next',amount:'Invoice amount',share:'Tenant share',paid:'Already reimbursed',period:'Billing period',due:'Due date',pdf:'Download PDF',approve:'Approve',exclude:'Exclude',reopen:'Reopen review',archiveAction:'Archive',unarchive:'Unarchive',remove:'Remove from ledger',restore:'Restore',save:'Save',close:'Close',totalPayment:'Total reimbursed (€)',date:'Payment date',note:'Note (required for corrections)',recordPayment:'Record reimbursement',fullPayment:'Fully reimbursed',override:'Override share (%)',applyShare:'Save share',choose:'Choose supply',assign:'Assign',applyRule:'Apply rule',history:'History',noHistory:'No recorded changes',provider:'Provider code',utility:'Utility type',number:'Invoice number',issued:'Issue date',contract:'Contract identifier (optional)',start:'From',end:'To',optionalShare:'Share % (optional)',file:'Optional PDF, max 5 MB',manualHint:'Transcribe the invoice fields. The PDF is not parsed automatically.',confirmRemove:'Remove this invoice from the ledger? The PDF and history remain recoverable. Sync will not reimport it.',confirmArchive:'Archive this invoice? The accounting balance remains unchanged.',confirmPayment:'Record this amount as the total already received?',confirmApprove:'Confirm the share for this invoice?',loading:'Loading…',denied:'Administrators only',noPdf:'PDF unavailable',saved:'Operation completed',property:'Property',allYears:'All years'
 };
-const css = ':host{display:block;color:var(--primary-text-color)}ha-card{overflow:hidden} .wrap{padding:16px;display:grid;gap:14px}h2,h3,p{margin:0}h2{font-size:20px;font-weight:600}h3{font-size:15px} .toolbar,.filters,.actions,.pager,.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.toolbar{justify-content:space-between}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px}.metric,.invoice,.detail,.manual{border:1px solid var(--divider-color,#8885);border-radius:12px;padding:12px;min-width:0}.metric small,.muted{color:var(--secondary-text-color);font-size:12px}.metric strong{display:block;font-size:19px;margin-top:5px;font-weight:600}.invoice{display:grid;gap:8px}.invoice-head{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;background:none;border:0;padding:0;color:inherit;width:100%;font:inherit}.invoice-head strong{font-size:15px}.right{text-align:right}.pill{font-size:12px;color:var(--secondary-text-color)}.detail,.manual{display:grid;gap:10px;background:var(--secondary-background-color,transparent)}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.field{display:grid;gap:4px;min-width:0}.field label{font-size:12px;color:var(--secondary-text-color)}input,select,button{box-sizing:border-box;font:inherit;min-height:38px;border-radius:8px;border:1px solid var(--divider-color,#8885);background:var(--card-background-color,#fff);color:var(--primary-text-color,#222);padding:7px 10px;max-width:100%}input,select{width:100%;min-width:0}button{cursor:pointer;white-space:normal}button.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}button.danger{color:var(--error-color,#b00020)}button:disabled{opacity:.55;cursor:default}.filters>*{flex:1 1 115px}.list{display:grid;gap:8px}.pager{justify-content:space-between}.message{font-size:13px;overflow-wrap:anywhere}.error{color:var(--error-color,#b00020)}.history{display:grid;gap:6px;max-height:220px;overflow:auto}.history div{padding:6px 0;border-bottom:1px solid var(--divider-color,#8885)}.amount{font-weight:600;font-size:17px}.badge{color:var(--primary-color)}@media(max-width:420px){.wrap{padding:12px}.actions button{flex:1 1 120px}.metric strong{font-size:17px}}';
+Object.assign(IT, {auth_required:'Accesso richiesto',stale:'Ultimo controllo scaduto',check_layout:'Verifica la pagina delle fatture',waiting_worker:'In attesa del primo controllo',managedCost:'Quota degli appartamenti gestiti',sourceErrors:'Fonti da controllare',sources:'Fonti di importazione',settings:'Riparti e Google Drive',rules:'Regole di riparto',split:'Riparto della bolletta',equal:'Parti uguali',percent:'Percentuali',millesimi:'Millesimi',effective:'Valida dal',weight:'Quota',recover:'Recuperabile (%)',external:'Attribuisci il residuo a unità esterne',supplierPay:'Pagamento al fornitore',supplierStatus:'Stato verso il fornitore',paidSupplier:'Saldata',partial:'Parziale',unknown:'Sconosciuto',unpaid:'Da pagare',paidAmount:'Totale versato al fornitore',settle:'Registra saldo',recipient:'Appartamento da rimborsare',driveNew:'Cartella nuove',drivePaid:'Cartella pagate',globalRoute:'Predefinita per tutte le forniture',criterion:'Sposta in Pagate quando',supplier:'Fornitore saldato',tenantCriterion:'Tutte le quote rimborsate',historyExport:'Includi le bollette già presenti',driveHelp:'Aggiungi nuovamente Utility Bills in Dispositivi e servizi per collegare Google Drive.',inbox:'Documenti da verificare',complete:'Completa i dati',attach:'Allega originale',sync:'Controlla ora',pending:'Spesa da approvare',externalAmount:'Quota esterna',dueAmount:'Importo dovuto al fornitore',off:'Disattivato',waiting_pdf:'In attesa del PDF',synced:'Sincronizzato',error:'Errore',pendingExport:'In attesa',suspend:'Disattiva questa destinazione',chooseFolder:'Scegli cartella',drive:'Archivio Drive',ruleConflict:'Il periodo attraversa un cambio di riparto. Scegli la regola per questa bolletta.',manualHint:'Allega un PDF per precompilare i formati riconosciuti, oppure inserisci i dati.',readPdf:'Leggi PDF',customType:'Tipo di utenza (codice)',pdfUnknown:'Formato da trascrivere. Il PDF resta allegato.',previousRules:'Versioni della regola',saveRule:'Salva regola',viewReceipt:'Rimborsato',include:'Includi',managed:'Costo appartamenti gestiti'});
+Object.assign(EN, {auth_required:'Sign in again',stale:'Last check is overdue',check_layout:'Check the invoice page',waiting_worker:'Waiting for the first check',managedCost:'Managed properties’ share',sourceErrors:'Sources requiring attention',sources:'Import sources',settings:'Allocations and Google Drive',rules:'Allocation rules',split:'Invoice allocation',equal:'Equal shares',percent:'Percentages',millesimi:'Thousandths',effective:'Effective from',weight:'Weight',recover:'Recoverable (%)',external:'Allocate remainder outside managed properties',supplierPay:'Supplier payment',supplierStatus:'Supplier status',paidSupplier:'Paid',partial:'Partial',unknown:'Unknown',unpaid:'Unpaid',paidAmount:'Total paid to supplier',settle:'Record full payment',recipient:'Reimbursement property',driveNew:'New folder',drivePaid:'Paid folder',globalRoute:'Default for all supplies',criterion:'Move to Paid when',supplier:'Supplier fully paid',tenantCriterion:'All recoverable shares reimbursed',historyExport:'Include existing invoices',driveHelp:'Add Utility Bills again in Devices & services to connect Google Drive.',inbox:'Documents to review',complete:'Complete fields',attach:'Attach original',sync:'Check now',pending:'Cost pending approval',externalAmount:'External share',dueAmount:'Amount due to supplier',off:'Disabled',waiting_pdf:'Waiting for PDF',synced:'Synced',error:'Error',pendingExport:'Pending',suspend:'Disable destination',chooseFolder:'Choose folder',drive:'Drive archive',ruleConflict:'The billing period overlaps a rule change. Choose the allocation for this invoice.',manualHint:'Attach a PDF to fill recognized layouts, or enter the fields manually.',readPdf:'Read PDF',customType:'Utility type (code)',pdfUnknown:'Enter the fields manually. The PDF remains attached.',previousRules:'Rule versions',saveRule:'Save rule',viewReceipt:'Reimbursed',include:'Include',managed:'Managed property cost'});
+const css = ':host{display:block;color:var(--primary-text-color)}ha-card{overflow:hidden} .wrap{padding:16px;display:grid;gap:14px}h2,h3,p{margin:0}h2{font-size:20px;font-weight:600}h3{font-size:15px} .toolbar,.filters,.actions,.pager,.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.toolbar{justify-content:space-between}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px}.metric,.invoice,.detail,.manual{border:1px solid var(--divider-color,#8885);border-radius:12px;padding:12px;min-width:0}.metric small,.muted{color:var(--secondary-text-color);font-size:12px}.metric strong{display:block;font-size:19px;margin-top:5px;font-weight:600}.invoice{display:grid;gap:8px}.invoice-head{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;background:none;border:0;padding:0;color:inherit;width:100%;font:inherit}.invoice-head strong{font-size:15px}.right{text-align:right}.pill{font-size:12px;color:var(--secondary-text-color)}.detail,.manual{display:grid;gap:10px;background:var(--secondary-background-color,transparent)}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.field{display:grid;gap:4px;min-width:0}.field label{font-size:12px;color:var(--secondary-text-color)}input,select,button{box-sizing:border-box;font:inherit;min-height:38px;border-radius:8px;border:1px solid var(--divider-color,#8885);background:var(--card-background-color,#fff);color:var(--primary-text-color,#222);padding:7px 10px;max-width:100%}input,select{width:100%;min-width:0}button{cursor:pointer;white-space:normal}button.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}button.danger{color:var(--error-color,#b00020)}button:disabled{opacity:.55;cursor:default}.filters>*{flex:1 1 115px}.list{display:grid;gap:8px}.pager{justify-content:space-between}.message{font-size:13px;overflow-wrap:anywhere}.error{color:var(--error-color,#b00020)}.history{display:grid;gap:6px;max-height:220px;overflow:auto}.history div{padding:6px 0;border-bottom:1px solid var(--divider-color,#8885)}.amount{font-weight:600;font-size:17px}.badge{color:var(--primary-color)}input[type=checkbox]{width:auto;min-width:0;margin-inline-start:8px}@media(max-width:420px){.wrap{padding:12px}.actions button{flex:1 1 120px}.metric strong{font-size:17px}}';
 class UtilityBillsCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:'open'});this.offset=0;this.limit=20;this.status='active';this.search='';this.year='';this.supply='';this.propertyId='';this.openKey=null;this.seq=0;}
   setConfig(config){this.config=config||{};this.propertyId=this.config.property_id||'';}
@@ -46,9 +48,9 @@ class UtilityBillsCard extends HTMLElement {
     this.supplySelect.setAttribute('aria-label',this.t('supply'));
     this.yearInput=this.el('input');this.yearInput.placeholder=this.t('year');this.yearInput.inputMode='numeric';this.yearInput.maxLength=4;this.yearInput.setAttribute('aria-label',this.t('year'));this.yearInput.addEventListener('change',()=>{if(!/^(?:\d{4})?$/.test(this.yearInput.value)){this.message('YYYY',true);return;}this.year=this.yearInput.value;this.reset();});
     this.searchInput=this.el('input');this.searchInput.type='search';this.searchInput.placeholder=this.t('search');this.searchInput.maxLength=150;this.searchInput.addEventListener('change',()=>{this.search=this.searchInput.value;this.reset();});
-    filters.append(this.propertySelect,this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.list=this.el('div','','list');const pager=this.el('div','','pager');
+    filters.append(this.propertySelect,this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.settingsBox=this.el('div');this.candidates=this.el('div');tools.append(this.button(this.t('settings'),()=>this.showSettings()));this.list=this.el('div','','list');const pager=this.el('div','','pager');
     this.prev=this.button(this.t('previous'),()=>{this.offset=Math.max(0,this.offset-this.limit);this.openKey=null;this.load();});this.pageLabel=this.el('span','','muted');this.next=this.button(this.t('next'),()=>{this.offset+=this.limit;this.openKey=null;this.load();});pager.append(this.prev,this.pageLabel,this.next);
-    wrap.append(tools,this.metrics,filters,this.manualBox,this.msg,this.list,pager);
+    wrap.append(tools,this.metrics,filters,this.settingsBox,this.candidates,this.manualBox,this.msg,this.list,pager);
   }
   reset(){this.offset=0;this.openKey=null;this.load();}
   updatePager(){if(!this.prev)return;const total=this.result?.total||0;this.prev.disabled=this.busy||this.offset===0;this.next.disabled=this.busy||this.offset+this.limit>=total;this.pageLabel.textContent=total?String(this.offset+1)+'–'+Math.min(total,this.offset+this.limit)+' / '+total:'0';}
@@ -62,15 +64,16 @@ class UtilityBillsCard extends HTMLElement {
   }
   render(){
     const r=this.result;this.metrics.replaceChildren();
-    for(const [label,value] of [['cost',money(r.totals.cost_cents??0)],['outstanding',money(r.totals.outstanding)],['pending',money(r.totals.review)],['reimbursed',money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&s.health.state==='error').length)]]){
+    for(const [label,value] of [['cost',money(r.totals.cost_cents??0)],...(!this.propertyId?[['managedCost',money(r.totals.managed_cost??0)]]:[]),['outstanding',money(r.totals.outstanding)],['pending',money(r.totals.pending_cost??r.totals.review)],['reimbursed',money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
       const m=this.el('div','','metric');m.append(this.el('small',this.t(label)),this.el('strong',value));this.metrics.append(m);
     }
+    this.renderCandidates();
     this.propertySelect.replaceChildren();
     for(const [v,label] of [['',this.t('allProperties')],['unassigned',this.t('noProperty')],...(r.properties||[]).map(p=>[p.id,p.name+(p.active?'':' (inactive)')])]){const o=this.el('option',label);o.value=v;this.propertySelect.append(o);}
     this.propertySelect.value=this.propertyId;
     this.propertySelect.disabled=Boolean(this.config?.property_id);
     const selected=this.supply;this.supplySelect.replaceChildren();
-    for(const [v,label] of [['',this.t('supply')],...r.supplies.filter(s=>!this.propertyId||(s.property_id===(this.propertyId==='unassigned'?'':this.propertyId)||Object.hasOwn(s.shared_properties||{},this.propertyId))).map(s=>[s.id,this.supplyName(s)+(s.property?' · '+s.property:'')])]){const o=this.el('option',label);o.value=v;this.supplySelect.append(o);}this.supplySelect.value=selected;
+    for(const [v,label] of [['',this.t('supply')],...r.supplies.filter(s=>!this.propertyId||(s.property_id===(this.propertyId==='unassigned'?'':this.propertyId)||Object.hasOwn(s.shared_properties||{},this.propertyId)||(s.rules||[]).some(rule=>Object.hasOwn(rule.members,this.propertyId)))).map(s=>[s.id,this.supplyName(s)+(s.property?' · '+s.property:'')])]){const o=this.el('option',label);o.value=v;this.supplySelect.append(o);}this.supplySelect.value=selected;
     this.list.replaceChildren();if(!r.items.length)this.list.append(this.el('p',this.t('empty'),'muted'));
     for(const invoice of r.items)this.list.append(this.invoice(invoice));
     this.updatePager();
@@ -79,7 +82,7 @@ class UtilityBillsCard extends HTMLElement {
     const box=this.el('article','','invoice'),head=this.el('button','','invoice-head'),left=this.el('div'),right=this.el('div','','right');
     const supply=this.result.supplies.find(s=>s.id===inv.supply_id);const property=this.result.properties?.find(p=>p.id===(inv.view_cost_only?this.propertyId:inv.property_id));
     left.append(this.el('strong',(supply?this.supplyName(supply):inv.provider.toUpperCase()+' · '+this.typeName(inv.utility))),this.el('div',inv.issued+' · '+inv.number+(property?' · '+property.name:''),'muted'),this.el('div',this.t(this.status==='removed'?'removed':inv.archived?'archive':inv.status),'pill'));
-    right.append(this.el('div',inv.view_cost_only?money(inv.view_cost_cents):inv.percent==null?'—':money(inv.share_cents),'amount'),this.el('div',inv.view_cost_only?inv.view_percent+'% · '+this.t('costOnly'):inv.percent==null?this.t('unassigned'):inv.percent+'% · '+money(inv.amount_cents),'muted'));
+    right.append(this.el('div',inv.allocations?money(inv.view_cost_cents):inv.view_cost_only?money(inv.view_cost_cents):inv.percent==null?'—':money(inv.share_cents),'amount'),this.el('div',inv.allocations?this.t('split'):inv.view_cost_only?inv.view_percent+'% · '+this.t('costOnly'):inv.percent==null?this.t('unassigned'):inv.percent+'% · '+money(inv.amount_cents),'muted'));
     head.type='button';head.append(left,right);head.setAttribute('aria-expanded',String(this.openKey===inv.key));
     head.addEventListener('click',()=>{this.openKey=this.openKey===inv.key?null:inv.key;this.render();});box.append(head);
     if(this.openKey===inv.key)box.append(this.details(inv));return box;
@@ -95,38 +98,258 @@ class UtilityBillsCard extends HTMLElement {
     }box.append(facts);
     const a=this.el('div','','actions');if(inv.has_pdf)a.append(this.button(this.t('pdf'),()=>this.download(inv)));
     const shared=Object.entries(inv.shared_costs||{});if(shared.length){const breakdown=this.el('div','','fields');for(const [pid,c] of shared){const prop=this.result.properties.find(p=>p.id===pid);const x=this.el('div');x.append(this.el('div',prop?.name||pid,'muted'),this.el('strong',c.percent+'% · '+money(c.cost_cents)));breakdown.append(x);}box.append(this.el('h3',this.t('shared')),breakdown);}
-    if(inv.view_cost_only){box.append(a,this.el('p',this.t('sharedEdit'),'muted'));this.history(box,inv);return box;}
+    this.financialDetails(box,inv);
+    if(inv.view_cost_only && !inv.allocations){box.append(a,this.el('p',this.t('sharedEdit'),'muted'));this.history(box,inv);return box;}
     if(this.status==='removed'){a.append(this.button(this.t('restore'),()=>this.change(inv,'restore'), 'primary'));box.append(a);this.history(box,inv);return box;}
     if(inv.archived){a.append(this.button(this.t('unarchive'),()=>this.change(inv,'unarchive')));}
     else if(inv.status==='review'){
-      const fields=this.el('div','','fields'),share=this.field(this.t('override'),inv.percent??'');share.input.inputMode='decimal';fields.append(share.root);
-      fields.append(this.button(this.t('applyShare'),()=>this.change(inv,'allocation',{percent:share.input.value.replace(',','.')})));
+      const fields=this.el('div','','fields'),share=this.field(this.t('override'),inv.percent??'');share.input.inputMode='decimal';if(!inv.allocations)fields.append(share.root);
+      if(!inv.allocations)fields.append(this.button(this.t('applyShare'),()=>this.change(inv,'allocation',{percent:share.input.value.replace(',','.')})));
       const compatible=this.result.supplies.filter(s=>s.active&&s.provider===inv.provider&&this.typeName(s.utility)===this.typeName(inv.utility));
       if(compatible.length){const s=this.select([['',this.t('choose')],...compatible.map(x=>[x.id,this.supplyName(x)])],inv.supply_id||'',()=>{});fields.append(s,this.button(this.t('assign'),()=>{if(s.value)this.change(inv,'allocation',{supply_id:s.value,apply_rule:false});}),this.button(this.t('applyRule'),()=>{if(s.value)this.change(inv,'allocation',{supply_id:s.value,apply_rule:true});}));}
       box.append(fields);if(inv.percent!=null)a.append(this.button(this.t('approve'),()=>this.change(inv,'review',{decision:'approved'},this.t('confirmApprove')),'primary'));
       a.append(this.button(this.t('exclude'),()=>this.change(inv,'review',{decision:'excluded'})));
     }else if(inv.status==='approved'){
-      if(inv.share_cents>=0){const fields=this.el('div','','fields'),amt=this.field(this.t('totalPayment'),(inv.reimbursed_cents/100).toFixed(2)),day=this.field(this.t('date'),today(),'date'),note=this.field(this.t('note'));amt.input.inputMode='decimal';fields.append(amt.root,day.root,note.root);
+      if(!inv.allocations && inv.share_cents>=0){const fields=this.el('div','','fields'),amt=this.field(this.t('totalPayment'),(inv.reimbursed_cents/100).toFixed(2)),day=this.field(this.t('date'),today(),'date'),note=this.field(this.t('note'));amt.input.inputMode='decimal';fields.append(amt.root,day.root,note.root);
         const pay=full=>{try{const amount_cents=full?inv.share_cents:cents(amt.input.value);this.change(inv,'payment',{amount_cents,date:day.input.value,note:note.input.value},this.t('confirmPayment'));}catch(e){this.message(e.message,true);}};
         fields.append(this.button(this.t('recordPayment'),()=>pay(false),'primary'),this.button(this.t('fullPayment'),()=>pay(true)));box.append(fields);}
       if(!inv.reimbursed_cents)a.append(this.button(this.t('reopen'),()=>this.change(inv,'review',{decision:'review'})));
     }else{a.append(this.button(this.t('reopen'),()=>this.change(inv,'review',{decision:'review'})));}
     if(!inv.archived&&inv.status!=='review')a.append(this.button(this.t('archiveAction'),()=>this.change(inv,'archive',{},this.t('confirmArchive'))));
-    if(!inv.reimbursed_cents)a.append(this.button(this.t('remove'),()=>this.change(inv,'remove',{confirm:true},this.t('confirmRemove')),'danger'));
+    if(!inv.reimbursed_cents&&!inv.supplier_paid_cents)a.append(this.button(this.t('remove'),()=>this.change(inv,'remove',{confirm:true},this.t('confirmRemove')),'danger'));
     box.append(a);this.history(box,inv);return box;
   }
-  history(box,inv){const h=this.el('details');h.append(this.el('summary',this.t('history')));const out=this.el('div','','history');h.append(out);box.append(h);h.addEventListener('toggle',async()=>{if(!h.open)return;out.textContent=this.t('loading');try{const r=await this.ws('detail',{invoice:inv.key});out.replaceChildren();for(const p of r.payments||[])out.append(this.el('div',(p.date||'—')+' · '+money(p.delta_cents)+' · '+(p.note||p.kind)));for(const e of (r.audit||[]).slice().reverse())out.append(this.el('div',e.at.slice(0,16).replace('T',' ')+' · '+e.operation));if(!out.childNodes.length)out.textContent=this.t('noHistory');}catch(e){out.textContent=e.message||String(e);}});}
+  history(box,inv){const h=this.el('details');h.append(this.el('summary',this.t('history')));const out=this.el('div','','history');h.append(out);box.append(h);h.addEventListener('toggle',async()=>{if(!h.open)return;out.textContent=this.t('loading');try{const r=await this.ws('detail',{invoice:inv.key});out.replaceChildren();for(const p of [...(r.payments||[]),...(r.supplier_payments||[]).map(x=>({...x,note:this.t('supplierPay')+' '+(x.note||'')}))])out.append(this.el('div',(p.date||'—')+' · '+money(p.delta_cents)+' · '+(p.note||p.kind)));for(const e of (r.audit||[]).slice().reverse())out.append(this.el('div',e.at.slice(0,16).replace('T',' ')+' · '+e.operation));if(!out.childNodes.length)out.textContent=this.t('noHistory');}catch(e){out.textContent=e.message||String(e);}});}
   async download(inv){await this.run(async()=>{const r=await this.ws('pdf',{invoice:inv.key});const raw=atob(r.base64);const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=this.el('a');a.href=url;a.download=(inv.provider+'_'+inv.number).replace(/[^a-zA-Z0-9._-]/g,'_')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);});}
-  showManual(){
+  async encodePdf(file) {
+    if(file.size>5000000) throw Error('PDF max 5 MB');
+    return await new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(Error('PDF read failed'));
+      reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+      reader.readAsDataURL(file);
+    });
+  }
+  renderCandidates(){
+    this.candidates.replaceChildren();
+    const issues=(this.result.sources||[]).filter(s=>s.active && ['auth_required','error','stale','check_layout','waiting_worker'].includes(s.health.state));
+    for(const source of issues)this.candidates.append(this.el('p',source.name+' · '+this.t(source.health.state),'muted'));
+    const refs=this.result.candidates||[];
+    if(!refs.length) return;
+    const group=this.el('details');group.append(this.el('summary',this.t('inbox')+' ('+refs.length+')'));
+    for(const ref of refs){
+      const source=this.result.sources.find(s=>s.id===ref.split(':')[0]);
+      const line=this.el('div','','actions');
+      line.append(this.el('span',(source?.name||'PDF')+' · '+ref.slice(-8)),
+        this.button(this.t('pdf'),()=>this.downloadCandidate(ref)),
+        this.button(this.t('complete'),()=>{this.manualBox.replaceChildren();this.showManual(ref);}));
+      group.append(line);
+    }
+    this.candidates.append(group);
+  }
+  async downloadCandidate(ref){
+    await this.run(async()=>{
+      const r=await this.ws('candidate_pdf',{candidate:ref});
+      const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      const link=this.el('a');link.href=url;link.download='invoice.pdf';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    });
+  }
+  showSettings(){
+    const panel=this.settingsBox;
+    if(panel.childNodes.length){panel.replaceChildren();return;}
+    const tabs=this.el('div','','actions'),body=this.el('div','','detail');
+    const supplies=(this.result?.supplies||[]).map(s=>[s.id,this.supplyName(s)]);
+    const rules=()=>{
+      body.replaceChildren();
+      if(!supplies.length){body.append(this.el('p',this.t('choose')));return;}
+      const editor=this.el('div');
+      const render=sid=>{editor.replaceChildren();const supply=this.result.supplies.find(s=>s.id===sid);
+        this.splitEditor(editor,supply,null);};
+      const selector=this.select(supplies,supplies[0][0],render);
+      body.append(selector,editor);render(selector.value);
+    };
+    tabs.append(this.button(this.t('rules'),rules),this.button('Google Drive',()=>this.driveSettings(body,supplies)));
+    panel.append(tabs,body);rules();
+  }
+  splitEditor(box,supply,invoice){
+    const rules=supply?.rules||[];
+    const properties=this.result.properties||[];
+    if(!properties.length){box.append(this.el('p',this.t('noProperty')));return;}
+    const editor=this.el('div','','detail');
+    const draw=rule=>{
+      editor.replaceChildren();
+      const mode=this.select(['equal','percent','millesimi'].map(x=>[x,this.t(x)]),rule?.mode||'percent',()=>refresh());
+      const effective=this.field(this.t('effective'),invoice?.period_start||today(),'date');
+      const external=this.field(this.t('external'),'','checkbox');
+      const rows=[];
+      editor.append(mode);if(!invoice)editor.append(effective.root);
+      for(const prop of properties){
+        const member=rule?.members?.[prop.id];
+        const primary=supply?.property_id===prop.id;
+        const old=primary?supply.percent:supply?.shared_properties?.[prop.id];
+        const include=this.field(prop.name,'','checkbox');
+        include.input.checked=rule?Boolean(member):old!=null;
+        const weight=this.field(this.t('weight'),member?.weight??old??'0');
+        const recover=this.field(this.t('recover'),member?.recover??(primary?'100':'0'));
+        const line=this.el('div','','fields');
+        line.append(include.root,weight.root,recover.root);editor.append(line);
+        rows.push({prop,include,weight,recover});include.input.onchange=()=>refresh();
+      }
+      function refresh(){for(const r of rows){r.weight.input.disabled=!r.include.input.checked||mode.value==='equal';r.recover.input.disabled=!r.include.input.checked;}}
+      refresh();
+      if(rule)external.input.checked=Object.values(rule.members).reduce((a,r)=>a+Number(r.weight),0)<rule.denominator;
+      editor.append(external.root,this.button(this.t('saveRule'),async()=>{
+        const members=rows.filter(r=>r.include.input.checked).map(r=>({property_id:r.prop.id,weight:r.weight.input.value,recover:r.recover.input.value}));
+        const data={members,mode:mode.value,effective:effective.input.value,external:external.input.checked};
+        if(invoice){await this.change(invoice,'split',data);return;}
+        await this.run(async()=>{await this.ws('rule',{supply_id:supply.id,revision:rules.length,data});
+          await this.load();this.settingsBox.replaceChildren();this.showSettings();});
+      },'primary'));
+    };
+    if(rules.length){
+      const opts=[['',this.t('choose')],...rules.map((r,i)=>[String(i),r.effective+' · '+this.t(r.mode)+' · '+(r.revision||i+1)])];
+      box.append(this.el('div',this.t('previousRules'),'muted'),this.select(opts,'',i=>draw(i===''?null:rules[Number(i)])));
+    }
+    box.append(editor);
+    draw(invoice?.applied_rule||rules[rules.length-1]);
+  }
+  financialDetails(box,inv){
+    const removed=this.status==='removed';
+    const canEdit=!removed && !inv.archived;
+    const supply=this.result.supplies.find(s=>s.id===inv.supply_id);
+    const status=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
+    const summary=this.el('div','','fields');
+    summary.append(this.el('p',this.t('supplierStatus')+' · '+this.t(status)),
+      this.el('p',this.t('drive')+' · '+this.t(inv.export_state==='pending'?'pendingExport':inv.export_state||'off')));
+    if(inv.export_error)summary.append(this.el('p',inv.export_error,'error'));
+    box.append(summary);
+    if(inv.rule_conflict)box.append(this.el('p',this.t('ruleConflict'),'error'));
+    if(inv.allocations){
+      const breakdown=this.el('div','','fields');
+      for(const [pid,line] of Object.entries(inv.allocations)){
+        const prop=this.result.properties.find(p=>p.id===pid);
+        breakdown.append(this.el('div',(prop?.name||pid)+' · '+money(line.cost_cents)+' · '+this.t('share')+' '+money(line.recoverable_cents)+' · '+this.t('viewReceipt')+' '+money(line.received_cents)));
+      }
+      if(inv.external_cents)breakdown.append(this.el('div',this.t('externalAmount')+' · '+money(inv.external_cents)));
+      box.append(breakdown);
+    }
+    if(canEdit && !inv.has_pdf){
+      const attachment=this.field(this.t('attach'),'','file');attachment.input.accept='.pdf,application/pdf';
+      attachment.input.onchange=()=>this.run(async()=>{const f=attachment.input.files[0];if(!f)return;
+        await this.ws('attach',{invoice:inv.key,revision:inv.revision||0,pdf:await this.encodePdf(f)});await this.load();});
+      box.append(attachment.root);
+    }
+    if(canEdit && inv.status==='review'){
+      const split=this.el('details');split.append(this.el('summary',this.t('split')));
+      this.splitEditor(split,supply,inv);box.append(split);
+    }
+    if(!canEdit || inv.status==='excluded')return;
+    const makePayment=(label,operation,maximum,received,pid)=>{
+      const section=this.el('details');section.append(this.el('summary',label));
+      const fields=this.el('div','','fields');
+      const amount=this.field(operation==='supplier_payment'?this.t('paidAmount'):this.t('totalPayment'),(received/100).toFixed(2));
+      const day=this.field(this.t('date'),today(),'date'),note=this.field(this.t('note'));
+      const save=full=>{try{
+        const data={date:day.input.value,note:note.input.value,amount_cents:full?maximum:cents(amount.input.value)};
+        if(pid!==undefined)data.property_id=pid;
+        this.change(inv,operation,data);
+      }catch(e){this.message(e.message,true);}};
+      fields.append(amount.root,day.root,note.root,this.button(this.t('save'),()=>save(false)),
+        this.button(this.t('settle')+' · '+money(maximum),()=>save(true)));
+      section.append(fields);box.append(section);
+    };
+    const due=inv.due_cents??inv.amount_cents;
+    if(due>=0)makePayment(this.t('supplierPay'),'supplier_payment',due,inv.supplier_paid_cents??0);
+    if(inv.status==='approved' && inv.allocations){
+      for(const [pid,line] of Object.entries(inv.allocations)){
+        if(line.recoverable_cents<=0)continue;
+        const prop=this.result.properties.find(p=>p.id===pid);
+        makePayment(this.t('recordPayment')+' · '+(prop?.name||pid),'payment',line.recoverable_cents,line.received_cents,pid);
+      }
+    }
+  }
+  driveSettings(body,supplies){
+    body.replaceChildren();
+    if(!this.result.drive_connected){body.append(this.el('p',this.t('driveHelp')));return;}
+    const editor=this.el('div','','detail');
+    const draw=scope=>{
+      editor.replaceChildren();const route=this.result.drive_routes[scope]||{};
+      const folders={};
+      for(const [k,title] of [['new','driveNew'],['paid','drivePaid']]){
+        const field=this.field(this.t(title),route[k]||'');folders[k]=field.input;
+        editor.append(field.root,this.button(this.t('chooseFolder'),()=>this.pickFolder(field.input)));
+      }
+      const criterion=this.select([['supplier',this.t('supplier')],['reimbursed',this.t('tenantCriterion')]],route.criterion||'supplier',()=>{});
+      const history=this.field(this.t('historyExport'),'','checkbox');
+      const save=disable=>this.run(async()=>{
+        if(history.input.checked && !disable){
+          const q=await this.ws('drive_preview',{scope});
+          const preview=this.t('historyExport')+' ('+q.count+') · '+this.t('waiting_pdf')+' ('+q.waiting_pdf+')';
+          if(!window.confirm(preview+'\n'+folders.new.value+' → '+folders.paid.value))return;
+        }
+        await this.ws('drive_route',{scope,new:disable?'':folders.new.value,paid:disable?'':folders.paid.value,
+          criterion:criterion.value,history:history.input.checked});
+        await this.load();this.driveSettings(body,supplies);
+      });
+      editor.append(this.el('label',this.t('criterion')),criterion,history.root,this.button(this.t('save'),()=>save(false),'primary'));
+      if(route.new)editor.append(this.button(this.t('suspend'),()=>save(true)));
+    };
+    const scope=this.select([['*',this.t('globalRoute')],...supplies],'*',draw);body.append(scope,editor);draw('*');
+  }
+  async pickFolder(input){
+    try{
+      const token=await this.ws('drive_picker');
+      const dialog=this.el('dialog'),frame=this.el('iframe');
+      dialog.style.cssText='width:min(90vw,900px);height:78vh';
+      frame.style.cssText='width:100%;height:90%;border:0';
+      frame.setAttribute('sandbox','allow-scripts allow-popups allow-forms');
+      const channel=new MessageChannel();
+      const close=()=>{channel.port1.close();dialog.close();dialog.remove();};
+      dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+      channel.port1.onmessage=e=>{
+        if(e.data.ready){channel.port1.postMessage(token);return;}
+        if(e.data.id)input.value=e.data.id;
+        if(e.data.error)this.message('Google Picker unavailable',true);
+        close();
+      };
+      frame.onload=()=>frame.contentWindow.postMessage('utility-bills-picker','*',[channel.port2]);
+      frame.src='/utility_bills_static/drive-picker.html';
+      dialog.append(frame,this.button(this.t('close'),close));this.shadowRoot.append(dialog);dialog.showModal();
+    }catch(e){this.message(e.message||String(e),true);}
+  }
+  showManual(candidate=null){
     if(this.manualBox.childNodes.length){this.manualBox.replaceChildren();return;}
     const form=this.el('form','','manual');form.append(this.el('h3',this.t('manual')),this.el('p',this.t('manualHint'),'muted'));const fields=this.el('div','','fields'),inputs={};
-    for(const [name,label,type,value] of [['provider','provider','text',''],['utility','utility','text',''],['number','number','text',''],['contract_id','contract','text',''],['issued','issued','date',today()],['due','due','date',''],['period_start','start','date',''],['period_end','end','date',''],['amount','amount','text',''],['percent','optionalShare','text','']]){
-      if(name==='utility'){const root=this.el('div','','field');root.append(this.el('label',this.t('utility')));const input=this.select(['electricity','gas','water','phone'].map(k=>[k,this.typeName(k)]),'electricity',()=>{});root.append(input);fields.append(root);inputs[name]=input;continue;}const f=this.field(this.t(label),value,type);if(!['contract_id','percent'].includes(name))f.input.required=true;fields.append(f.root);inputs[name]=f.input;
+    for(const [name,label,type,value] of [['provider','provider','text',''],['utility','customType','text','electricity'],['number','number','text',''],['contract_id','contract','text',''],['issued','issued','date',today()],['due','due','date',''],['period_start','start','date',''],['period_end','end','date',''],['amount','amount','text',''],['due_amount','dueAmount','text',''],['percent','optionalShare','text','']]){
+      const f=this.field(this.t(label),value,type);if(!['contract_id','percent','due_amount'].includes(name))f.input.required=true;fields.append(f.root);inputs[name]=f.input;
     }
+    const supplies=(this.result?.supplies||[]).filter(s=>s.active);
+    const supplyField=this.el('label',this.t('choose'));
+    const supplyInput=this.select([['','—'],...supplies.map(s=>[s.id,this.supplyName(s)])],'',sid=>{
+      const supply=supplies.find(s=>s.id===sid);
+      if(supply){inputs.provider.value=supply.provider;inputs.utility.value=supply.utility;inputs.contract_id.value='';}
+      inputs.provider.readOnly=inputs.utility.readOnly=Boolean(supply);
+    });
+    supplyField.append(supplyInput);fields.prepend(supplyField);inputs.supply_id=supplyInput;
     const propertyField=this.el('div','','field');propertyField.append(this.el('label',this.t('property')));const propertyInput=this.select([['',this.t('noProperty')],...(this.result?.properties||[]).filter(p=>p.active).map(p=>[p.id,p.name])],this.propertyId==='unassigned'?'':this.propertyId,()=>{});propertyField.append(propertyInput);fields.append(propertyField);inputs.property_id=propertyInput;
     const file=this.field(this.t('file'),'','file');file.input.accept='application/pdf,.pdf';fields.append(file.root);
+    if(candidate){file.input.disabled=true;fields.append(this.button(this.t('pdf'),()=>this.downloadCandidate(candidate)));}
+    else file.input.addEventListener('change',async()=>{
+      const f=file.input.files[0];if(!f)return;
+      try {
+        const pdf=await this.encodePdf(f);
+        const row=await this.ws('preview_pdf',{pdf});
+        if(supplyInput.value){supplyInput.value='';inputs.provider.readOnly=inputs.utility.readOnly=false;}
+        for(const [k,v] of Object.entries(row))if(inputs[k] && v!=null)inputs[k].value=v;
+        inputs.amount.value=(row.amount_cents/100).toFixed(2);
+        if(row.due_cents!=null)inputs.due_amount.value=(row.due_cents/100).toFixed(2);
+        this.message('');
+      } catch(e){this.message(this.t('pdfUnknown'));}
+    });
     const save=this.el('button',this.t('save'),'primary');save.type='submit';form.append(fields,save,this.button(this.t('close'),()=>this.manualBox.replaceChildren()));
-    form.addEventListener('submit',e=>{e.preventDefault();this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('PDF read failed'));reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(f);});}
+    form.addEventListener('submit',e=>{e.preventDefault();this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);}
       await this.ws('manual',request);this.manualBox.replaceChildren();this.status='active';this.filter.value='active';this.supply='';this.year='';this.yearInput.value='';this.search='';this.searchInput.value='';this.offset=0;await this.load();});});
     this.manualBox.append(form);
   }

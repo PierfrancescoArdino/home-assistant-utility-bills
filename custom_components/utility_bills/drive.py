@@ -1,0 +1,95 @@
+"""Google Drive v3 destination for private invoice originals."""
+import hashlib
+import re
+from .allocations import supplier_state
+
+API = "https://www.googleapis.com/drive/v3/files"
+UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
+FOLDER = "application/vnd.google-apps.folder"
+FIELDS = "id,parents,md5Checksum,appProperties,trashed"
+
+
+def folder_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", value):
+        raise ValueError("Invalid Drive folder ID")
+    return value
+
+
+def historical_candidates(db, scope):
+    """Previously unqueued originals affected by opting in to this route."""
+    if scope != "*" and scope not in db["supplies"]:
+        raise ValueError("Unknown supply")
+    for row in db["invoices"].values():
+        sid = row.get("supply_id")
+        if row["status"] == "excluded" or row.get("export_enabled") or sid in row.get("export_on_assignment", ()):
+            continue
+        if (scope == "*" and sid not in db["drive_routes"]) or sid == scope:
+            yield row
+
+
+def desired(row, routes):
+    route = routes.get(row.get("supply_id")) or routes.get("*")
+    eligible = row.get("export_enabled") or row.get("supply_id") in row.get("export_on_assignment", ())
+    if not route or not eligible or row["status"] == "excluded":
+        return None
+    paid = supplier_state(row) == "paid"
+    if route["criterion"] == "reimbursed":
+        from .allocations import property_lines
+        owed = [line for line in property_lines(row).values() if line["recoverable_cents"] > 0]
+        paid = row["status"] == "approved" and bool(owed) and all(
+            line["received_cents"] == line["recoverable_cents"] for line in owed)
+    return route["paid" if paid else "new"]
+
+
+class DriveError(ValueError):
+    pass
+
+
+class DriveClient:
+    def __init__(self, session):
+        self.session = session
+
+    async def request(self, method, url, *, allowed=(200,), **kwargs):
+        response = await self.session.async_request(method, url, allow_redirects=False, **kwargs)
+        async with response:
+            if response.status not in allowed:
+                raise DriveError(f"Drive returned HTTP {response.status}")
+            if response.status in (404, 409):
+                return None
+            return await response.json()
+
+    async def check_folder(self, fid):
+        info = await self.request("GET", f"{API}/{folder_id(fid)}", params={
+            "supportsAllDrives": "true", "fields": "mimeType,trashed,capabilities(canAddChildren)"})
+        if info.get("trashed") or info.get("mimeType") != FOLDER or not info.get("capabilities", {}).get("canAddChildren"):
+            raise DriveError("Choose a writable Drive folder")
+
+    async def generate_id(self):
+        data = await self.request("GET", API + "/generateIds", params={"count": 1, "space": "drive"})
+        return data["ids"][0]
+
+    async def ensure(self, fid, parent, owner, name, payload):
+        params = {"supportsAllDrives": "true", "fields": FIELDS}
+        url = f"{API}/{fid}"
+        info = await self.request("GET", url, params=params, allowed=(200,404))
+        if info is None:
+            info = await self.request("POST", API, params=params, allowed=(200,201,409),
+                json={"id": fid, "name": name, "parents": [parent], "mimeType": "application/pdf",
+                      "appProperties": {"utility_bills": owner}})
+            if info is None:
+                info = await self.request("GET", url, params=params)
+        if info.get("trashed") or info.get("appProperties", {}).get("utility_bills") != owner:
+            raise DriveError("The remote file was removed or its ownership marker differs")
+        checksum = hashlib.md5(payload, usedforsecurity=False).hexdigest()
+        if info.get("md5Checksum") != checksum:
+            if info.get("md5Checksum") not in (None, hashlib.md5(b"", usedforsecurity=False).hexdigest()):
+                raise DriveError("The remote PDF was changed; review it before retrying")
+            info = await self.request("PATCH", f"{UPLOAD}/{fid}", params={**params,"uploadType":"media"},
+                                      data=payload, headers={"Content-Type":"application/pdf"})
+            if info.get("md5Checksum") != checksum:
+                raise DriveError("Drive checksum mismatch")
+        if parent not in info.get("parents", []):
+            args = {**params, "addParents":parent}
+            if info.get("parents"):
+                args["removeParents"] = ",".join(info["parents"])
+            await self.request("PATCH", url, params=args, json={})
