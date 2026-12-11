@@ -38,6 +38,19 @@ def desired(row, routes):
         owed = [line for line in property_lines(row).values() if line["recoverable_cents"] > 0]
         paid = row["status"] == "approved" and bool(owed) and all(
             line["received_cents"] == line["recoverable_cents"] for line in owed)
+    if route["criterion"].startswith("property:"):
+        from .allocations import property_lines
+        pid = route["criterion"].split(":", 1)[1]
+        share = property_lines(row).get(pid)
+        if not share or share["recoverable_cents"] <= 0:
+            return None
+        paid = row["status"] == "approved" and share["received_cents"] >= share["recoverable_cents"]
+        base = route["paid" if paid else "new"]
+        utility = row["utility"]
+        category = {"electricity": "elettricità", "water": "acqua", "gas": "gas",
+                    "condominium": "condominio"}.get(utility, utility)
+        year = row["period_end"][:4]
+        return f"{base}/{category}/{year}"
     return route["paid" if paid else "new"]
 
 
@@ -63,6 +76,20 @@ class DriveClient:
             "supportsAllDrives": "true", "fields": "mimeType,trashed,capabilities(canAddChildren)"})
         if info.get("trashed") or info.get("mimeType") != FOLDER or not info.get("capabilities", {}).get("canAddChildren"):
             raise DriveError("Choose a writable Drive folder")
+
+    async def resolve_destination(self, path):
+        parent, *parts = path.split("/")
+        for name in parts:
+            safe_name = name.replace("\\", "\\\\").replace("'", "\\'")
+            query = (f"'{folder_id(parent)}' in parents and trashed = false and "
+                     f"mimeType = '{FOLDER}' and name = '{safe_name}'")
+            data = await self.request("GET", API, params={"q": query, "pageSize": 100,
+                                      "fields": "nextPageToken,files(id)"})
+            files = data.get("files", [])
+            if len(files) != 1 or data.get("nextPageToken"):
+                raise DriveError(f"Cartella '{name}' mancante, non autorizzata o ambigua")
+            parent = files[0]["id"]
+        return parent
 
     async def generate_id(self):
         data = await self.request("GET", API + "/generateIds", params={"count": 1, "space": "drive"})
