@@ -1,6 +1,6 @@
 review_bill:
-  name: Review invoice
-  description: Approve or exclude an invoice, or move it back to review.
+  name: Review bill
+  description: Approve or exclude an bill, or move it back to review.
   fields:
     invoice:
       required: true
@@ -42,7 +42,7 @@ set_reimbursement:
       selector:
         text:
 sync:
-  name: Synchronize invoices
+  name: Synchronize bills
   description: Read the next batch from all active sources or one selected source.
   fields:
     source_id:
@@ -60,7 +60,7 @@ retry_failed:
 
 assign_supply:
   name: Assign supply
-  description: Assign an active compatible supply to an unreimbursed review invoice. Existing allocated shares are retained unless Apply rule is selected.
+  description: Assign an active compatible supply to an unreimbursed review bill. Existing allocated shares are retained unless Apply rule is selected.
   fields:
     invoice:
       required: true
@@ -75,8 +75,8 @@ assign_supply:
       selector:
         boolean:
 set_invoice_share:
-  name: Set invoice share
-  description: Override the share of an unreimbursed invoice in review, without changing its supply rule.
+  name: Set bill share
+  description: Override the share of an unreimbursed bill in review, without changing its supply rule.
   fields:
     invoice:
       required: true
@@ -93,8 +93,8 @@ set_invoice_share:
           mode: box
 
 archive_bill:
-  name: Archive invoice
-  description: Archive an invoice without changing accounting totals.
+  name: Archive bill
+  description: Archive an bill without changing accounting totals.
   fields:
     invoice:
       required: true
@@ -102,8 +102,8 @@ archive_bill:
         text:
 
 unarchive_bill:
-  name: Unarchive invoice
-  description: Return an archived invoice to the active list.
+  name: Unarchive bill
+  description: Return an archived bill to the active list.
   fields:
     invoice:
       required: true
@@ -111,8 +111,8 @@ unarchive_bill:
         text:
 
 remove_bill:
-  name: Remove invoice
-  description: Remove an unreimbursed invoice from the ledger into recoverable trash.
+  name: Remove bill
+  description: Remove an unreimbursed bill from the ledger into recoverable trash.
   fields:
     invoice:
       required: true
@@ -124,8 +124,8 @@ remove_bill:
         boolean:
 
 restore_bill:
-  name: Restore invoice
-  description: Restore a removed invoice without duplicating its document.
+  name: Restore bill
+  description: Restore a removed bill without duplicating its document.
   fields:
     invoice:
       required: true
@@ -134,7 +134,7 @@ restore_bill:
 
 set_supplier_payment:
   name: Record supplier payment
-  description: Set the total paid to the supplier for this invoice.
+  description: Set the total paid to the supplier for this bill.
   fields:
     invoice:
       required: true
