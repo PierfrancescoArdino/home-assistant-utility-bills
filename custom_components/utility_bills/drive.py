@@ -77,18 +77,30 @@ class DriveClient:
         if info.get("trashed") or info.get("mimeType") != FOLDER or not info.get("capabilities", {}).get("canAddChildren"):
             raise DriveError("Choose a writable Drive folder")
 
-    async def resolve_destination(self, path):
+    async def resolve_destination(self, path, reserve):
         parent, *parts = path.split("/")
         for name in parts:
             safe_name = name.replace("\\", "\\\\").replace("'", "\\'")
             query = (f"'{folder_id(parent)}' in parents and trashed = false and "
                      f"mimeType = '{FOLDER}' and name = '{safe_name}'")
             data = await self.request("GET", API, params={"q": query, "pageSize": 100,
-                                      "fields": "nextPageToken,files(id)"})
+                                      "fields": "incompleteSearch,nextPageToken,files(id)"})
             files = data.get("files", [])
-            if len(files) != 1 or data.get("nextPageToken"):
+            if len(files) > 1 or data.get("nextPageToken") or data.get("incompleteSearch"):
                 raise DriveError(f"Cartella '{name}' mancante, non autorizzata o ambigua")
-            parent = files[0]["id"]
+            if files:
+                parent = files[0]["id"]
+                continue
+            fid = await reserve(parent, name, self)
+            params = {"supportsAllDrives": "true", "fields": "id,name,parents,mimeType,trashed"}
+            created = await self.request("POST", API, params=params, allowed=(200, 201, 409),
+                json={"id": fid, "name": name, "parents": [parent], "mimeType": FOLDER})
+            if created is None:
+                created = await self.request("GET", f"{API}/{fid}", params=params)
+            if (created.get("name") != name or parent not in created.get("parents", [])
+                    or created.get("mimeType") != FOLDER or created.get("trashed")):
+                raise DriveError(f"Controllare la cartella '{name}' in Drive")
+            parent = created["id"]
         return parent
 
     async def generate_id(self):
