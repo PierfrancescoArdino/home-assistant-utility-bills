@@ -54,7 +54,7 @@
       },
       "add_supply": {
         "title": "New supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated invoices are unchanged. Disable a supply to archive it.",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.",
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
@@ -63,13 +63,13 @@
           "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
           "property_id": "Property responsible for reimbursement (optional)",
-          "assign_history": "Assign historical invoices with no property (including removed)",
+          "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)"
         }
       },
       "edit_supply": {
         "title": "Edit supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated invoices are unchanged. Disable a supply to archive it.",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.",
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
@@ -78,7 +78,7 @@
           "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
           "property_id": "Property responsible for reimbursement (optional)",
-          "assign_history": "Assign historical invoices with no property (including removed)",
+          "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)"
         }
       },
@@ -140,7 +140,7 @@
       },
       "new_property_supply": {
         "title": "New supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated invoices are unchanged. Disable a supply to archive it.",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.",
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
@@ -149,7 +149,7 @@
           "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
           "property_id": "Property responsible for reimbursement (optional)",
-          "assign_history": "Assign historical invoices with no property (including removed)",
+          "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)"
         }
       },
@@ -193,7 +193,7 @@
       }
     },
     "error": {
-      "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to invoices cannot be changed.",
+      "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to bills cannot be changed.",
       "invalid_source": "Check credentials, server, folder and duplicate sources.",
       "invalid_property": "Invalid or duplicate property name.",
       "invalid_link": "Invalid link or combined shares above 100%, including selected history."
@@ -216,7 +216,7 @@
       "options": {
         "primary": "Recoverable share",
         "cost": "Expense share (not recoverable)",
-        "unlink": "Remove additional share for future invoices"
+        "unlink": "Remove additional share for future bills"
       }
     }
   },
@@ -232,7 +232,7 @@
         "name": "Reimbursed"
       },
       "count": {
-        "name": "Invoice count"
+        "name": "Bill count"
       },
       "review_count": {
         "name": "Review count"
@@ -241,7 +241,7 @@
         "name": "Import errors"
       },
       "unassigned_count": {
-        "name": "Unassigned invoices"
+        "name": "Unassigned bills"
       },
       "supply_count": {
         "name": "Supplies"
@@ -268,16 +268,16 @@
         "name": "Current year expense"
       },
       "next_due": {
-        "name": "Next invoice due"
+        "name": "Next bill due"
       },
       "latest_amount": {
-        "name": "Latest invoice amount"
+        "name": "Latest bill amount"
       },
       "latest_issued": {
-        "name": "Latest invoice date"
+        "name": "Latest bill date"
       },
       "latest_due": {
-        "name": "Latest invoice due"
+        "name": "Latest bill due"
       },
       "processed": {
         "name": "Processed documents"
@@ -302,7 +302,7 @@
     },
     "button": {
       "sync": {
-        "name": "Synchronize invoices"
+        "name": "Synchronize bills"
       },
       "retry_failed": {
         "name": "Retry failed imports"
