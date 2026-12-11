@@ -87,7 +87,8 @@ class Exporter:
         payload = await self.c.hass.async_add_executor_job(read_original, self.c.directory, key, row["document"])
         owner = sha256((self.c.config_entry.entry_id + "/" + key).encode()).hexdigest()
         name = f"{row['issued']} {row['provider']} {row['number']}.pdf".replace("/", "-")
-        await client.ensure(fid, parent, owner, name, payload)
+        destination = await client.resolve_destination(parent) if "/" in parent else parent
+        await client.ensure(fid, destination, owner, name, payload)
         await self.mark(key, parent=parent, state="synced", error="")
         if key in self.c.db["invoices"] and desired(self.c.db["invoices"][key], self.c.db["drive_routes"]) != parent:
             self.again = True
