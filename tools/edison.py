@@ -65,9 +65,13 @@ def category(url: str, method: str) -> str | None:
 
 
 OBSERVED_LISTS = {
-    "contratti": ("contracts", {"codicecontratto", "pod", "pdr", "stato"}),
+    "contratti": ("contracts", {"codicecontratto", "pod", "pdr", "stato",
+                               "tipocontratto", "nomeofferta", "freqfatturazione",
+                               "datainiziofornitura", "datafinefornitura"}),
     "bollette": ("bills", {"numerobolletta", "importototale", "consumo", "dataemissione",
                           "datascadenza", "datapagamento", "statobolletta", "codicecontratto",
+                          "periodocompetenzainizio", "periodocompetenzafine",
+                          "importoaperto", "metodopagamento",
                           "pod", "pdr", "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency"}),
 }
 
@@ -75,6 +79,9 @@ OBSERVED_LISTS = {
 def project_observed_lists(payload):
     """Retain only observed contract and invoice fields from known list shapes."""
     if not isinstance(payload, dict):
+        return []
+    header = payload.get("_header")
+    if isinstance(header, dict) and "stato" in header and header["stato"] != 0:
         return []
     output = []
     for key, rows in payload.items():
@@ -102,6 +109,9 @@ def project_observed_lists(payload):
             projected.append(None if conflict else fields)
         result = {name: projected}
         if name == "bollette":
+            total = payload.get("numTotaleBollette")
+            if type(total) is int and total >= 0:
+                result["numtotalebollette"] = total
             # Preserve explicit response-level supply identifiers separately.
             # Do not assume a selected contract applies to every invoice.
             context = {}
