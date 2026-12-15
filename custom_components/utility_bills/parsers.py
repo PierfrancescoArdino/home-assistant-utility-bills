@@ -106,9 +106,9 @@ def extract_contract(provider, utility, pdf):
         found = set()
         for page in reader.pages[:3]:
             text = page.extract_text(extraction_mode='layout') or ''
-            if provider == 'windtre' and utility == 'electricity':
+            if provider in ('windtre', 'edison') and utility == 'electricity':
                 found.update(re.findall(r'\bIT\d{3}E[A-Z0-9]{8,9}\b', text, re.I))
-            elif provider == 'windtre' and utility == 'gas':
+            elif provider in ('windtre', 'edison') and utility == 'gas':
                 lines = text.splitlines()
                 for i, line in enumerate(lines):
                     if re.search(r'\bPDR\s*:', line, re.I):
@@ -121,6 +121,24 @@ def extract_contract(provider, utility, pdf):
     except Exception:
         # Valid invoices without readable identifiers still enter manual review.
         return ''
+
+
+def windtre_pdf(page):
+    """Read the energy bill cover independently of the notification email."""
+    text = " ".join(page.split())
+    summary = re.findall(
+        rf"IMPORTO DA PAGARE CONSUMI FATTURATI SCADENZA ({MONEY}) € "
+        rf"(\d+(?:\.\d{{3}})*(?:,\d+)?) (kWh|Smc) ({DATE})", text, re.I)
+    details = re.findall(
+        rf"\bN\. (\d+) del ({DATE}) (?:• Scadenza condizioni economiche della tua offerta: {DATE} )?Periodo ({DATE}) [-–] ({DATE}) Numero fattura elettronica",
+        text, re.I)
+    if len(summary) != 1 or len(details) != 1:
+        raise ParseError("Missing or ambiguous WINDTRE bill details")
+    amount, consumption, unit, due = summary[0]
+    number, issued, start, end = details[0]
+    utility = "electricity" if unit.lower() == "kwh" else "gas"
+    return _record("windtre", utility, number, iso(issued), iso(due), iso(start), iso(end),
+                   cents(amount), consumption=consumption, consumption_unit=unit)
 
 
 def parse_pdf(pdf):
@@ -137,7 +155,10 @@ def parse_pdf(pdf):
     raise ParseError('Unsupported PDF layout; enter the fields manually')
 
 
-PDF_PARSERS = (('Acquedotto Pugliese', lambda page: aqp('', page)),)
+PDF_PARSERS = (
+    ('Acquedotto Pugliese', lambda page: aqp('', page)),
+    ('WINDTRE', windtre_pdf),
+)
 
 
 def message_parts(raw):

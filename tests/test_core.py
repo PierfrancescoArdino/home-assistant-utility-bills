@@ -92,3 +92,61 @@ def test_octet_stream_invalid_pdf():
     msg.set_content('Fattura allegata')
     msg.add_attachment(b'not a PDF',maintype='application',subtype='octet-stream',filename='invoice.pdf')
     with pytest.raises(ParseError): parse_message(msg.as_bytes())
+
+
+@pytest.mark.parametrize("unit,utility,offer", [
+    ("kWh", "electricity", ""),
+    ("Smc", "gas", "• Scadenza condizioni economiche della tua offerta: 01/01/2027 "),
+])
+def test_windtre_document(unit, utility, offer):
+    from utility_bills.parsers import windtre_pdf
+    page = (f"WINDTRE IMPORTO DA PAGARE CONSUMI FATTURATI SCADENZA\n"
+            f"1.012,07 € 15,8 {unit} 05/12/2026 N. 00123 del 05/11/2026 "
+            f"{offer}Periodo 01/10/2026 – 31/10/2026 Numero fattura elettronica")
+    r = windtre_pdf(page)
+    assert (r["number"], r["utility"], r["amount_cents"]) == ("00123", utility, 101207)
+    assert (r["period_end"], r["due"], r["consumption"]) == ("2026-10-31", "2026-12-05", "15,8")
+    for invalid in [page + " " + page, page.replace("SCADENZA", ""), page.replace("31/10", "30/09")]:
+        with pytest.raises(ParseError):
+            windtre_pdf(invalid)
+
+
+def test_portal_import(monkeypatch):
+    import asyncio
+    from utility_bills import portals
+    from utility_bills.intake import reconcile
+    row = dict(windtre(SUBJECT, BODY), contract_id="IT001E00000001")
+    monkeypatch.setattr(portals, "parse_pdf", lambda pdf: row.copy())
+
+    class Client:
+        provider = "windtre"
+        contract = row["contract_id"]
+        downloads = 0
+        data = b"%PDF-test"
+
+        async def bills(self):
+            for _ in range(2):
+                yield portals.RemoteBill(self.contract, "electricity", row["number"], "a")
+
+        async def download(self, bill, *, max_bytes):
+            self.downloads += 1
+            return self.data
+
+    client = Client()
+    async def fetch(seen):
+        return [item async for item in portals.pull(client, seen)]
+
+    item, = asyncio.run(fetch(set()))
+    assert not asyncio.run(fetch({item[0]})) and client.downloads == 1
+    db = {"supplies": {}, "invoices": {}}
+    key = portals.store_bill(db, "portal1", item, lambda *_: "test.pdf")
+    assert db["invoices"][key]["status"] == "review"
+    assert totals(db["invoices"])["outstanding"] == 0
+    assert reconcile(db, row, client.data, "imap1", "m", None) == key
+    assert len(db["invoices"]) == 1
+    client.contract = "IT001E99999999"
+    with pytest.raises(ParseError, match="identities"):
+        asyncio.run(fetch(set()))
+    client.data = b"<html>Login</html>"
+    with pytest.raises(ParseError, match="Invalid portal PDF"):
+        asyncio.run(fetch(set()))
