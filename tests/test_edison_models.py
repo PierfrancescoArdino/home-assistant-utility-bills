@@ -94,3 +94,18 @@ def test_invoice_format_and_supply_diagnostics():
     assert result["formats"]["due"] == {"iso_space_datetime": 1, "missing": 1}
     assert result["date_shapes"]["paid"] == {"AAAAAAA-AAAAA": 1, "missing": 1}
     assert "private" not in json.dumps(result)
+
+
+def test_compact_calendar_and_decimal_parsing():
+    from decimal import Decimal
+    assert models.compact_date_report(["20261201", "20261231", "00000000"]) == {
+        "valid_calendar_values": 2, "missing_or_zero": 1,
+        "invalid_or_other": 0, "ambiguous_values": 0,
+        "candidate_counts": {"YYYYMMDD": 2}, "common_layouts": ["YYYYMMDD"],
+    }
+    assert set(models.compact_date_candidates("01022026")) == {"DDMMYYYY", "MMDDYYYY"}
+    assert models.compact_date_candidates("20260230") == {}
+    assert models.decimal_value("12.34", 2) == Decimal("12.34")
+    assert models.decimal_value("-10.5", 1) == Decimal("-10.5")
+    assert models.decimal_value("1.234", 2) is None
+    assert models.decimal_value("1,23", 2) is None
