@@ -487,7 +487,7 @@ def learned_wallet_click(page, target, label, recipe):
         if (!Number.isFinite(recipe.x) || !Number.isFinite(recipe.y) ||
             recipe.x < 0 || recipe.x > 1 || recipe.y < 0 || recipe.y > 1) return null;
         const link = node.closest('a[href]');
-        if (link && !['https://www.edisonenergia.it', 'https://edisonenergia.it'].includes(new URL(link.href).origin)) return null;
+        if (link && new URL(link.href).origin !== location.origin) return null;
         const rect = node.getBoundingClientRect();
         const x = rect.left + rect.width * recipe.x, y = rect.top + rect.height * recipe.y;
         const hit = document.elementFromPoint(x, y);
