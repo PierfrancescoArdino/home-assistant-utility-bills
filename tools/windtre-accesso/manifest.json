@@ -1,10 +1,32 @@
 {
   "manifest_version": 3,
-  "name": "Bollette · prova accesso WINDTRE",
-  "description": "Mostra le tappe del login sul tuo PC. Conserva solo metodo, percorso filtrato ed esito per la durata della prova.",
-  "version": "0.1.0",
-  "permissions": ["webRequest", "storage"],
-  "host_permissions": ["https://*.windtre.it/*", "https://*.windtrelucegas.it/*"],
-  "background": {"service_worker": "worker.js"},
-  "action": {"default_popup": "popup.html"}
+  "name": "Bollette · sincronizzazione WINDTRE",
+  "description": "Scarica le bollette dalla pagina WINDTRE aperta e mostra l’esito del rinnovo della sessione.",
+  "version": "0.2.0",
+  "permissions": [
+    "webRequest",
+    "storage",
+    "downloads",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.windtre.it/*",
+    "https://*.windtrelucegas.it/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://my.windtrelucegas.it/*"
+      ],
+      "js": [
+        "bollette.js"
+      ]
+    }
+  ]
 }

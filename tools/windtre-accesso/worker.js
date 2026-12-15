@@ -28,11 +28,112 @@ chrome.webRequest.onBeforeRedirect.addListener(record,filter);
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(sender.id!==chrome.runtime.id)return;
   enqueue(async()=>{
+    if(msg==='sync-on'||msg==='sync-off')await configureSync(msg==='sync-on');
     if(msg==='start')await chrome.storage.session.set({active:true,rows:[]});
     if(msg==='stop')await chrome.storage.session.set({active:false});
     if(msg==='clear')await chrome.storage.session.clear();
     const s=await chrome.storage.session.get(['active','rows']);
-    reply({active:!!s.active,rows:s.rows||[]});
+    reply({active:!!s.active,rows:s.rows||[],...await chrome.storage.local.get(["syncStatus","refresh"])});
   }).catch(()=>reply({error:true}));
   return true;
+});
+
+// Observe the grant label and HTTP outcome. Only the timestamp and outcome persist.
+const tokenFilter={urls:['https://apigw.windtre.it/oauth2/token'],types:['xmlhttprequest']};
+chrome.webRequest.onBeforeRequest.addListener(e=>{
+  if(e.method==='POST' && e.requestBody?.formData?.grant_type?.[0]==='refresh_token'){
+    enqueue(()=>chrome.storage.session.set({['refresh-'+e.requestId]:true}));
+  }
+},tokenFilter,['requestBody']);
+async function finishRefresh(e){
+  const key='refresh-'+e.requestId;
+  if(!(await chrome.storage.session.get(key))[key])return;
+  await chrome.storage.session.remove(key);
+  await chrome.storage.local.set({refresh:{at:Date.now(),status:e.statusCode||0}});
+}
+chrome.webRequest.onCompleted.addListener(e=>enqueue(()=>finishRefresh(e)),tokenFilter);
+chrome.webRequest.onErrorOccurred.addListener(e=>enqueue(()=>finishRefresh(e)),tokenFilter);
+
+async function status(text){await chrome.storage.local.set({syncStatus:text});}
+async function scan(){
+  const {tabId,page,pending}=await chrome.storage.session.get(['tabId','page','pending']);
+  if(!tabId)return;
+  if(pending && Date.now()-pending.at<120000)return;
+  if(pending){
+    await chrome.storage.session.remove(['pending','tabId']);
+    return status('Download senza conferma. Controlla Chrome, poi riattiva la sincronizzazione.');
+  }
+  const tab=await chrome.tabs.get(tabId).catch(()=>null);
+  if(!tab||tab.url!==page){
+    await chrome.storage.session.remove('tabId');
+    return status('Scheda chiusa o accesso scaduto. Accedi e riattiva dalla pagina Bollette.');
+  }
+  const numbers=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>[]);
+  const done=await chrome.storage.local.get(null);
+  const number=numbers.find(n=>!done['saved-'+n]);
+  if(!number)return status(numbers.length?'Pagina controllata. Tutte le bollette visibili sono già scaricate.':'Apri il gruppo della fornitura per rendere visibili i pulsanti Scarica.');
+  await chrome.storage.session.set({pending:{number,at:Date.now()}});
+  await chrome.alarms.create('bill-timeout',{delayInMinutes:2.1});
+  const clicked=await chrome.tabs.sendMessage(tabId,{action:'download',number}).catch(()=>false);
+  if(!clicked)await chrome.storage.session.remove('pending');
+  await status(clicked?'In attesa del PDF da WINDTRE.':'La pagina è cambiata. Riprovare.');
+}
+async function configureSync(start){
+  if(!start){
+    await chrome.storage.session.remove(['tabId','pending']);
+    await chrome.alarms.clear('bills');
+    return status('Sincronizzazione ferma.');
+  }
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  if(!tab?.url?.startsWith('https://my.windtrelucegas.it/'))return status('Apri Visualizza bollette nel portale Energia.');
+  const numbers=await chrome.tabs.sendMessage(tab.id,{action:'list'}).catch(()=>[]);
+  if(!numbers.length)return status('Apri Bollette ed espandi una fornitura. Se hai appena installato l’estensione, ricarica la pagina.');
+  await chrome.storage.session.set({tabId:tab.id,page:tab.url});
+  await chrome.alarms.create('bills',{periodInMinutes:360});
+  await scan();
+}
+chrome.alarms.onAlarm.addListener(a=>{
+  if(a.name==='bill-timeout'){enqueue(async()=>{if((await chrome.storage.session.get('pending')).pending)await scan();});return;}
+  if(a.name!=='bills')return;
+  enqueue(async()=>{
+    const s=await chrome.storage.session.get(['tabId','page','pending']);
+    if(!s.tabId)return;
+    const tab=await chrome.tabs.get(s.tabId).catch(()=>null);
+    if(!s.pending && tab?.url===s.page)await chrome.tabs.reload(s.tabId);
+    else await scan();
+  });
+});
+chrome.tabs.onUpdated.addListener((id,change)=>{
+  if(change.status==='complete')enqueue(async()=>{
+    if((await chrome.storage.session.get('tabId')).tabId===id)await scan();
+  });
+});
+function portalPDF(item){
+  if(!/\.pdf$/i.test(item.filename))return false;
+  try{return [item.url,item.finalUrl].some(s=>s && new URL(s).origin==='https://my.windtrelucegas.it');}
+  catch{return false;}
+}
+chrome.downloads.onDeterminingFilename.addListener((item,suggest)=>{
+  if(!portalPDF(item))return;
+  enqueue(async()=>{
+    const {pending}=await chrome.storage.session.get('pending');
+    if(!pending||pending.downloadId!=null||Date.now()-pending.at>120000){suggest();return;}
+    await chrome.storage.session.set({pending:{...pending,downloadId:item.id}});
+    suggest({filename:'windtre-'+pending.number+'.pdf',conflictAction:'uniquify'});
+  }).catch(()=>suggest());
+  return true;
+});
+chrome.downloads.onChanged.addListener(delta=>{
+  if(!['complete','interrupted'].includes(delta.state?.current))return;
+  enqueue(async()=>{
+    const {pending}=await chrome.storage.session.get('pending');
+    if(pending?.downloadId!==delta.id)return;
+    await chrome.storage.session.remove('pending');
+    if(delta.state.current==='interrupted'){
+      await chrome.storage.session.remove('tabId');
+      return status('Download interrotto. Verifica la cartella e riattiva.');
+    }
+    await chrome.storage.local.set({['saved-'+pending.number]:true});
+    await scan();
+  });
 });
