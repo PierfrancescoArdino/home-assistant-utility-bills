@@ -272,6 +272,12 @@ def wallet_history(page):
 
 def wallet_control(header, label):
     """Find a visible PDF control in the same single-invoice accordion."""
+    component = header.locator("xpath=ancestor::app-bill-contract[1]")
+    if component.count() == 1:
+        if len(visible_texts(component, "Bolletta")) != 1 or visible_texts(component, "Da pagare"):
+            return None
+        controls = visible_texts(component, label)
+        return controls[0] if len(controls) == 1 else None
     for level in range(1, 12):
         scope = header.locator(f"xpath=ancestor::*[{level}]")
         if scope.count() != 1:
@@ -284,6 +290,58 @@ def wallet_control(header, label):
         if len(controls) > 1:
             break
     return None
+
+
+def expand_wallet_row(page, header):
+    """Use the verified Edison row structure; never click outside its header."""
+    component = header.locator("xpath=ancestor::app-bill-contract[1]")
+    if component.count() != 1:
+        # Legacy semantic button markup, e.g. synthetic portal fixtures.
+        if header.evaluate("(el) => el.tagName === 'BUTTON' || el.getAttribute('role') === 'button'"):
+            header.click(timeout=10000)
+            return True
+        return False
+    if len(visible_texts(component, "Bolletta")) != 1 or visible_texts(component, "Da pagare"):
+        return False
+    header.scroll_into_view_if_needed(timeout=10000)
+    point = header.evaluate("""el => {
+        const card = el.closest('app-bill-contract');
+        if (!card) return null;
+        // Diagnostic: the title is nested in four divs inside the div
+        // which also owns the expanded details. Only the header branch
+        // (level four) may contain the expansion control.
+        let row = el;
+        for (let i = 0; i < 4; i++) {
+            row = row.parentElement;
+            if (!row || row.tagName !== 'DIV' || row === card) return null;
+        }
+        if (!card.contains(row)) return null;
+        const r = row.getBoundingClientRect();
+        const title = el.getBoundingClientRect();
+        if (r.width < 200 || r.height < 12 || r.right > innerWidth + 1) return null;
+        const y = title.top + title.height / 2;
+        if (y < r.top || y > r.bottom || y < 0 || y >= innerHeight) return null;
+        // Prefer an actual arrow-like node; otherwise accept only a blank
+        // hit target at the observed right-edge position, not a text/link
+        // control such as payment or document actions.
+        for (const inset of [24, 18, 30, 12, 36]) {
+            const x = r.right - inset;
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !row.contains(hit) || hit === row || !card.contains(hit)) continue;
+            const actionable = hit.closest('a,button,[role=button],input');
+            if (actionable && (!row.contains(actionable) ||
+                actionable.matches('a[href],input') ||
+                (actionable.textContent || '').trim())) continue;
+            const text = (hit.textContent || '').trim();
+            if (text && !/^[\\u2303\\u2304\\u25b2\\u25bc\\u25b4\\u25be\\u2039\\u203a\\u276e\\u276f]+$/.test(text)) continue;
+            return {x, y};
+        }
+        return null;
+    }""")
+    if point is None:
+        return False
+    page.mouse.click(point["x"], point["y"])
+    return True
 
 
 def wallet_structure(page):
@@ -350,7 +408,9 @@ def download_wallet_invoices(page, capture, label, details):
         header = headers[index]
         target = wallet_control(header, label)
         if target is None:
-            header.click(timeout=10000)
+            if not expand_wallet_row(page, header):
+                details["reason"] = "expansion_control_not_identified"
+                return "check_layout"
             details["expanded"] += 1
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -521,6 +581,19 @@ def main():
                         capture.last_data_activity = time.monotonic()
                         page.goto(url, wait_until="domcontentloaded", timeout=45000)
                         page_state = wait_for_data(page, capture, previous_count)
+                        # The wallet can render history without a newly classified
+                        # API response (e.g. cached data). Keep the JSON state
+                        # separate from whether invoice controls are available.
+                        is_wallet = on_portal(page.url) and urlsplit(page.url).path.rstrip("/") == "/my-edison/e-wallet"
+                        if is_wallet and page_state != "auth_required":
+                            deadline = time.monotonic() + 10
+                            while time.monotonic() < deadline:
+                                if capture.denied or auth_required(page):
+                                    page_state = "auth_required"
+                                    break
+                                if wallet_history(page) is not None:
+                                    break
+                                page.wait_for_timeout(250)
                         delta = {k: len(v) - before.get(k, 0)
                                  for k, v in capture.records.items()
                                  if len(v) > before.get(k, 0)}
@@ -537,10 +610,11 @@ def main():
                         if delta.get("bills") and page_state == "ok":
                             report["download_controls"] = download_controls(page)
                         # Only attempt explicit invoice controls on a settled bill page.
-                        if (args.download_label and page_state == "ok"
-                                and ((args.download_label in WALLET_LABELS
-                                      and urlsplit(page.url).path.rstrip("/") == "/my-edison/e-wallet")
-                                     or (args.download_label not in WALLET_LABELS and delta.get("bills")))):
+                        if (args.download_label and page_state != "auth_required"
+                                and ((args.download_label in WALLET_LABELS and is_wallet
+                                      and report.get("history_rows", 0))
+                                     or (args.download_label not in WALLET_LABELS
+                                         and page_state == "ok" and delta.get("bills")))):
                             details = {}
                             report["download_details"] = details
                             result = download_invoices(page, capture, args.download_label, details)
