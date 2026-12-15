@@ -66,3 +66,45 @@ def test_capture(tmp_path):
     denied.status = 401
     capture.response(denied)
     assert capture.denied
+
+
+def test_wait_for_late_data(tmp_path, monkeypatch):
+    capture = edison.Capture(tmp_path)
+    clock = [100.0]
+    monkeypatch.setattr(edison.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(edison, "auth_required", lambda page: False)
+    capture.last_data_activity = clock[0]
+
+    class Page:
+        def wait_for_timeout(self, ms):
+            clock[0] += ms / 1000
+            elapsed = clock[0] - 100
+            if elapsed >= 1 and "contracts" not in capture.records:
+                capture.records["contracts"] = [{}]
+                capture.last_data_activity = clock[0]
+            if elapsed >= 9 and "bills" not in capture.records:
+                capture.records["bills"] = [{}]
+                capture.last_data_activity = clock[0]
+
+    assert edison.wait_for_data(Page(), capture, 0) == "ok"
+    assert clock[0] >= 114
+    assert "bills" in capture.records
+
+
+def test_wait_without_data(tmp_path, monkeypatch):
+    capture = edison.Capture(tmp_path)
+    clock = [100.0]
+    monkeypatch.setattr(edison.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(edison, "auth_required", lambda page: False)
+
+    class Page:
+        def wait_for_timeout(self, ms):
+            clock[0] += ms / 1000
+
+    assert edison.wait_for_data(Page(), capture, 0, seconds=2) == "check_layout"
+
+
+def test_wait_stops_on_auth(tmp_path, monkeypatch):
+    capture = edison.Capture(tmp_path)
+    monkeypatch.setattr(edison, "auth_required", lambda page: True)
+    assert edison.wait_for_data(object(), capture, 0) == "auth_required"
