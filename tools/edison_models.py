@@ -1,8 +1,8 @@
-"""Transport-independent models for observed Edison contract payloads.
+"""Transport-independent models for observed Edison contract and invoice payloads.
 
-Only the observed top-level contratti list is interpreted. No endpoint,
-authentication method, invoice structure or status values are assumed.
-Running this module prints counts only, never contract identifiers.
+Only observed field names are interpreted. Dates, amounts, consumption and
+status strings are retained until their exact formats and units are verified.
+Running this module prints counts and fixed format labels only.
 """
 from __future__ import annotations
 
@@ -36,7 +36,9 @@ class Contract:
 
 def normalized_fields(record):
     """Match the observed field names without guessing aliases."""
-    known = {"contratti", "codicecontratto", "pod", "pdr", "stato"}
+    known = {"contratti", "codicecontratto", "pod", "pdr", "stato",
+             "bollette", "numerobolletta", "importototale", "consumo",
+             "dataemissione", "datascadenza", "datapagamento", "statobolletta"}
     fields = {}
     for key, value in record.items():
         name = re.sub(r"[_\- ]", "", str(key)).lower()
@@ -131,6 +133,125 @@ def extract_contracts(capture):
                           repeated, len(conflict_ids))
 
 
+@dataclass(frozen=True)
+class Invoice:
+    number: str
+    amount_raw: str | None
+    consumption_raw: str | None
+    issued_raw: str | None
+    due_raw: str | None
+    paid_raw: str | None
+    status_raw: str | None
+    contract_id: str | None
+
+
+def parse_invoice(record):
+    if not isinstance(record, dict):
+        raise ValueError("Expected invoice object")
+    fields = normalized_fields(record)
+    number = optional_text(fields.get("numerobolletta"))
+    if number is None:
+        raise ValueError("Missing invoice number")
+    return Invoice(number, optional_text(fields.get("importototale")),
+                   optional_text(fields.get("consumo")),
+                   optional_text(fields.get("dataemissione")),
+                   optional_text(fields.get("datascadenza")),
+                   optional_text(fields.get("datapagamento")),
+                   optional_text(fields.get("statobolletta")),
+                   optional_text(fields.get("codicecontratto")))
+
+
+def number_format(value):
+    """Recognize syntax, not a numeric value or an inferred decimal convention."""
+    if value is None:
+        return "missing"
+    text = value.strip()
+    if re.fullmatch(r"[+-]?[0-9]+", text):
+        return "integer"
+    if re.fullmatch(r"[+-]?[0-9]+,[0-9]+", text):
+        return "comma_separator"
+    if re.fullmatch(r"[+-]?[0-9]+\\.[0-9]+", text):
+        return "dot_separator"
+    if re.fullmatch(r"[+-]?[0-9]{1,3}(?:\\.[0-9]{3})+,[0-9]+", text):
+        return "grouped_dot_comma"
+    if re.fullmatch(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+\\.[0-9]+", text):
+        return "grouped_comma_dot"
+    if re.fullmatch(r"[+-]?[0-9., ]+\\s*(?:€|EUR|kWh|Smc)", text, re.I):
+        return "number_with_known_unit"
+    if re.fullmatch(r"(?:€|EUR)\\s*[+-]?[0-9., ]+", text, re.I):
+        return "currency_prefix"
+    if text in {"-", "--"}:
+        return "placeholder"
+    return "other"
+
+
+def date_format(value):
+    if value is None:
+        return "missing"
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return "iso_date"
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9: .+Z-]+", value):
+        return "iso_datetime"
+    if re.fullmatch(r"[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}", value):
+        return "slash_date"
+    if re.fullmatch(r"[0-9]{1,2}-[0-9]{1,2}-[0-9]{4}", value):
+        return "dash_date"
+    if value in {"-", "--"}:
+        return "placeholder"
+    return "other"
+
+
+@dataclass
+class InvoiceResult:
+    invoices: list[Invoice]
+    lists: int
+    rows: int
+    invalid: int
+
+    def summary(self):
+        # Never reconcile, deduplicate or aggregate invoices here.
+        return {
+            "invoice_lists": self.lists,
+            "invoice_rows": self.rows,
+            "valid_invoice_observations": len(self.invoices),
+            "invalid_rows": self.invalid,
+            "observations_with_contract_code": sum(i.contract_id is not None for i in self.invoices),
+            "formats": {
+                "amount": dict(Counter(number_format(i.amount_raw) for i in self.invoices)),
+                "consumption": dict(Counter(number_format(i.consumption_raw) for i in self.invoices)),
+                "issued": dict(Counter(date_format(i.issued_raw) for i in self.invoices)),
+                "due": dict(Counter(date_format(i.due_raw) for i in self.invoices)),
+                "paid": dict(Counter(date_format(i.paid_raw) for i in self.invoices)),
+            },
+        }
+
+
+def extract_invoices(capture):
+    """Keep every observed invoice row, including repeated portal observations."""
+    if not isinstance(capture, dict) or not isinstance(capture.get("bills", []), list):
+        raise ValueError("Invalid invoice capture")
+    invoices = []
+    lists = rows = invalid = 0
+    for response in capture.get("bills", []):
+        if not isinstance(response, dict):
+            continue
+        try:
+            values = normalized_fields(response).get("bollette")
+        except ValueError:
+            invalid += 1
+            continue
+        if not isinstance(values, list):
+            continue
+        lists += 1
+        for record in values:
+            rows += 1
+            try:
+                invoices.append(parse_invoice(record))
+            except ValueError:
+                invalid += 1
+    return InvoiceResult(invoices, lists, rows, invalid)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -144,7 +265,8 @@ def main():
             if path.stat().st_size > MAX_BYTES:
                 raise ValueError("Too large")
             capture = json.loads(path.read_text(encoding="utf-8"))
-            output[filename] = extract_contracts(capture).summary()
+            output[filename] = {"contracts": extract_contracts(capture).summary(),
+                                "invoices": extract_invoices(capture).summary()}
         except (OSError, ValueError, RecursionError):
             output[filename] = {"error": "invalid_capture"}
     print(json.dumps(output, indent=2))
