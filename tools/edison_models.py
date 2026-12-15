@@ -170,15 +170,15 @@ def number_format(value):
         return "integer"
     if re.fullmatch(r"[+-]?[0-9]+,[0-9]+", text):
         return "comma_separator"
-    if re.fullmatch(r"[+-]?[0-9]+\\.[0-9]+", text):
+    if re.fullmatch(r"[+-]?[0-9]+\.[0-9]+", text):
         return "dot_separator"
-    if re.fullmatch(r"[+-]?[0-9]{1,3}(?:\\.[0-9]{3})+,[0-9]+", text):
+    if re.fullmatch(r"[+-]?[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]+", text):
         return "grouped_dot_comma"
-    if re.fullmatch(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+\\.[0-9]+", text):
+    if re.fullmatch(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+\.[0-9]+", text):
         return "grouped_comma_dot"
-    if re.fullmatch(r"[+-]?[0-9., ]+\\s*(?:€|EUR|kWh|Smc)", text, re.I):
+    if re.fullmatch(r"[+-]?[0-9., ]+\s*(?:€|EUR|kWh|Smc)", text, re.I):
         return "number_with_known_unit"
-    if re.fullmatch(r"(?:€|EUR)\\s*[+-]?[0-9., ]+", text, re.I):
+    if re.fullmatch(r"(?:€|EUR)\s*[+-]?[0-9., ]+", text, re.I):
         return "currency_prefix"
     if text in {"-", "--"}:
         return "placeholder"
