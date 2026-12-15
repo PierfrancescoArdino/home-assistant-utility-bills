@@ -113,6 +113,20 @@ class Capture:
         self.pages_recorded = 0
         self.page_results = []
         self.last_data_activity = time.monotonic()
+        self.document_probe = None
+
+    def start_document_probe(self):
+        self.document_probe = Counter()
+        return self.pdf_count
+
+    def finish_document_probe(self):
+        result = dict(self.document_probe or {})
+        self.document_probe = None
+        return result
+
+    def observe_page(self, page):
+        if self.document_probe is not None:
+            self.document_probe["new_pages"] += 1
 
     def response(self, response):
         method = response.request.method
@@ -120,6 +134,25 @@ class Capture:
             return
         kind = category(response.url, method)
         mime = response.headers.get('content-type', '').lower()
+        if self.document_probe is not None:
+            mime_type = ("pdf" if "application/pdf" in mime else
+                         "json" if "json" in mime else
+                         "binary" if "octet-stream" in mime else "other")
+            if getattr(response.request, 'resource_type', '') in ('xhr', 'fetch', 'document') or mime_type == "pdf":
+                self.document_probe[f"{method}:{response.status}:{mime_type}"] += 1
+            if response.status in (401, 403, 429) and "bolletta" in urlsplit(response.url).path.lower().split("/"):
+                self.denied = True
+            # An inline PDF returned by the official site during the explicit
+            # invoice action is also an original document. Never replay requests.
+            if response.status == 200 and mime_type == "pdf":
+                try:
+                    if int(response.headers.get("content-length", "0")) <= MAX_BYTES:
+                        raw = response.body()
+                        save_pdf(self.inbox, raw)
+                        self.pdf_count += 1
+                        self.document_probe["inline_pdf_saved"] += 1
+                except Exception:
+                    self.document_probe["inline_pdf_unavailable"] += 1
         if getattr(response.request, 'resource_type', '') in ('xhr', 'fetch') or kind:
             self.network[f'{method}:{response.status}'] += 1
             if method == 'GET' and ('json' in mime or kind):
@@ -148,11 +181,18 @@ class Capture:
             self.errors += 1
 
     def download(self, download):
+        probe = self.document_probe
+        if probe is not None:
+            probe["download_events"] += 1
         try:
             source = download.url.removeprefix("blob:")
             if not on_portal(source) or not on_portal(download.page.url):
+                if probe is not None:
+                    probe["download_origin_rejected"] += 1
                 return
             if download.failure() is not None:
+                if probe is not None:
+                    probe["download_failed"] += 1
                 self.errors += 1
                 return
             path = download.path()
@@ -161,7 +201,15 @@ class Capture:
                 if data.startswith(b"%PDF-"):
                     save_pdf(self.inbox, data)
                     self.pdf_count += 1
+                    if probe is not None:
+                        probe["download_saved"] += 1
+                elif probe is not None:
+                    probe["download_not_pdf"] += 1
+            elif probe is not None:
+                probe["download_path_unavailable"] += 1
         except Exception:
+            if probe is not None:
+                probe["download_exception"] += 1
             self.errors += 1
 
     def summary(self):
@@ -430,14 +478,17 @@ def download_wallet_invoices(page, capture, label, details):
         if href.startswith(("http://", "https://")) and not on_portal(href):
             details["reason"] = "external_download_link"
             return "check_layout"
-        before = capture.pdf_count
-        target.click(timeout=10000)
-        details["clicked"] += 1
-        deadline = time.monotonic() + 15
-        while capture.pdf_count == before and time.monotonic() < deadline:
-            if capture.denied or auth_required(page):
-                return "auth_required"
-            page.wait_for_timeout(200)
+        before = capture.start_document_probe()
+        try:
+            target.click(timeout=10000)
+            details["clicked"] += 1
+            deadline = time.monotonic() + 20
+            while capture.pdf_count == before and time.monotonic() < deadline:
+                if capture.denied or auth_required(page):
+                    return "auth_required"
+                page.wait_for_timeout(200)
+        finally:
+            details.setdefault("document_attempts", []).append(capture.finish_document_probe())
         if capture.pdf_count == before:
             details["reason"] = "no_pdf_download_event"
             return "check_layout"
@@ -496,7 +547,7 @@ def download_invoices(page, capture, label, details=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["setup", "sync", "inspect-wallet"])
+    parser.add_argument("command", choices=["setup", "sync", "inspect-wallet", "inspect-download"])
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--inbox", type=Path, required=True)
@@ -521,12 +572,29 @@ def main():
             try:
                 browser.on("response", capture.response)
                 def attach(page):
+                    capture.observe_page(page)
                     page.on("download", capture.download)
                 browser.on("page", attach)
                 for page in browser.pages:
                     attach(page)
                 page = browser.pages[0] if browser.pages else browser.new_page()
-                if args.command == "inspect-wallet":
+                if args.command == "inspect-download":
+                    page.goto("https://www.edisonenergia.it/my-edison/e-wallet", wait_until="domcontentloaded", timeout=45000)
+                    interactive_input(browser, "Espandi la prima bolletta nello storico, poi premi Invio SENZA scaricare: ")
+                    if capture.denied or auth_required(page):
+                        state = "auth_required"
+                    else:
+                        before = capture.start_document_probe()
+                        try:
+                            interactive_input(browser, "Clicca manualmente Bolletta sintetica, attendi il download, poi premi Invio: ")
+                            page.wait_for_timeout(3000)
+                        finally:
+                            report = capture.finish_document_probe()
+                        report["pdf_count"] = capture.pdf_count - before
+                        write_json(args.data_dir / "download-probe.json", report)
+                        print(json.dumps(report, ensure_ascii=False))
+                        state = "auth_required" if capture.denied else ("ok" if report["pdf_count"] else "check_layout")
+                elif args.command == "inspect-wallet":
                     page.goto("https://www.edisonenergia.it/my-edison/e-wallet", wait_until="domcontentloaded", timeout=45000)
                     interactive_input(browser, "Attendi la lista delle bollette chiuse, poi premi Invio: ")
                     page.wait_for_timeout(1000)
@@ -639,7 +707,7 @@ def main():
         # Never log exception messages containing URLs, identifiers or credentials.
         print("Edison connector:", type(exc).__name__)
         state = "error"
-    if capture.records and args.command != "inspect-wallet":
+    if capture.records and args.command not in ("inspect-wallet", "inspect-download"):
         filename = "last-capture.json" if state == "ok" else "partial-capture.json"
         write_json(args.data_dir / filename, capture.records)
     status = {"state": state, "checked": time.time(), **capture.summary()}
