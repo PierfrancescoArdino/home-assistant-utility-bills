@@ -11,7 +11,7 @@ textarea{background:#f7faf9;border:1px solid #b5cfc8;padding:12px;width:100%;bor
 button,input::file-selector-button{background:#056450;color:white;padding:10px 16px;border:0;border-radius:8px;cursor:pointer;margin:4px}
 </style>
 <main><small>BOLLETTE · WINDTRE / EDISON / MYAQP</small>
-<h1>Acquisizione locale · versione 2</h1>
+<h1>Acquisizione locale · versione 3</h1>
 <p>Apri questo file sul tuo computer. L’analisi avviene in memoria, senza connessioni di rete. Puoi riutilizzare il file HAR precedente. I dati privati sono parziali e possono contenere duplicati. Non condividere il JSON o i PDF.</p>
 <ol><li>Dopo l’accesso apri DevTools → Network, avvia la registrazione e svuota l’elenco.</li>
 <li>Apri forniture, bollette e storico letture. Scarica una bolletta e torna qui dopo aver esportato il file HAR sanificato.</li>
@@ -85,18 +85,20 @@ function inputShape(req){
  try{return ' | input '+shape(JSON.parse(p.text));}catch{return ' | input non JSON';}
 }
 // Keep only explicitly selected business fields for the private local file.
-const exportFields=new Set('pod pdr contractNumber contractCode contractId supplyId supplyType commodity billId billNumber invoiceNumber invoiceId documentId documentNumber issueDate paymentStatus totalAmount dueDate expiryDate expirationDate paymentDate amountDue billingPeriod periodStart periodEnd date startDate endDate month year referenceDate referenceMonth referenceYear readingDate readingType consumptionDate consumptionType unit measureUnit f1 f2 f3 kwh smc'.split(' '));
+const exportFields=new Set('pod pdr contractNumber contractCode contractId supplyId supplyType commodity billId billNumber invoiceNumber invoiceId documentId documentNumber issueDate paymentStatus residualAmount totalAmount status dueDate expiryDate expirationDate paymentDate amountDue billingPeriod periodStart periodEnd date startDate endDate month year referenceDate referenceMonth referenceYear readingDate readingType consumptionDate consumptionType unit measureUnit f1 f2 f3 kwh smc'.split(' '));
 function extractRow(obj,group){
  const row=Object.create(null);
  for(const [key,value] of Object.entries(obj)){
   const label=safeKey(key);
   if(!exportFields.has(label)||value===null)continue;
+  // In supply details documentNumber can refer to an identity document.
+  if(label==='documentNumber' && group!=='bill')continue;
   if(typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean'||
     (typeof value==='string'&&value.length<=80&&/^[\p{L}\d .,:+_\/-]+$/u.test(value)))row[label]=value;
  }
  if(group==='bill'||group==='unpaid')return 'totalAmount' in row&&('issueDate' in row||'paymentStatus' in row)?row:null;
  if(group==='reading'||group==='consumption')return ['f1','f2','f3','smc','kwh'].some(k=>k in row)?row:null;
- if(group==='supply'||group==='contracts')return row.pod||row.pdr||row.contractId||row.contractCode?row:null;
+ if(group==='supply'||group==='contracts')return row.pod||row.pdr||row.contractId||row.contractCode||row.contractNumber?row:null;
  return null;
 }
 
@@ -151,7 +153,13 @@ function analyze(har){
     if(group){
      structure=shape(parsed);
      formats.add('JSON');
-     if(rows.length)batches.push({group,supply,rows});
+     const section=parsed?.body;
+     const records=group==='contracts'?section?.contracts:section?.result;
+     const listGroups=['contracts','bill','unpaid','reading','consumption'];
+     if(listGroups.includes(group)&&Array.isArray(records)){
+      const selected=records.filter(r=>r&&typeof r==='object').map(r=>extractRow(r,group)).filter(Boolean);
+      batches.push({group,supply,rows:selected,sourceCount:records.length});
+     }else if(rows.length)batches.push({group,supply,rows});
     }
     if(fields.size||formats.size)formats.add('JSON');
    }

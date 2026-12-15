@@ -56,3 +56,14 @@ assert.equal(w.batches[4].rows[0].f1,213);
 assert.equal(w.batches[1].supply,w.batches[4].supply);
 assert.doesNotMatch(JSON.stringify(w.batches),/PRIVATE/);
 console.log('WINDTRE OK');
+const observed=analyze({log:{entries:[
+ wind('customer/contract',{body:{contracts:[{contractNumber:'00031',commodity:'sample',status:'sample'}]}}),
+ wind(base,{body:{detail:{contractNumber:'00031',pdr:'00001',documentNumber:'PERSONAL'}}}),
+ wind(base+'/bill',{body:{result:[{issueDate:'2026-10-01',expiryDate:'2026-11-01',totalAmount:70,residualAmount:0,paymentStatus:'sample'}]}}),
+ wind('customer/unpaid',{body:{result:[]}})
+]}});
+assert.equal(observed.batches[0].rows[0].contractNumber,'00031');
+assert.equal(observed.batches[1].rows[0].pdr,'00001');
+assert.equal(observed.batches[2].rows[0].residualAmount,0);
+assert.deepEqual(observed.batches[3].rows,[]);
+assert.doesNotMatch(JSON.stringify(observed.batches),/PERSONAL/);
