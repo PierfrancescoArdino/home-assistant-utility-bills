@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bollette · Verifica locale dei portali</title>
+<style>
+body{font:16px/1.55 system-ui;color:#162f39;background:#f1f6f5;margin:6vh auto;padding:0 20px;max-width:740px}
+main{background:white;border:1px solid #d6e4df;border-radius:20px;padding:clamp(16px,4vw,36px)}
+h1{font-size:1.75rem;line-height:1.2}small,b{color:#006450}input,textarea,button{font:inherit;max-width:100%;box-sizing:border-box}
+textarea{background:#f7faf9;border:1px solid #b5cfc8;padding:12px;width:100%;border-radius:8px;font:14px/1.45 monospace}
+button,input::file-selector-button{background:#056450;color:white;padding:10px 16px;border:0;border-radius:8px;cursor:pointer;margin:4px}
+</style>
+<main><small>BOLLETTE · WINDTRE / EDISON / MYAQP</small>
+<h1>Verifica i dati disponibili sul portale</h1>
+<p>Apri questo file sul tuo computer. L’analisi avviene in memoria, senza connessioni di rete. Usa un solo portale alla volta.</p>
+<ol><li>Dopo l’accesso apri DevTools → Network, avvia la registrazione e svuota l’elenco.</li>
+<li>Apri forniture, bollette e storico letture. Scarica una bolletta e torna qui dopo aver esportato il file HAR sanificato.</li>
+<li>Seleziona il file qui sotto. Condividi solo il riepilogo, mai il file HAR.</li></ol>
+<input type="file" id="file" accept=".har,.json">
+<p role="status" id="status"></p>
+<section id="result" hidden><b>Riepilogo condivisibile</b>
+<textarea readonly rows="10" id="summary"></textarea>
+<button id="copy">Copia riepilogo</button>
+<p id="private"></p><div id="docs"></div></section>
+</main>
+<script>
+'use strict';
+const providers={WINDTRE:['windtrelucegas.it','windtre.it'],Edison:['edisonenergia.it','edison.it','myedison.it'],MyAQP:['aqp.it']};
+const names=('api v1 v2 v3 rest graphql web mobile portal customer customers clienti cliente account accounts forniture fornitura utilities utenza utenze service services supply supplies contract contracts contratto contratti dettaglio dettagli detail details list lista elenco get getbills getinvoices getcontracts bolletta bollette bills bill fattura fatture invoice invoices documents document documento documenti download scarica pdf file files storico history lettura letture readings reading misure misura consumi consumo consumption consumptions energy energia gas luce acqua pagamenti pagamenti payment payments stato statoPagamento paymentStatus status pagata paid unpaid dati data result results items content base64 pdfBase64 allegato pod pdr codicePod codicePdr numeroContratto codiceContratto idContratto contractId numeroFattura numeroBolletta invoiceNumber billNumber idFattura idBolletta invoiceId billId idDocumento documentId importo importoTotale importoDaPagare amount totalAmount totale total scadenza dataScadenza dueDate dataEmissione issueDate periodo periodoDal periodoAl period date startDate endDate mese anno month year f1 f2 f3 fascia1 fascia2 fascia3 consumoF1 consumoF2 consumoF3 kwh smc mc').split(' ');
+const known=new Map(names.map(n=>[n.toLowerCase(),n]));
+function classify(address){
+ const url=new URL(address);
+ if(url.protocol!=='https:'||url.username||url.password)return;
+ const provider=Object.keys(providers).find(k=>providers[k].some(d=>url.hostname===d||url.hostname.endsWith('.'+d)));
+ if(!provider||/(auth|token|password|login|session|oauth|otp|captcha|profil|identity|tracking|analytics)/i.test(url.pathname))return;
+ const segments=url.pathname.split('/').filter(Boolean).slice(0,12).map(x=>known.get(x.toLowerCase())||'*');
+ return {provider,path:'/'+segments.join('/')};
+}
+function analyze(har){
+ if(!Array.isArray(har?.log?.entries))throw Error();
+ const lines=new Set(),docs=new Set();
+ let matched=0;
+ for(const entry of har.log.entries){
+  try{
+   const method=entry.request.method, target=classify(entry.request.url);
+   if(!target||!['GET','POST'].includes(method)||entry.response.status!==200)continue;
+   matched++;
+   const c=entry.response.content;
+   if(!c?.text||typeof c.text!=='string'||c.text.length>21000000)continue;
+   const fields=new Set(),formats=new Set();
+   function pdf(s){
+    if(!s.startsWith('JVBERi0')||s.length>20000000)return;
+    const bin=atob(s);
+    if(bin.startsWith('%PDF-')&&bin.slice(-2048).includes('%%EOF')){
+     formats.add('PDF');if(docs.size<10)docs.add(s);
+    }
+   }
+   if(c.encoding==='base64')pdf(c.text);
+   if(!formats.size&&/json|text\/plain/i.test(c.mimeType)){
+    const body=c.encoding==='base64'?new TextDecoder().decode(Uint8Array.from(atob(c.text),ch=>ch.charCodeAt(0))):c.text;
+    let budget=12000;
+    function scan(obj,depth){
+     if(depth>10||--budget<0)return;
+     if(typeof obj==='string'){pdf(obj);return;}
+     if(!obj||typeof obj!=='object')return;
+     for(const key of Object.keys(obj)){
+      if(budget<0)break;
+      if(/token|password|cookie|secret|authorization|session|credential/i.test(key))continue;
+      const label=known.get(key.toLowerCase());
+      if(label)fields.add(label);
+      scan(obj[key],depth+1);
+     }
+    }
+    scan(JSON.parse(body),0);
+    if(fields.size||formats.size)formats.add('JSON');
+   }
+   if(formats.size)lines.add([target.provider,method,target.path,[...formats].sort().join('+'),[...fields].sort().join(', ')].join(' '));
+  }catch{continue;}
+ }
+ return {report:[...lines].sort().join('\n')||(matched?'Nessun dato riconosciuto nelle risposte disponibili.':'Nessuna risposta dei portali riconosciuta.'),docs};
+}
+const el=id=>document.getElementById(id);
+el('file').onchange=async e=>{
+ const file=e.target.files[0];el('result').hidden=true;el('docs').replaceChildren();el('summary').value='';
+ if(!file)return;
+ if(file.size>100*1024*1024){el('status').textContent='Oltre 100 MB. Ripeti la registrazione su una sola sezione.';return;}
+ el('file').disabled=true;
+ try{
+  const {report,docs}=analyze(JSON.parse(await file.text()));
+  el('summary').value=report;el('result').hidden=false;
+  el('status').textContent='Analisi completata. Controlla il riepilogo prima di copiarlo.';
+  el('private').textContent=docs.size?'Documenti privati rilevati. Verifica che siano bollette prima di importarli.':'Nessun PDF incorporato rilevato. Chrome può salvare il download separatamente.';
+  let i=0;
+  for(const data of docs){
+   const b=document.createElement('button'),n=++i;b.textContent='Salva PDF '+n;
+   b.onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/pdf'}));
+    a.download='documento-'+n+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+   };
+   el('docs').append(b);
+  }
+ }catch{el('status').textContent='File non leggibile. Seleziona un HAR esportato da Chrome.';}
+ finally{el('file').disabled=false;el('file').value='';}
+};
+el('copy').onclick=async()=>{
+ el('summary').select();
+ try{await navigator.clipboard.writeText(el('summary').value);el('status').textContent='Riepilogo copiato.';}
+ catch{el('status').textContent='Premi Ctrl+C per copiare il testo selezionato.';}
+};
+</script></html>
