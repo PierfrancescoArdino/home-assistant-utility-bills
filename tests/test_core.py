@@ -222,3 +222,28 @@ def test_scheduled_portal_poll(monkeypatch, tmp_path):
         assert db["source_health"]["account1"]["state"] == "ok"
         assert client.downloads == 2
     asyncio.run(check())
+
+
+def test_portal_summary_matches_pdf_without_settling_tenant(monkeypatch):
+    from dataclasses import replace
+    from utility_bills import portals
+    row = dict(windtre(SUBJECT, BODY), contract_id="IT001E00000001")
+    monkeypatch.setattr(portals, "parse_pdf", lambda pdf: row.copy())
+    bill = portals.RemoteBill(row["contract_id"], "electricity", row["number"],
+                              "doc", 10015, "2026-12-05", True)
+    pdf = b"%PDF-test"
+    for mismatch in (replace(bill, amount_cents=0), replace(bill, due="2026-12-06"),
+                     replace(bill, contract="3000000000")):
+        with pytest.raises(ParseError):
+            portals.validate_document("windtre", mismatch, pdf)
+    record = portals.validate_document("windtre", bill, pdf)
+    db = {"supplies": {}, "invoices": {}}
+    key = portals.store_bill(db, "portal", ("uid", record, pdf), lambda *_: "test.pdf")
+    saved = db["invoices"][key]
+    assert saved["portal_paid_at_import"] is True
+    assert saved["supplier_paid_cents"] is None
+    assert saved["status"] == "review" and saved["reimbursed_cents"] == 0
+    # An older bill deliberately removed from the ledger stays removed.
+    db["removed"] = {key: db["invoices"].pop(key)}
+    assert portals.store_bill(db, "portal", ("again", record, pdf), None) == key
+    assert not db["invoices"] and key in db["removed"]

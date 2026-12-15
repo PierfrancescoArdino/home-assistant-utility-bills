@@ -12,10 +12,13 @@ from .registry import normalize_contract
 
 @dataclass(frozen=True)
 class RemoteBill:
-    contract: str
+    contract: str  # Supply point (POD/PDR for energy), not the sales contract number.
     utility: str
     number: str
     document_id: str
+    amount_cents: int | None = None  # Original amount due, not outstanding balance.
+    due: str | None = None  # ISO date
+    supplier_paid: bool | None = None  # Observation only, never a reimbursement.
 
 
 class ReauthenticationRequired(Exception):
@@ -76,6 +79,13 @@ def validate_document(provider, bill, pdf):
             or normalize_contract(record["contract_id"]) != normalize_contract(bill.contract)
             or number(record["number"]) != number(bill.number)):
         raise ParseError("Portal and PDF identities disagree")
+    if (bill.amount_cents is not None
+            and record.get("due_cents", record["amount_cents"]) != bill.amount_cents):
+        raise ParseError("Portal and PDF amounts disagree")
+    if bill.due is not None and record["due"] != bill.due:
+        raise ParseError("Portal and PDF due dates disagree")
+    if type(bill.supplier_paid) is bool:
+        record["portal_paid_at_import"] = bill.supplier_paid
     return record
 
 
