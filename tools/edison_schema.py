@@ -37,6 +37,15 @@ payments payment pagamenti pagamento
 energy energia transport trasporto taxes imposte vat iva charges oneri
 page pageindex pagesize totalpages totalcount count size offset limit
 documents document documenti documento pdf synthetic detailed sintetica dettagliata
+esito messaggio error errore codiceerrore codiceesito risposta elenco dettaglio
+elencobollette elencofatture storicobollette storicofatture storicopagamenti
+numerodocumento codicedocumento iddocumento idbolletta idfattura numeroavviso
+importodocumento importobolletta importofattura importodapagare importopagato importoresiduo
+importocomplessivo importototaledocumento totalecomplessivo totalebolletta totalefattura
+ datadocumento datafattura databolletta dataemissionefattura dataemissionedocumento
+ datascadenzapagamento datafinecompetenza datainiziocompetenza dal al
+ periodofatturazione periododicompetenza datainiziofatturazione datafinefatturazione
+ consumofatturato consumototale totalconsumption statofattura statobolletta saldato
 """.split()
 KNOWN = {word.lower(): word for word in FIELDS}
 
