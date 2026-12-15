@@ -105,9 +105,17 @@ def edison_smoke():
       <article><button onclick="this.nextElementSibling.hidden = !this.nextElementSibling.hidden">Bolletta</button>
         <div><a href="/invoice/1" download="one.pdf">Bolletta sintetica</a>
         <a href="/invoice/detail/1" download="detail.pdf">Bolletta dettagliata</a></div></article>
-      <article><button onclick="this.nextElementSibling.hidden = !this.nextElementSibling.hidden">Bolletta</button>
-        <div hidden><a href="/invoice/2" download="two.pdf">Bolletta sintetica</a>
-        <a href="/invoice/detail/2" download="detail.pdf">Bolletta dettagliata</a></div></article>
+      <app-bill-contract style="display:block">
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;height:64px">
+            <div><div><div><a>Bolletta</a></div></div></div>
+            <i style="display:block;width:48px;height:40px"
+               onclick="this.parentElement.nextElementSibling.hidden = !this.parentElement.nextElementSibling.hidden"></i>
+          </div>
+          <div hidden><a href="/invoice/2" download="two.pdf">Bolletta sintetica</a>
+            <a href="/invoice/detail/2" download="detail.pdf">Bolletta dettagliata</a></div>
+        </div>
+      </app-bill-contract>
     </section></body></html>"""
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
