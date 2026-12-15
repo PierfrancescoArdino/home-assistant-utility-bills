@@ -1,7 +1,8 @@
 """Transport-independent models for observed Edison contract and invoice payloads.
 
-Only observed field names are interpreted. Dates, amounts, consumption and
-status strings are retained until their exact formats and units are verified.
+Only observed field names are interpreted. Decimal and YYYYMMDD formats are
+verified on live samples; raw values remain available. Units and status meanings
+are not inferred.
 Running this module prints counts and fixed format labels only.
 """
 from __future__ import annotations
@@ -150,6 +151,26 @@ class Invoice:
     pdr: str | None = None
     unit_raw: str | None = None
     currency_raw: str | None = None
+
+    @property
+    def amount(self) -> Decimal | None:
+        return decimal_value(self.amount_raw, 2)
+
+    @property
+    def consumption(self) -> Decimal | None:
+        return decimal_value(self.consumption_raw, 1)
+
+    @property
+    def issued(self) -> date | None:
+        return compact_date_candidates(self.issued_raw).get("YYYYMMDD")
+
+    @property
+    def due(self) -> date | None:
+        return compact_date_candidates(self.due_raw).get("YYYYMMDD")
+
+    @property
+    def paid(self) -> date | None:
+        return compact_date_candidates(self.paid_raw).get("YYYYMMDD")
 
 
 def metadata_text(fields, *names):
@@ -335,6 +356,10 @@ class InvoiceResult:
             "list_context_matches": dict(Counter(supply_match(c, self.contracts) for c in self.contexts)),
             "units": dict(Counter(unit_label(i.unit_raw) for i in self.invoices)),
             "currencies": dict(Counter(unit_label(i.currency_raw) for i in self.invoices)),
+            "normalized_dates": {
+                name: sum(getattr(i, name) is not None for i in self.invoices)
+                for name in ("issued", "due", "paid")
+            },
             "decimal_parseable": {
                 "amount": sum(decimal_value(i.amount_raw, 2) is not None for i in self.invoices),
                 "consumption": sum(decimal_value(i.consumption_raw, 1) is not None for i in self.invoices),
