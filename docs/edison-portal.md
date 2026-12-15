@@ -198,3 +198,22 @@ working browser worker: `~/.local/share/edison/http-data`. Native PDF download,
 consumption endpoints and a Home Assistant config flow are not implemented:
 the necessary resource contracts are not yet verified. No native credentials
 or tokens from the official browser have been imported.
+
+
+### Observed first-party refresh behavior
+
+A successful refresh in the ordinary My Edison browser was observed through
+the same-origin proxy `POST /ping/as/token`, with form-encoded
+`grant_type=refresh_token`, `client_id` and `refresh_token` fields.
+The response contained `access_token`, `token_type=Bearer`,
+`expires_in=3600`, a replacement `refresh_token`, `scope` and
+`id_token`. This confirms issuance of a replacement refresh token, not
+whether the previous refresh token is immediately invalidated.
+
+The observed browser request also included session cookies. Neither
+cookie independence nor permission for an independent client to use this
+proxy has been established. The prototype continues to use the standard
+discovered token endpoint with an independently authorized registration.
+No first-party client ID, token, cookie, identity claim or password from
+the observation is stored in this repository. The existing token rotation
+logic already accepts this response schema for authorized clients.
