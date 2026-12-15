@@ -13,6 +13,9 @@ from pathlib import Path
 import re
 import tempfile
 import time
+from collections import Counter
+from queue import Queue, Empty
+from threading import Thread
 from urllib.parse import urlsplit
 
 HOME = "https://www.edisonenergia.it/my-edison/home"
@@ -105,9 +108,20 @@ class Capture:
         self.pdf_count = 0
         self.errors = 0
         self.total_bytes = 0
+        self.network = Counter()
+        self.unclassified_json = 0
+        self.pages_recorded = 0
 
     def response(self, response):
-        kind = category(response.url, response.request.method)
+        method = response.request.method
+        if not on_portal(response.url):
+            return
+        kind = category(response.url, method)
+        mime = response.headers.get('content-type', '').lower()
+        if getattr(response.request, 'resource_type', '') in ('xhr', 'fetch') or kind:
+            self.network[f'{method}:{response.status}'] += 1
+            if not kind and method == 'GET' and 'json' in mime and response.status == 200:
+                self.unclassified_json += 1
         if not kind:
             return
         if response.status in (401, 403, 429):
@@ -148,7 +162,30 @@ class Capture:
 
     def summary(self):
         return {"categories": {k: len(v) for k, v in self.records.items()},
-                "pdf_count": self.pdf_count, "errors": self.errors}
+                "pdf_count": self.pdf_count, "errors": self.errors,
+                "network": dict(self.network), "unclassified_json": self.unclassified_json,
+                "pages_recorded": self.pages_recorded}
+
+
+def interactive_input(browser, prompt):
+    """Keep Playwright dispatching browser events while waiting for terminal input."""
+    result = Queue(maxsize=1)
+    def read():
+        try:
+            result.put((True, input(prompt)))
+        except (EOFError, KeyboardInterrupt):
+            result.put((False, ""))
+    Thread(target=read, daemon=True).start()
+    while True:
+        try:
+            ok, answer = result.get_nowait()
+            if not ok:
+                raise KeyboardInterrupt
+            return answer
+        except Empty:
+            if not browser.pages:
+                raise RuntimeError("Browser closed")
+            browser.pages[-1].wait_for_timeout(200)
 
 
 def auth_required(page):
@@ -247,26 +284,31 @@ def main():
                     print("Accedi manualmente a Edison, risolvi eventuali verifiche e seleziona Ricordami.")
                     pages = []
                     while True:
-                        input("Apri una sezione dati (e scarica un PDF se vuoi), poi premi Invio: ")
+                        interactive_input(browser, "Apri una sezione dati (e scarica un PDF se vuoi), poi premi Invio: ")
                         active = browser.pages[-1]
-                        active.wait_for_timeout(500)
+                        active.wait_for_timeout(3000)
                         if not portal_page(active.url) or auth_required(active):
                             print("Serve una pagina My Edison autenticata con un URL stabile.")
                         elif active.url not in pages:
                             pages.append(active.url)
-                        if input("Aggiungere un'altra sezione? [s/N] ").strip().lower() != "s":
+                        else:
+                            print("Stesso URL: la sezione potrebbe essere dinamica.")
+                        print(json.dumps(capture.summary(), ensure_ascii=False))
+                        if interactive_input(browser, "Aggiungere un'altra sezione? [s/N] ").strip().lower() != "s":
                             break
+                    capture.pages_recorded = len(pages)
                     if not pages:
-                        state = "auth_required"
+                        state = "check_layout"
                     else:
                         write_json(config, pages)
                         # Login may initially return 401 before the user completes it.
-                        state = "ok" if capture.records else "check_layout"
+                        state = "ok" if capture.records or capture.pdf_count else "check_layout"
                 else:
                     pages = json.loads(config.read_text())
                     if not isinstance(pages, list) or not pages or not all(
                             isinstance(url, str) and portal_page(url) for url in pages):
                         raise ValueError("Run setup with official stable My Edison pages")
+                    capture.pages_recorded = len(pages)
                     for url in pages:
                         previous_count = sum(map(len, capture.records.values()))
                         previous_bills = len(capture.records.get("bills", []))
