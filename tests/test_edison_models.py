@@ -42,3 +42,30 @@ def test_unknown_commodity_not_guessed():
         {"codiceContratto": "two", "pod": "a", "pdr": "b"},
     ]}]})
     assert result.summary()["commodities"] == {"unknown": 1, "mixed": 1}
+
+
+def test_invoice_observations_and_formats():
+    row = {"numeroBolletta": "PRIVATE-ID", "importoTotale": "123,45",
+           "consumo": "1.234,56", "dataEmissione": "01/12/2026",
+           "dataScadenza": "2026-12-30", "dataPagamento": "",
+           "statoBolletta": "PRIVATE-STATUS"}
+    result = models.extract_invoices({"bills": [
+        {"bollette": [row, {"importoTotale": "1"}]},
+        {"bollette": [row]}, {"esito": {"stato": 200}},
+    ]})
+    summary = result.summary()
+    assert summary["invoice_lists"] == 2
+    assert summary["invoice_rows"] == 3
+    assert summary["valid_invoice_observations"] == 2
+    assert summary["invalid_rows"] == 1
+    assert summary["observations_with_contract_code"] == 0
+    assert summary["formats"]["amount"] == {"comma_separator": 2}
+    assert summary["formats"]["consumption"] == {"grouped_dot_comma": 2}
+    assert summary["formats"]["issued"] == {"slash_date": 2}
+    assert summary["formats"]["due"] == {"iso_date": 2}
+    assert summary["formats"]["paid"] == {"missing": 2}
+    assert "PRIVATE" not in json.dumps(summary)
+    assert "123,45" not in json.dumps(summary)
+    assert models.number_format("12.34") == "dot_separator"
+    assert models.number_format("12 kWh") == "number_with_known_unit"
+    assert models.number_format("€ 12") == "currency_prefix"
