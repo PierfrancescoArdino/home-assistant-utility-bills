@@ -24,3 +24,35 @@ assert.match(result.report,/MyAQP GET \/api\/documenti\/\* PDF/);
 assert.doesNotMatch(result.report,/123456|PRIVATE|secret|evil|token|JVBER/);
 assert.throws(()=>analyze({}));
 console.log('OK');
+const wind=(path,body)=>{
+ const e=entry('https://my.windtrelucegas.it/PRIVATE/api/v1/'+path+'?private=PRIVATE',JSON.stringify(body));
+ e.request.method='POST';
+ e.request.postData={text:JSON.stringify({page:1,contractId:'PRIVATE',token:'PRIVATE',customPrivateName:'PRIVATE'})};
+ return e;
+};
+const base='customer/contract/PRIVATE';
+const capture=[
+ wind('customer',{result:{}}),
+ wind('customer/contract',{result:{contracts:[{contractId:'ID123'}]}}),
+ wind(base,{pod:'POD123',account:{email:'PRIVATE'}}),
+ wind(base+'/bill',{result:[{issueDate:'2026-01-01',totalAmount:12.4,paymentStatus:'paid'}]}),
+ wind(base+'/consumption',{result:[{f1:0,f2:4,f3:3}]}),
+ wind(base+'/reading',{result:[{f1:213,f2:455,f3:876}]}),
+ wind('customer/unpaid',{result:[]}),
+ wind('document/PRIVATE/bill',{documents:[{documentId:'PRIVATE'}]}),
+ wind('document/PRIVATE/bill',{status:'WAIT'}),
+ entry('https://my.windtrelucegas.it/PRIVATE/api/v1/document/download/PRIVATE',JSON.stringify({status:'WAIT'})),
+ entry('https://my.windtrelucegas.it/PRIVATE/api/v1/document/download/PRIVATE',JSON.stringify({unknown:pdf}))
+];
+const w=analyze({log:{entries:capture}});
+assert.equal(w.report.split('\n').length,11);
+assert.doesNotMatch(w.report,/PRIVATE|ID123|POD123|2026|12\.4|WAIT|JVBER|customPrivateName|token/);
+assert.match(w.report,/result\[\]\.issueDate:iso-date/);
+assert.match(w.report,/input .*contractId:string/);
+assert.equal(w.docs.size,1);
+assert.deepEqual(w.batches.map(x=>x.group),['contracts','supply','bill','consumption','reading']);
+assert.equal(w.batches[3].rows[0].f1,0);
+assert.equal(w.batches[4].rows[0].f1,213);
+assert.equal(w.batches[1].supply,w.batches[4].supply);
+assert.doesNotMatch(JSON.stringify(w.batches),/PRIVATE/);
+console.log('WINDTRE OK');

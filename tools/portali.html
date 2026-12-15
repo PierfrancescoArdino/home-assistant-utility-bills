@@ -11,8 +11,8 @@ textarea{background:#f7faf9;border:1px solid #b5cfc8;padding:12px;width:100%;bor
 button,input::file-selector-button{background:#056450;color:white;padding:10px 16px;border:0;border-radius:8px;cursor:pointer;margin:4px}
 </style>
 <main><small>BOLLETTE · WINDTRE / EDISON / MYAQP</small>
-<h1>Verifica i dati disponibili sul portale</h1>
-<p>Apri questo file sul tuo computer. L’analisi avviene in memoria, senza connessioni di rete. Usa un solo portale alla volta.</p>
+<h1>Acquisizione locale · versione 2</h1>
+<p>Apri questo file sul tuo computer. L’analisi avviene in memoria, senza connessioni di rete. Puoi riutilizzare il file HAR precedente. I dati privati sono parziali e possono contenere duplicati. Non condividere il JSON o i PDF.</p>
 <ol><li>Dopo l’accesso apri DevTools → Network, avvia la registrazione e svuota l’elenco.</li>
 <li>Apri forniture, bollette e storico letture. Scarica una bolletta e torna qui dopo aver esportato il file HAR sanificato.</li>
 <li>Seleziona il file qui sotto. Condividi solo il riepilogo, mai il file HAR.</li></ol>
@@ -36,10 +36,74 @@ function classify(address){
  const segments=url.pathname.split('/').filter(Boolean).slice(0,12).map(x=>known.get(x.toLowerCase())||'*');
  return {provider,path:'/'+segments.join('/')};
 }
+const business=new Map(('customerId customerCode accountId accountCode accountNumber contractCode contractNumber contractType contractStatus contractList supplyId supplyCode supplyType commodity type id code number reference externalId externalCode serviceType servicePoint supplyPoint supplyPointId podCode pdrCode billingAccount billCode billingDocument billDate invoiceDate documentNumber paymentDate expiryDate expirationDate deadlineDate amountDue residualAmount unpaidAmount currency balance paymentMethod billingPeriod periodStart periodEnd fromDate toDate dateFrom dateTo from to readingDate readingType readingValue consumptionDate consumptionType consumptionValue referenceDate referenceMonth referenceYear totalConsumption unit measureUnit value values quantity gasConsumption activeEnergy f0 f23 peak offPeak page pageNumber pageSize size offset limit totalPages totalElements count records list pagination filters filter sort order dataList details fileName fileContent documentType mimeType fileType documentCode fileData fileBase64 pdfContent base64Content payload body response output rows info'.split(' ')).map(k=>[k.toLowerCase(),k]));
+const safeKey=k=>known.get(k.toLowerCase())||business.get(k.toLowerCase());
+const restricted=/token|password|cookie|secret|authorization|session|credential|captcha|apikey|signature|login|email|address|iban|phone|firstname|lastname|taxcode|fiscal|otp/i;
+function shape(data){
+ const output=new Set();let budget=2500;
+ function walk(v,path,depth){
+  if(depth>8||--budget<0||output.size>=80)return;
+  if(Array.isArray(v)){
+   if(!v.length)output.add(path+'[]');
+   for(const item of v.slice(0,4))walk(item,path+'[]',depth+1);
+  }else if(v&&typeof v==='object'){
+   for(const k of Object.keys(v)){
+    if(budget<0)break;
+    if(restricted.test(k))continue;
+    const label=safeKey(k)||'*';
+    walk(v[k],path?path+'.'+label:label,depth+1);
+   }
+  }else{
+   let type=v===null?'null':typeof v;
+   if(type==='string'){
+    if(v.startsWith('JVBERi0'))type='pdf';
+    else if(/^\d{4}-\d\d-\d\d(T.*)?$/.test(v))type='iso-date';
+    else if(/^\d\d\/\d\d\/\d{4}$/.test(v))type='it-date';
+    else if(/^-?\d+([.,]\d+)?$/.test(v))type='numeric-string';
+   }
+   output.add((path||'root')+':'+type);
+  }
+ }
+ walk(data,'',0);
+ return [...output].sort().join(', ')||'{}';
+}
+function operation(target){
+ if(target.provider!=='WINDTRE')return;
+ const path=target.path.split('/api/v1/')[1];
+ if(!path)return;
+ if(/^document\/download\/[^/]+$/.test(path))return 'pdf';
+ if(/^document\/[^/]+\/bill$/.test(path))return 'documents';
+ if(/^customer\/contract\/[^/]+$/.test(path))return 'supply';
+ const group=path.match(/^customer\/contract\/[^/]+\/(bill|reading|consumption)$/);
+ if(group)return group[1];
+ return new Map([['customer/contract','contracts'],['customer/unpaid','unpaid'],['customer','customer']]).get(path);
+}
+function inputShape(req){
+ if(req.method!=='POST')return '';
+ const p=req.postData;
+ if(!p?.text||p.text.length>200000)return ' | input assente';
+ try{return ' | input '+shape(JSON.parse(p.text));}catch{return ' | input non JSON';}
+}
+// Keep only explicitly selected business fields for the private local file.
+const exportFields=new Set('pod pdr contractNumber contractCode contractId supplyId supplyType commodity billId billNumber invoiceNumber invoiceId documentId documentNumber issueDate paymentStatus totalAmount dueDate expiryDate expirationDate paymentDate amountDue billingPeriod periodStart periodEnd date startDate endDate month year referenceDate referenceMonth referenceYear readingDate readingType consumptionDate consumptionType unit measureUnit f1 f2 f3 kwh smc'.split(' '));
+function extractRow(obj,group){
+ const row=Object.create(null);
+ for(const [key,value] of Object.entries(obj)){
+  const label=safeKey(key);
+  if(!exportFields.has(label)||value===null)continue;
+  if(typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean'||
+    (typeof value==='string'&&value.length<=80&&/^[\p{L}\d .,:+_\/-]+$/u.test(value)))row[label]=value;
+ }
+ if(group==='bill'||group==='unpaid')return 'totalAmount' in row&&('issueDate' in row||'paymentStatus' in row)?row:null;
+ if(group==='reading'||group==='consumption')return ['f1','f2','f3','smc','kwh'].some(k=>k in row)?row:null;
+ if(group==='supply'||group==='contracts')return row.pod||row.pdr||row.contractId||row.contractCode?row:null;
+ return null;
+}
+
 function analyze(har){
  if(!Array.isArray(har?.log?.entries))throw Error();
  const lines=new Set(),docs=new Set();
- let matched=0;
+ let matched=0;const batches=[],aliases=new Map();
  for(const entry of har.log.entries){
   try{
    const method=entry.request.method, target=classify(entry.request.url);
@@ -47,7 +111,14 @@ function analyze(har){
    matched++;
    const c=entry.response.content;
    if(!c?.text||typeof c.text!=='string'||c.text.length>21000000)continue;
-   const fields=new Set(),formats=new Set();
+   const fields=new Set(),formats=new Set(),group=operation(target),rows=[];
+   let structure='';
+   const key=new URL(entry.request.url).pathname.match(/\/customer\/contract\/([^/]+)/)?.[1];
+   let supply=null;
+   if(group&&key){
+    if(!aliases.has(key))aliases.set(key,'C'+(aliases.size+1));
+    supply=aliases.get(key);
+   }
    function pdf(s){
     if(!s.startsWith('JVBERi0')||s.length>20000000)return;
     const bin=atob(s);
@@ -55,7 +126,7 @@ function analyze(har){
      formats.add('PDF');if(docs.size<10)docs.add(s);
     }
    }
-   if(c.encoding==='base64')pdf(c.text);
+   if(c.encoding==='base64'||c.text.startsWith('JVBERi0'))pdf(c.text);
    if(!formats.size&&/json|text\/plain/i.test(c.mimeType)){
     const body=c.encoding==='base64'?new TextDecoder().decode(Uint8Array.from(atob(c.text),ch=>ch.charCodeAt(0))):c.text;
     let budget=12000;
@@ -63,21 +134,34 @@ function analyze(har){
      if(depth>10||--budget<0)return;
      if(typeof obj==='string'){pdf(obj);return;}
      if(!obj||typeof obj!=='object')return;
+     if(group&&!Array.isArray(obj)){
+      const row=extractRow(obj,group);
+      if(row)rows.push(row);
+     }
      for(const key of Object.keys(obj)){
       if(budget<0)break;
-      if(/token|password|cookie|secret|authorization|session|credential/i.test(key))continue;
+      if(restricted.test(key))continue;
       const label=known.get(key.toLowerCase());
       if(label)fields.add(label);
       scan(obj[key],depth+1);
      }
     }
-    scan(JSON.parse(body),0);
+    const parsed=JSON.parse(body);
+    scan(parsed,0);
+    if(group){
+     structure=shape(parsed);
+     formats.add('JSON');
+     if(rows.length)batches.push({group,supply,rows});
+    }
     if(fields.size||formats.size)formats.add('JSON');
    }
-   if(formats.size)lines.add([target.provider,method,target.path,[...formats].sort().join('+'),[...fields].sort().join(', ')].join(' '));
+   if(group&&formats.size){
+    const summary=group+' | '+method+inputShape(entry.request)+' | output '+(structure||'PDF')+(formats.has('PDF')?' [PDF]':'');
+    lines.add(summary);
+   }else if(formats.size)lines.add([target.provider,method,target.path,[...formats].sort().join('+'),[...fields].sort().join(', ')].join(' '));
   }catch{continue;}
  }
- return {report:[...lines].sort().join('\n')||(matched?'Nessun dato riconosciuto nelle risposte disponibili.':'Nessuna risposta dei portali riconosciuta.'),docs};
+ return {report:[...lines].sort().join('\n')||(matched?'Nessun dato riconosciuto nelle risposte disponibili.':'Nessuna risposta dei portali riconosciuta.'),docs,batches};
 }
 const el=id=>document.getElementById(id);
 el('file').onchange=async e=>{
@@ -86,10 +170,20 @@ el('file').onchange=async e=>{
  if(file.size>100*1024*1024){el('status').textContent='Oltre 100 MB. Ripeti la registrazione su una sola sezione.';return;}
  el('file').disabled=true;
  try{
-  const {report,docs}=analyze(JSON.parse(await file.text()));
+  const {report,docs,batches}=analyze(JSON.parse(await file.text()));
   el('summary').value=report;el('result').hidden=false;
   el('status').textContent='Analisi completata. Controlla il riepilogo prima di copiarlo.';
   el('private').textContent=docs.size?'Documenti privati rilevati. Verifica che siano bollette prima di importarli.':'Nessun PDF incorporato rilevato. Chrome può salvare il download separatamente.';
+  if(batches.length){
+   const b=document.createElement('button');
+   b.textContent='Salva dati privati WINDTRE ('+batches.length+' gruppi)';
+   b.onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,batches},null,2)],{type:'application/json'}));
+    a.download='windtre-privato.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+   };
+   el('docs').append(b);
+  }
   let i=0;
   for(const data of docs){
    const b=document.createElement('button'),n=++i;b.textContent='Salva PDF '+n;
