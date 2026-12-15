@@ -286,6 +286,44 @@ def wallet_control(header, label):
     return None
 
 
+def wallet_structure(page):
+    """Report DOM structure only; never export text, IDs, URLs or attribute values."""
+    if not on_portal(page.url) or urlsplit(page.url).path.rstrip("/") != "/my-edison/e-wallet":
+        return {"wallet_page": False}
+    scope = wallet_history(page)
+    if scope is None:
+        return {"wallet_page": True, "history_found": False}
+    rows = visible_texts(scope, "Bolletta")
+    result = {"wallet_page": True, "history_found": True, "rows": len(rows),
+              "controls": download_controls(page)}
+    if not rows:
+        return result
+    result["first_row_ancestors"] = rows[0].evaluate("""el => {
+        const out = [];
+        const labels = ['Bolletta', 'Bolletta sintetica', 'Bolletta dettagliata', 'Da pagare'];
+        const visible = n => !!n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden';
+        const exact = (n, label) => [...n.querySelectorAll('*')].filter(x =>
+            x.textContent.trim() === label && ![...x.children].some(c => c.textContent.trim() === label));
+        for (let n = el, level = 0; n && level < 10; n = n.parentElement, level++) {
+            const counts = Object.fromEntries(labels.map(label => [label, exact(n, label).filter(visible).length]));
+            if (counts['Da pagare'] || counts.Bolletta > 1) break;
+            const candidates = [...n.querySelectorAll('button,[role=button],[aria-expanded],summary,[tabindex],svg')]
+                .filter(visible).slice(0, 20).map(x => ({
+                    tag: x.tagName.toLowerCase(),
+                    role_button: x.getAttribute('role') === 'button',
+                    expanded: ['true','false'].includes(x.getAttribute('aria-expanded')) ? x.getAttribute('aria-expanded') : null,
+                    pointer: getComputedStyle(x).cursor === 'pointer',
+                    contains_label: labels.filter(label => x.textContent.trim() === label)
+                }));
+            out.push({level, tag: n.tagName.toLowerCase(),
+                pointer: getComputedStyle(n).cursor === 'pointer',
+                counts, candidates});
+        }
+        return out;
+    }""")
+    return result
+
+
 def download_wallet_invoices(page, capture, label, details):
     """Expand each visible history invoice, then select its explicit PDF type."""
     if label not in WALLET_LABELS or not on_portal(page.url) or urlsplit(page.url).path.rstrip("/") != "/my-edison/e-wallet":
@@ -398,7 +436,7 @@ def download_invoices(page, capture, label, details=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["setup", "sync"])
+    parser.add_argument("command", choices=["setup", "sync", "inspect-wallet"])
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--inbox", type=Path, required=True)
@@ -428,7 +466,25 @@ def main():
                 for page in browser.pages:
                     attach(page)
                 page = browser.pages[0] if browser.pages else browser.new_page()
-                if args.command == "setup":
+                if args.command == "inspect-wallet":
+                    page.goto("https://www.edisonenergia.it/my-edison/e-wallet", wait_until="domcontentloaded", timeout=45000)
+                    interactive_input(browser, "Attendi la lista delle bollette chiuse, poi premi Invio: ")
+                    page.wait_for_timeout(1000)
+                    if auth_required(page) or capture.denied:
+                        state = "auth_required"
+                    else:
+                        before = wallet_structure(page)
+                        interactive_input(browser, "Espandi SOLO la prima bolletta dello Storico Pagamenti usando la freccia, senza scaricare nulla, poi premi Invio: ")
+                        page.wait_for_timeout(1000)
+                        if auth_required(page) or capture.denied:
+                            state = "auth_required"
+                        else:
+                            after = wallet_structure(page)
+                            report = {"before": before, "after": after}
+                            write_json(args.data_dir / "wallet-layout.json", report)
+                            print(json.dumps(report, ensure_ascii=False))
+                            state = "ok" if before.get("history_found") and after.get("history_found") else "check_layout"
+                elif args.command == "setup":
                     page.goto(HOME, wait_until="domcontentloaded", timeout=45000)
                     print("Accedi manualmente a Edison, risolvi eventuali verifiche e seleziona Ricordami.")
                     pages = []
@@ -468,7 +524,11 @@ def main():
                         delta = {k: len(v) - before.get(k, 0)
                                  for k, v in capture.records.items()
                                  if len(v) > before.get(k, 0)}
-                        report = {"page": index, "state": page_state, "categories": delta}
+                        report = {"page": index, "state": page_state, "categories": delta,
+                                  "wallet_page": on_portal(page.url) and urlsplit(page.url).path.rstrip("/") == "/my-edison/e-wallet"}
+                        if report["wallet_page"] and page_state != "auth_required":
+                            scope = wallet_history(page)
+                            report["history_rows"] = len(visible_texts(scope, "Bolletta")) if scope is not None else 0
                         capture.page_results.append(report)
                         if page_state == "auth_required":
                             state = page_state
@@ -505,7 +565,7 @@ def main():
         # Never log exception messages containing URLs, identifiers or credentials.
         print("Edison connector:", type(exc).__name__)
         state = "error"
-    if capture.records:
+    if capture.records and args.command != "inspect-wallet":
         filename = "last-capture.json" if state == "ok" else "partial-capture.json"
         write_json(args.data_dir / filename, capture.records)
     status = {"state": state, "checked": time.time(), **capture.summary()}
