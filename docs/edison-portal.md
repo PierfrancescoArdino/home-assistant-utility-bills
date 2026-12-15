@@ -140,3 +140,61 @@ verified invoice API contract. The report is `data/data-discovery.json`.
 A supported native authentication and refresh mechanism is still unverified.
 The discovery tool does not implement native HTTP authentication or replay
 portal requests.
+
+
+## Experimental native HTTP client (OAuth)
+
+The public PingOne OIDC discovery document confirms server-level support for
+authorization code with S256 PKCE, device authorization and refresh tokens.
+This is not evidence that Edison enables these grants for third-party clients
+or exposes a billing resource to them. The portal's own login includes
+reCAPTCHA; its credentials, client registration and browser tokens are not
+used by this prototype.
+
+Install the native client dependency and inspect public metadata:
+
+```bash
+python -m pip install aiohttp
+python tools/edison_http.py discover
+python -m pytest -q tests/test_edison_oauth.py
+```
+
+The following commands require an independently registered public client
+authorized by Edison for this integration. Set CLIENT_ID and SCOPES to the
+values supplied by Edison; do not use the first-party portal client ID.
+Device flow requires device authorization to be enabled for that client.
+PKCE requires the registered redirect URI
+`http://127.0.0.1:8765/callback` (or the configured callback port).
+Complete the official login in your ordinary browser; never supply tokens
+or passwords to the CLI.
+
+```bash
+python tools/edison_http.py device-login --client-id "$CLIENT_ID" --scopes "$SCOPES"
+# Alternative, using the registered loopback redirect:
+python tools/edison_http.py pkce-login --client-id "$CLIENT_ID" --scopes "$SCOPES"
+python tools/edison_http.py check --client-id "$CLIENT_ID" --scopes "$SCOPES"
+python tools/edison_http.py refresh --client-id "$CLIENT_ID" --scopes "$SCOPES"
+```
+
+Use only one login method for a given local state directory. Token rotation is
+persisted atomically in `~/.local/share/edison/oauth/tokens.json` with private
+permissions, serialized across CLI invocations. This file must never be
+uploaded or committed. Refresh failures stop the operation. The check command
+verifies UserInfo only, not billing access.
+
+Once Edison supplies authorized read-only resource URLs and a billing API
+scope, structured acquisition can be tested using:
+
+```bash
+python tools/edison_http.py sync --client-id "$CLIENT_ID" --scopes "$SCOPES" \
+  --resource-scope "$BILLING_SCOPE" \
+  --resource-url "$CONTRACTS_URL" --resource-url "$BILLS_URL"
+```
+
+Resource URLs must be explicitly authorized HTTPS URLs on www.edisonenergia.it.
+The client rejects identity-only scopes, never follows redirects and uses the
+verified contract/invoice list projection. The HTTP output is separate from the
+working browser worker: `~/.local/share/edison/http-data`. Native PDF download,
+consumption endpoints and a Home Assistant config flow are not implemented:
+the necessary resource contracts are not yet verified. No native credentials
+or tokens from the official browser have been imported.
