@@ -128,3 +128,28 @@ def test_normalized_invoice_properties():
     assert invoice.currency_raw is None
     assert invoice.contract_id is None
     assert models.parse_invoice({"numeroBolletta": "x", "dataEmissione": "20260230"}).issued is None
+
+
+def test_extended_contract_and_billing_metadata():
+    from datetime import date
+    from decimal import Decimal
+    contract = models.parse_contract({
+        "codiceContratto": "example", "stato": "Attivo", "tipoContratto": "E",
+        "nomeOfferta": "Example offer", "freq_fatturazione": "Bimestrale",
+        "dataInizioFornitura": "2023-01-01T04:00:00+01:00",
+    })
+    assert contract.active is True
+    assert contract.billing_frequency == "Bimestrale"
+    assert contract.start == date(2023, 1, 1)
+    assert models.parse_contract({"codiceContratto": "x", "stato": "Cessato"}).active is False
+    invoice = models.parse_invoice({
+        "numeroBolletta": "000000123456", "periodoCompetenzaInizio": "20260101",
+        "periodoCompetenzaFine": "20260228", "importoAperto": "0.0",
+        "importoTotale": "12.34", "metodoPagamento": "U", "consumo": "0.0",
+    })
+    assert invoice.number == "000000123456"
+    assert invoice.period_start == date(2026, 1, 1)
+    assert invoice.period_end == date(2026, 2, 28)
+    assert invoice.outstanding == Decimal("0.0")
+    assert invoice.paid is None
+    assert invoice.contract_id is None
