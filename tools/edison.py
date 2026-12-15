@@ -111,6 +111,8 @@ class Capture:
         self.network = Counter()
         self.unclassified_json = 0
         self.pages_recorded = 0
+        self.page_results = []
+        self.last_data_activity = time.monotonic()
 
     def response(self, response):
         method = response.request.method
@@ -120,6 +122,8 @@ class Capture:
         mime = response.headers.get('content-type', '').lower()
         if getattr(response.request, 'resource_type', '') in ('xhr', 'fetch') or kind:
             self.network[f'{method}:{response.status}'] += 1
+            if method == 'GET' and ('json' in mime or kind):
+                self.last_data_activity = time.monotonic()
             if not kind and method == 'GET' and 'json' in mime and response.status == 200:
                 self.unclassified_json += 1
         if not kind:
@@ -164,7 +168,7 @@ class Capture:
         return {"categories": {k: len(v) for k, v in self.records.items()},
                 "pdf_count": self.pdf_count, "errors": self.errors,
                 "network": dict(self.network), "unclassified_json": self.unclassified_json,
-                "pages_recorded": self.pages_recorded}
+                "pages_recorded": self.pages_recorded, "page_results": self.page_results}
 
 
 def interactive_input(browser, prompt):
@@ -198,16 +202,21 @@ def auth_required(page):
     ).count())
 
 
-def wait_for_data(page, capture, previous_count, seconds=15):
-    deadline = time.monotonic() + seconds
+def wait_for_data(page, capture, previous_count, seconds=35):
+    """Allow late JSON responses and stop on authentication challenges."""
+    start = time.monotonic()
+    deadline = start + seconds
     while time.monotonic() < deadline:
         if capture.denied or auth_required(page):
             return "auth_required"
-        if sum(map(len, capture.records.values())) > previous_count:
-            page.wait_for_timeout(1500)
-            return "auth_required" if capture.denied or auth_required(page) else "ok"
-        page.wait_for_timeout(200)
-    return "check_layout"
+        now = time.monotonic()
+        received = sum(map(len, capture.records.values())) > previous_count
+        if received and now - start >= 10 and now - capture.last_data_activity >= 5:
+            return "ok"
+        page.wait_for_timeout(250)
+    if capture.denied or auth_required(page):
+        return "auth_required"
+    return "partial" if sum(map(len, capture.records.values())) > previous_count else "check_layout"
 
 
 def download_invoices(page, capture, label):
@@ -309,18 +318,37 @@ def main():
                             isinstance(url, str) and portal_page(url) for url in pages):
                         raise ValueError("Run setup with official stable My Edison pages")
                     capture.pages_recorded = len(pages)
-                    for url in pages:
-                        previous_count = sum(map(len, capture.records.values()))
-                        previous_bills = len(capture.records.get("bills", []))
+                    state = "ok"
+                    for index, url in enumerate(pages, 1):
+                        before = {k: len(v) for k, v in capture.records.items()}
+                        previous_count = sum(before.values())
+                        capture.last_data_activity = time.monotonic()
                         page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                        state = wait_for_data(page, capture, previous_count)
-                        if state != "ok":
+                        page_state = wait_for_data(page, capture, previous_count)
+                        delta = {k: len(v) - before.get(k, 0)
+                                 for k, v in capture.records.items()
+                                 if len(v) > before.get(k, 0)}
+                        report = {"page": index, "state": page_state, "categories": delta}
+                        capture.page_results.append(report)
+                        if page_state == "auth_required":
+                            state = page_state
                             break
-                        # Only attempt invoice controls on a page that returned bills.
-                        if args.download_label and len(capture.records.get("bills", [])) > previous_bills:
-                            state = download_invoices(page, capture, args.download_label)
-                            if state != "ok":
+                        # Only attempt explicit invoice controls on a settled bill page.
+                        if args.download_label and delta.get("bills") and page_state == "ok":
+                            result = download_invoices(page, capture, args.download_label)
+                            report["download_state"] = result
+                            if result == "auth_required":
+                                state = result
                                 break
+                    if state == "ok":
+                        if not capture.records:
+                            state = "check_layout"
+                        elif (not capture.records.get("contracts") or not capture.records.get("bills")
+                              or capture.errors
+                              or any(r["state"] != "ok" or r.get("download_state", "ok") != "ok"
+                                     for r in capture.page_results)
+                              or (args.download_label and not capture.pdf_count)):
+                            state = "partial"
             finally:
                 browser.close()
     except KeyboardInterrupt:
@@ -330,7 +358,8 @@ def main():
         print("Edison connector:", type(exc).__name__)
         state = "error"
     if capture.records:
-        write_json(args.data_dir / "last-capture.json", capture.records)
+        filename = "last-capture.json" if state == "ok" else "partial-capture.json"
+        write_json(args.data_dir / filename, capture.records)
     status = {"state": state, "checked": time.time(), **capture.summary()}
     write_json(args.data_dir / "portal-status.json", status)
     print(json.dumps(status, ensure_ascii=False))
