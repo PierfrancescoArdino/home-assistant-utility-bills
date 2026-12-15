@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -25,6 +25,23 @@ class Contract:
     pod: str | None
     pdr: str | None
     status: str | None
+    type_raw: str | None = None
+    offer: str | None = None
+    billing_frequency: str | None = None
+    start_raw: str | None = None
+    end_raw: str | None = None
+
+    @property
+    def active(self) -> bool | None:
+        return {"attivo": True, "cessato": False}.get((self.status or "").casefold())
+
+    @property
+    def start(self) -> date | None:
+        return supply_date(self.start_raw)
+
+    @property
+    def end(self) -> date | None:
+        return supply_date(self.end_raw)
 
     @property
     def commodity(self) -> str:
@@ -42,7 +59,10 @@ def normalized_fields(record):
     known = {"contratti", "codicecontratto", "pod", "pdr", "stato",
              "bollette", "numerobolletta", "importototale", "consumo",
              "dataemissione", "datascadenza", "datapagamento", "statobolletta",
-             "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency"}
+             "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency",
+             "tipocontratto", "nomeofferta", "freqfatturazione", "datainiziofornitura",
+             "datafinefornitura", "periodocompetenzainizio", "periodocompetenzafine",
+             "importoaperto", "metodopagamento"}
     fields = {}
     for key, value in record.items():
         name = re.sub(r"[_\- ]", "", str(key)).lower()
@@ -70,7 +90,10 @@ def parse_contract(record):
     if code is None:
         raise ValueError("Missing contract identifier")
     return Contract(code, optional_text(fields.get("pod")),
-                    optional_text(fields.get("pdr")), optional_text(fields.get("stato")))
+                    optional_text(fields.get("pdr")), optional_text(fields.get("stato")),
+                    metadata_text(fields, "tipocontratto"), metadata_text(fields, "nomeofferta"),
+                    metadata_text(fields, "freqfatturazione"), metadata_text(fields, "datainiziofornitura"),
+                    metadata_text(fields, "datafinefornitura"))
 
 
 @dataclass
@@ -151,6 +174,26 @@ class Invoice:
     pdr: str | None = None
     unit_raw: str | None = None
     currency_raw: str | None = None
+    period_start_raw: str | None = None
+    period_end_raw: str | None = None
+    outstanding_raw: str | None = None
+    payment_method_raw: str | None = None
+
+    @property
+    def period_start(self) -> date | None:
+        return compact_date_candidates(self.period_start_raw).get("YYYYMMDD")
+
+    @property
+    def period_end(self) -> date | None:
+        return compact_date_candidates(self.period_end_raw).get("YYYYMMDD")
+
+    @property
+    def outstanding(self) -> Decimal | None:
+        for width in (1, 2):
+            value = decimal_value(self.outstanding_raw, width)
+            if value is not None:
+                return value
+        return None
 
     @property
     def amount(self) -> Decimal | None:
@@ -195,7 +238,11 @@ def parse_invoice(record):
                    metadata_text(fields, "codicecontratto"),
                    metadata_text(fields, "pod"), metadata_text(fields, "pdr"),
                    metadata_text(fields, "unitamisura", "unitofmeasure", "unita", "unit"),
-                   metadata_text(fields, "valuta", "currency"))
+                   metadata_text(fields, "valuta", "currency"),
+                   metadata_text(fields, "periodocompetenzainizio"),
+                   metadata_text(fields, "periodocompetenzafine"),
+                   metadata_text(fields, "importoaperto"),
+                   metadata_text(fields, "metodopagamento"))
 
 
 def number_format(value):
@@ -301,6 +348,16 @@ def decimal_value(value, fractional_digits):
     return Decimal(value)
 
 
+def supply_date(value):
+    if not value:
+        return None
+    try:
+        # Preserve the local calendar date rather than converting to UTC.
+        return datetime.fromisoformat(value).date()
+    except ValueError:
+        return None
+
+
 def date_shape(value):
     """Report only digit/letter runs and fixed separators, never literal content."""
     if value is None:
@@ -356,6 +413,8 @@ class InvoiceResult:
             "list_context_matches": dict(Counter(supply_match(c, self.contracts) for c in self.contexts)),
             "units": dict(Counter(unit_label(i.unit_raw) for i in self.invoices)),
             "currencies": dict(Counter(unit_label(i.currency_raw) for i in self.invoices)),
+            "billing_periods_present": sum(i.period_start is not None and i.period_end is not None for i in self.invoices),
+            "outstanding_parseable": sum(i.outstanding is not None for i in self.invoices),
             "normalized_dates": {
                 name: sum(getattr(i, name) is not None for i in self.invoices)
                 for name in ("issued", "due", "paid")
