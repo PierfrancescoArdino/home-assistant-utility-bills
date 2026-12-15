@@ -114,6 +114,7 @@ class Capture:
         self.page_results = []
         self.last_data_activity = time.monotonic()
         self.document_probe = None
+        self.click_recipes = {}
 
     def start_document_probe(self):
         self.document_probe = Counter()
@@ -430,6 +431,75 @@ def wallet_structure(page):
     return result
 
 
+def arm_wallet_click(page, target, label):
+    """Learn a structural click target from an explicit user's invoice click."""
+    target.evaluate("""(el, label) => {
+        if (window.__edisonClickListener) document.removeEventListener('click', window.__edisonClickListener, true);
+        window.__edisonClickRecipe = null;
+        const clean = node => (node.textContent || '').replace(/\\s+/g, ' ').trim();
+        const card = el.closest('app-bill-contract');
+        window.__edisonClickListener = event => {
+            if (!event.isTrusted || !card || !(event.target instanceof Element) || !card.contains(event.target)) return;
+            let root = el;
+            for (let up = 0; up <= 6 && root && root !== card; up++, root = root.parentElement) {
+                if (clean(root) !== label) break;
+                if (!root.contains(event.target)) continue;
+                let node = event.target;
+                const path = [];
+                while (node !== root) {
+                    const parent = node.parentElement;
+                    if (!parent || path.length >= 8) return;
+                    path.unshift({index: Array.from(parent.children).indexOf(node), tag: node.tagName.toLowerCase()});
+                    node = parent;
+                }
+                const rect = event.target.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                window.__edisonClickRecipe = {up, root: root.tagName.toLowerCase(), path,
+                    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+                    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))};
+                return;
+            }
+        };
+        document.addEventListener('click', window.__edisonClickListener, true);
+    }""", label)
+
+
+def learned_wallet_click(page, target, label, recipe):
+    """Replay only the validated structural target within the exact PDF label."""
+    point = target.evaluate("""(el, args) => {
+        const {label, recipe} = args;
+        const clean = node => (node.textContent || '').replace(/\\s+/g, ' ').trim();
+        const card = el.closest('app-bill-contract');
+        if (!card || !Number.isInteger(recipe.up) || recipe.up < 0 || recipe.up > 6 ||
+            !Array.isArray(recipe.path) || recipe.path.length > 8) return null;
+        let root = el;
+        for (let i = 0; i < recipe.up; i++) {
+            root = root.parentElement;
+            if (!root || root === card || clean(root) !== label) return null;
+        }
+        if (root.tagName.toLowerCase() !== recipe.root || clean(root) !== label) return null;
+        let node = root;
+        for (const step of recipe.path) {
+            if (!Number.isInteger(step.index) || step.index < 0) return null;
+            node = node.children[step.index];
+            if (!node || node.tagName.toLowerCase() !== step.tag) return null;
+        }
+        if (!Number.isFinite(recipe.x) || !Number.isFinite(recipe.y) ||
+            recipe.x < 0 || recipe.x > 1 || recipe.y < 0 || recipe.y > 1) return null;
+        const link = node.closest('a[href]');
+        if (link && !['https://www.edisonenergia.it', 'https://edisonenergia.it'].includes(new URL(link.href).origin)) return null;
+        const rect = node.getBoundingClientRect();
+        const x = rect.left + rect.width * recipe.x, y = rect.top + rect.height * recipe.y;
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !node.contains(hit) || !root.contains(hit)) return null;
+        return {x, y};
+    }""", {"label": label, "recipe": recipe})
+    if point is None:
+        return False
+    page.mouse.click(point["x"], point["y"])
+    return True
+
+
 def download_wallet_invoices(page, capture, label, details):
     """Expand each visible history invoice, then select its explicit PDF type."""
     if label not in WALLET_LABELS or not on_portal(page.url) or urlsplit(page.url).path.rstrip("/") != "/my-edison/e-wallet":
@@ -480,7 +550,14 @@ def download_wallet_invoices(page, capture, label, details):
             return "check_layout"
         before = capture.start_document_probe()
         try:
-            target.click(timeout=10000)
+            recipe = capture.click_recipes.get(label)
+            if recipe:
+                target.scroll_into_view_if_needed(timeout=10000)
+                if not learned_wallet_click(page, target, label, recipe):
+                    details["reason"] = "learned_control_changed"
+                    return "check_layout"
+            else:
+                target.click(timeout=10000)
             details["clicked"] += 1
             deadline = time.monotonic() + 20
             while capture.pdf_count == before and time.monotonic() < deadline:
@@ -561,6 +638,15 @@ def main():
         parser.error("Use a separate private browser profile")
     config = args.data_dir / "pages.json"
     capture = Capture(args.inbox)
+    recipe_file = args.data_dir / "download-controls.json"
+    if recipe_file.is_file():
+        try:
+            recipes = json.loads(recipe_file.read_text())
+            if isinstance(recipes, dict):
+                capture.click_recipes = {key: value for key, value in recipes.items()
+                                         if key in WALLET_LABELS and isinstance(value, dict)}
+        except (OSError, ValueError):
+            pass
     state = "error"
     try:
         from playwright.sync_api import sync_playwright
@@ -584,13 +670,26 @@ def main():
                     if capture.denied or auth_required(page):
                         state = "auth_required"
                     else:
+                        label = args.download_label or "Bolletta sintetica"
+                        if label not in WALLET_LABELS:
+                            raise ValueError("Choose one of the two wallet PDF labels")
+                        scope = wallet_history(page)
+                        headers = visible_texts(scope, "Bolletta") if scope is not None else []
+                        target = wallet_control(headers[0], label) if headers else None
+                        if target is not None:
+                            arm_wallet_click(page, target, label)
                         before = capture.start_document_probe()
                         try:
-                            interactive_input(browser, "Clicca manualmente Bolletta sintetica, attendi il download, poi premi Invio: ")
+                            interactive_input(browser, f"Clicca manualmente {label}, attendi il download, poi premi Invio: ")
                             page.wait_for_timeout(3000)
                         finally:
                             report = capture.finish_document_probe()
                         report["pdf_count"] = capture.pdf_count - before
+                        recipe = page.evaluate("() => window.__edisonClickRecipe || null") if on_portal(page.url) else None
+                        report["control_learned"] = bool(recipe and report["pdf_count"])
+                        if report["control_learned"]:
+                            capture.click_recipes[label] = recipe
+                            write_json(recipe_file, capture.click_recipes)
                         write_json(args.data_dir / "download-probe.json", report)
                         print(json.dumps(report, ensure_ascii=False))
                         state = "auth_required" if capture.denied else ("ok" if report["pdf_count"] else "check_layout")
