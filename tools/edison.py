@@ -492,11 +492,17 @@ def learned_wallet_click(page, target, label, recipe):
         const x = rect.left + rect.width * recipe.x, y = rect.top + rect.height * recipe.y;
         const hit = document.elementFromPoint(x, y);
         if (!hit || !node.contains(hit) || !root.contains(hit)) return null;
-        return {x, y};
+        return {x: rect.width * recipe.x, y: rect.height * recipe.y};
     }""", {"label": label, "recipe": recipe})
     if point is None:
         return False
-    page.mouse.click(point["x"], point["y"])
+    node = target
+    for _ in range(recipe["up"]):
+        node = node.locator("xpath=..")
+    for step in recipe["path"]:
+        node = node.locator(f"xpath=./*[{step['index'] + 1}]")
+    # Playwright checks stability, visibility and hit testing on the actual node.
+    node.click(position=point, timeout=10000)
     return True
 
 
@@ -543,6 +549,16 @@ def download_wallet_invoices(page, capture, label, details):
         if target is None or page.url != original_url:
             details["reason"] = "invoice_control_not_found"
             return "check_layout"
+        # Visible accordion content can still be moving or disabled during expansion.
+        # Wait for the transition, then let Playwright check actionability.
+        page.wait_for_timeout(1500)
+        if capture.denied or auth_required(page):
+            return "auth_required"
+        target = wallet_control(header, label)
+        if target is None or page.url != original_url:
+            details["reason"] = "invoice_control_changed_after_expansion"
+            return "check_layout"
+        target.click(trial=True, timeout=10000)
         # A text label may be nested inside a link; validate the closest link.
         href = target.evaluate("(el) => el.closest('a[href]')?.href || ''")
         if href.startswith(("http://", "https://")) and not on_portal(href):
@@ -552,11 +568,13 @@ def download_wallet_invoices(page, capture, label, details):
         try:
             recipe = capture.click_recipes.get(label)
             if recipe:
+                details["click_method"] = "calibrated_locator"
                 target.scroll_into_view_if_needed(timeout=10000)
                 if not learned_wallet_click(page, target, label, recipe):
                     details["reason"] = "learned_control_changed"
                     return "check_layout"
             else:
+                details["click_method"] = "text_locator"
                 target.click(timeout=10000)
             details["clicked"] += 1
             deadline = time.monotonic() + 20
