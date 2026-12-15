@@ -46,26 +46,56 @@ def test_pdf(tmp_path):
 
 class Request:
     method = "GET"
+    resource_type = "xhr"
+
+    def __init__(self, response):
+        self._response = response
+        self.url = response.url
+
+    def response(self):
+        return self._response
 
 
 class Response:
     url = "https://www.edisonenergia.it/api/documents/v1/bills"
-    request = Request()
     status = 200
     headers = {"content-type": "application/json"}
+    payload = b'{"bollette":[{"numeroBolletta":"test","importoTotale":"30,00","refreshToken":"secret"}]}'
+
+    @property
+    def request(self):
+        return Request(self)
 
     def body(self):
-        return b'{"bills":[{"amount":30,"refreshToken":"secret"}]}'
+        return self.payload
 
 
 def test_capture(tmp_path):
     capture = edison.Capture(tmp_path)
-    capture.response(Response())
-    assert capture.records == {"bills": [{"bills": [{"amount": 30}]}]}
+    response = Response()
+    capture.response(response)
+    capture.request_finished(response.request)
+    assert capture.records == {"bills": [{"bollette": [{"numerobolletta": "test", "importototale": "30,00"}]}]}
     denied = Response()
     denied.status = 401
     capture.response(denied)
     assert capture.denied
+
+
+def test_capture_unknown_endpoint_by_shape(tmp_path):
+    capture = edison.Capture(tmp_path)
+    response = Response()
+    response.url = "https://www.edisonenergia.it/api/other/v1/list"
+    capture.request_finished(response.request)
+    assert capture.summary()["invoice_rows"] == 1
+    response.url = "https://www.edisonenergia.it/api/profile"
+    capture.request_finished(response.request)
+    assert capture.summary()["invoice_rows"] == 1
+    response.url = "https://www.edisonenergia.it/api/documents/v1/bills"
+    response.payload = b'{"esito":{"stato":200}}'
+    capture.request_finished(response.request)
+    assert capture.summary()["invoice_rows"] == 1
+    assert len(capture.records["bills"]) == 1
 
 
 def test_wait_for_late_data(tmp_path, monkeypatch):
