@@ -219,8 +219,35 @@ def wait_for_data(page, capture, previous_count, seconds=35):
     return "partial" if sum(map(len, capture.records.values())) > previous_count else "check_layout"
 
 
-def download_invoices(page, capture, label):
+# Fixed labels only: diagnostics never output arbitrary account-specific text.
+DOWNLOAD_LABELS = (
+    "Scarica bolletta", "Scarica la bolletta", "Scarica fattura",
+    "Scarica la fattura", "Scarica PDF", "Scarica il PDF",
+    "Scarica bolletta PDF", "Scarica bolletta in PDF",
+    "Download bolletta", "Download PDF", "Scarica", "Download", "PDF",
+    "Visualizza bolletta", "Visualizza fattura", "Dettaglio bolletta",
+    "Dettagli", "Apri bolletta", "Vedi bolletta", "Altre azioni",
+)
+
+
+def download_controls(page):
+    """Report counts of known visible controls without collecting page content."""
+    result = {}
+    for label in DOWNLOAD_LABELS:
+        matches = page.get_by_role("button", name=label, exact=True).or_(
+            page.get_by_role("link", name=label, exact=True))
+        visible = sum(target.is_visible() for target in matches.all())
+        titles = page.get_by_title(label, exact=True)
+        visible_titles = sum(target.is_visible() for target in titles.all())
+        if visible or visible_titles:
+            result[label] = {"role_matches": visible, "title_matches": visible_titles}
+    return result
+
+
+def download_invoices(page, capture, label, details=None):
     """Click only an explicitly configured read-only invoice download label."""
+    if details is None:
+        details = {}
     if not label:
         return "ok"
     # No arbitrary action strings: only clearly named PDF/invoice downloads.
@@ -229,7 +256,11 @@ def download_invoices(page, capture, label):
     targets = page.get_by_role("button", name=label, exact=True).or_(
         page.get_by_role("link", name=label, exact=True))
     count = targets.count()
-    if not count:
+    details["matches"] = count
+    details["visible_matches"] = sum(target.is_visible() for target in targets.all())
+    details["clicked"] = 0
+    if not details["visible_matches"]:
+        details["reason"] = "no_visible_matching_control"
         return "check_layout"
     original_url = page.url
     for i in range(min(count, MAX_DOWNLOADS)):
@@ -246,12 +277,14 @@ def download_invoices(page, capture, label):
                 return "check_layout"
         before = capture.pdf_count
         target.click(timeout=10000)
+        details["clicked"] += 1
         deadline = time.monotonic() + 15
         while capture.pdf_count == before and time.monotonic() < deadline:
             if capture.denied or auth_required(page):
                 return "auth_required"
             page.wait_for_timeout(200)
         if capture.pdf_count == before:
+            details["reason"] = "no_pdf_download_event"
             return "check_layout"
     return "ok"
 
@@ -333,9 +366,14 @@ def main():
                         if page_state == "auth_required":
                             state = page_state
                             break
+                        # Inspect known labels without clicking anything on a bill page.
+                        if delta.get("bills") and page_state == "ok":
+                            report["download_controls"] = download_controls(page)
                         # Only attempt explicit invoice controls on a settled bill page.
                         if args.download_label and delta.get("bills") and page_state == "ok":
-                            result = download_invoices(page, capture, args.download_label)
+                            details = {}
+                            report["download_details"] = details
+                            result = download_invoices(page, capture, args.download_label, details)
                             report["download_state"] = result
                             if result == "auth_required":
                                 state = result
