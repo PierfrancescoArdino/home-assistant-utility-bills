@@ -5,7 +5,7 @@ import logging
 import os
 import tempfile
 from functools import partial
-from . import intake
+from . import intake, portals
 from .exporter import Exporter, drive_entry, read_original
 from .drive import DriveClient, historical_candidates
 from .allocations import validate_rule
@@ -71,6 +71,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         self.directory = Path(hass.config.path('utility_bills_documents',entry.entry_id))
         self.lock = asyncio.Lock()
         self.sync_lock = asyncio.Lock()
+        self.portal_clients = {}
         self.inbox = Path(hass.config.path('utility_bills_inbox', entry.entry_id))
         self.exporter = Exporter(self)
         self.db = {'invoices':{}, 'seen':[], 'errors':{}}
@@ -152,52 +153,88 @@ class BillsCoordinator(DataUpdateCoordinator):
             self.exporter.schedule()
             return self.snapshot()
 
+    async def bind_portal(self, sid, name, client: portals.Portal):
+        """Bind an authenticated client using a stable account-specific entry ID."""
+        if not sid or ":" in sid:
+            raise ValueError("Invalid portal account ID")
+        source = dict(kind="portal", provider=client.provider, name=name, active=True)
+        async with self.sync_lock, self.lock:
+            previous = self.db["sources"].get(sid)
+            if previous and (previous.get("kind") != "portal"
+                             or previous.get("provider") != client.provider):
+                raise ValueError("Source ID already in use")
+            updated = deepcopy(self.db)
+            updated["sources"][sid] = source
+            updated["source_health"].pop(sid, None)
+            await self.commit(updated)
+            self.portal_clients[sid] = client
+
     async def poll(self, sid, source):
         now = datetime.now(timezone.utc).isoformat()
-        try:
-            messages = await self.hass.async_add_executor_job(intake.read_source, source, get_seen(self.db,sid), self.inbox)
-        except Exception:
-            async with self.lock:
-                updated = deepcopy(self.db)
-                updated["source_health"].setdefault(sid, {}).update(state="error", last_attempt=now)
-                await self.commit(updated)
-            return
-        for uid, raw in messages:
-            ref = sid + ":" + uid
-            try:
-                record, pdf = await self.hass.async_add_executor_job(intake.decode, source, raw)
-            except Exception:
-                record = None
-                pdf = await self.hass.async_add_executor_job(intake.candidate_pdf, source, raw)
-            async with self.lock:
-                if self.db["sources"].get(sid) != source or ref in self.db["seen"]:
-                    continue
-                updated = deepcopy(self.db)
-                try:
-                    if record is None:
-                        raise ValueError("Unreadable document")
-                    await self.hass.async_add_executor_job(intake.reconcile, updated, record, pdf, sid, uid,
-                                                           partial(_write_pdf, self.directory))
-                except (ValueError, KeyError):
-                    updated = deepcopy(self.db)
-                    updated["errors"][ref] = "Review the original or correct the source and retry"
-                    if pdf:
-                        name = await self.hass.async_add_executor_job(_write_pdf, self.directory, "candidate/"+ref, pdf)
-                        updated["candidates"][ref] = name
-                else:
-                    updated["errors"].pop(ref, None)
-                    updated["candidates"].pop(ref, None)
-                updated["seen"].append(ref)
-                await self.commit(updated)
         state = "ok"
-        if source.get("kind") == "myaqp":
-            state = await self.hass.async_add_executor_job(intake.portal_health, self.inbox)
+        if source.get("kind") == "portal":
+            client = self.portal_clients.get(sid)
+            if client is None:
+                state = "auth_required"
+            else:
+                try:
+                    async with asyncio.timeout(120):
+                        async for uid, record, pdf in portals.pull(
+                                client, get_seen(self.db, sid), isolate_invalid=True):
+                            await self._receive(sid, source, uid, record, pdf)
+                except portals.ReauthenticationRequired:
+                    self.portal_clients.pop(sid, None)
+                    state = "auth_required"
+                except Exception:
+                    # Never log provider responses or signed URLs.
+                    state = "error"
+        else:
+            try:
+                messages = await self.hass.async_add_executor_job(
+                    intake.read_source, source, get_seen(self.db, sid), self.inbox)
+            except Exception:
+                messages = []
+                state = "error"
+            for uid, raw in messages:
+                try:
+                    record, pdf = await self.hass.async_add_executor_job(intake.decode, source, raw)
+                except Exception:
+                    record = None
+                    pdf = await self.hass.async_add_executor_job(intake.candidate_pdf, source, raw)
+                await self._receive(sid, source, uid, record, pdf)
+            if state == "ok" and source.get("kind") == "myaqp":
+                state = await self.hass.async_add_executor_job(intake.portal_health, self.inbox)
         async with self.lock:
+            if self.db["sources"].get(sid) != source:
+                return
             updated = deepcopy(self.db)
             health = updated["source_health"].setdefault(sid, {})
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()
+            await self.commit(updated)
+
+    async def _receive(self, sid, source, uid, record, pdf):
+        ref = sid + ":" + uid
+        async with self.lock:
+            if self.db["sources"].get(sid) != source or ref in self.db["seen"]:
+                return
+            updated = deepcopy(self.db)
+            try:
+                if record is None:
+                    raise ValueError("Unreadable document")
+                await self.hass.async_add_executor_job(intake.reconcile, updated, record, pdf, sid, uid,
+                                                       partial(_write_pdf, self.directory))
+            except (ValueError, KeyError):
+                updated = deepcopy(self.db)
+                updated["errors"][ref] = "Review the original or correct the source and retry"
+                if pdf:
+                    name = await self.hass.async_add_executor_job(_write_pdf, self.directory, "candidate/"+ref, pdf)
+                    updated["candidates"][ref] = name
+            else:
+                updated["errors"].pop(ref, None)
+                updated["candidates"].pop(ref, None)
+            updated["seen"].append(ref)
             await self.commit(updated)
 
     async def sync_source(self,source_id=None):

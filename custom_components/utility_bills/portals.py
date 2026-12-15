@@ -18,6 +18,10 @@ class RemoteBill:
     document_id: str
 
 
+class ReauthenticationRequired(Exception):
+    """Stop polling until a new authorized client is bound."""
+
+
 class Portal(Protocol):
     provider: str
 
@@ -30,7 +34,7 @@ class Portal(Protocol):
         ...
 
 
-async def pull(client: Portal, seen: set[str], *, limit=25):
+async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=False):
     """Yield validated records. Persist the UID only after committing its record.
 
     Scope seen to one portal account. The caller owns persistence and locking.
@@ -51,16 +55,28 @@ async def pull(client: Portal, seen: set[str], *, limit=25):
         pdf = await client.download(bill, max_bytes=MAX_PDF)
         if not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF:
             raise ParseError("Invalid portal PDF")
-        record = await asyncio.to_thread(parse_pdf, pdf)
-        def number(value):
-            if client.provider == "aqp" and value.isdigit():
-                return value.lstrip("0") or "0"
-            return value
-        if (record["provider"] != client.provider or record["utility"] != bill.utility
-                or normalize_contract(record["contract_id"]) != contract
-                or number(record["number"]) != number(bill.number)):
-            raise ParseError("Portal and PDF identities disagree")
+        try:
+            record = await asyncio.to_thread(validate_document, client.provider, bill, pdf)
+        except ValueError:
+            if not isolate_invalid:
+                raise
+            yield uid, None, pdf
+            continue
         yield uid, record, pdf
+
+
+def validate_document(provider, bill, pdf):
+    def number(value):
+        if provider == "aqp" and value.isdigit():
+            return value.lstrip("0") or "0"
+        return value
+
+    record = parse_pdf(pdf)
+    if (record["provider"] != provider or record["utility"] != bill.utility
+            or normalize_contract(record["contract_id"]) != normalize_contract(bill.contract)
+            or number(record["number"]) != number(bill.number)):
+        raise ParseError("Portal and PDF identities disagree")
+    return record
 
 
 def store_bill(db, source_id, item, write_pdf):

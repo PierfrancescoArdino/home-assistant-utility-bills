@@ -150,3 +150,75 @@ def test_portal_import(monkeypatch):
     client.data = b"<html>Login</html>"
     with pytest.raises(ParseError, match="Invalid portal PDF"):
         asyncio.run(fetch(set()))
+
+
+def test_scheduled_portal_poll(monkeypatch, tmp_path):
+    import asyncio
+    import importlib
+    from utility_bills import portals
+
+    # Exercise the actual coordinator without starting Home Assistant.
+    for suffix in ("", ".helpers", ".helpers.storage", ".util", ".helpers.update_coordinator"):
+        name = "homeassistant" + suffix
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    sys.modules["homeassistant.helpers.storage"].Store = object
+    sys.modules["homeassistant.util"].dt = None
+    module = sys.modules["homeassistant.helpers.update_coordinator"]
+    module.DataUpdateCoordinator = object
+    module.UpdateFailed = Exception
+    coordinator = importlib.import_module("utility_bills.coordinator").BillsCoordinator
+    instance = coordinator.__new__(coordinator)
+    instance.lock = asyncio.Lock()
+    instance.sync_lock = asyncio.Lock()
+    instance.directory = tmp_path
+    instance.portal_clients = {}
+    instance.db = dict(sources={}, source_health={}, invoices={}, supplies={},
+                       errors={}, candidates={}, seen=[])
+    async def commit(updated):
+        instance.db = updated
+    instance.commit = commit
+    instance.hass = types.SimpleNamespace(async_add_executor_job=asyncio.to_thread)
+    instance.exporter = types.SimpleNamespace(schedule=lambda: None)
+    instance.snapshot = lambda: instance.db
+    row = dict(windtre(SUBJECT, BODY), contract_id="IT001E00000001")
+    monkeypatch.setattr(portals, "parse_pdf", lambda pdf: row.copy())
+
+    class Client:
+        provider = "windtre"
+        expired = False
+        calls = 0
+        downloads = 0
+
+        async def bills(self):
+            self.calls += 1
+            if self.expired:
+                raise portals.ReauthenticationRequired()
+            for number in ("wrong", row["number"]):
+                yield portals.RemoteBill(row["contract_id"], "electricity", number, number)
+
+        async def download(self, bill, *, max_bytes):
+            self.downloads += 1
+            return b"%PDF-test" + bill.number.encode()
+
+    async def check():
+        client = Client()
+        await instance.bind_portal("account1", "WINDTRE", client)
+        db = await instance._refresh_sources()
+        assert len(db["errors"]) == len(db["candidates"]) == 1
+        assert len(db["seen"]) == 2
+        invoice, = db["invoices"].values()
+        assert invoice["status"] == "review"
+        assert db["source_health"]["account1"]["state"] == "ok"
+        await instance._refresh_sources()
+        assert client.downloads == 2
+        client.expired = True
+        await instance._refresh_sources()
+        db = await instance._refresh_sources()
+        assert client.calls == 3
+        assert db["source_health"]["account1"]["state"] == "auth_required"
+        client.expired = False
+        await instance.bind_portal("account1", "WINDTRE", client)
+        db = await instance._refresh_sources()
+        assert db["source_health"]["account1"]["state"] == "ok"
+        assert client.downloads == 2
+    asyncio.run(check())
