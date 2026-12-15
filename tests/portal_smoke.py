@@ -88,5 +88,59 @@ def smoke():
     print("MyAQP explicit and inline PDF downloads, duplicate, empty list, changed layout and login states passed.")
 
 
+
+def edison_smoke():
+    spec = spec_from_file_location("edison", Path(__file__).resolve().parents[1] / "tools/edison.py")
+    edison = module_from_spec(spec)
+    spec.loader.exec_module(edison)
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    output = BytesIO()
+    writer.write(output)
+    pdf = output.getvalue()
+    html = """<html><body>
+    <section><h2>Da pagare</h2><button>Bolletta</button>
+    <button onclick="throw Error('must not click')">Bolletta sintetica</button></section>
+    <section><h2>Storico Pagamenti</h2>
+      <article><button onclick="this.nextElementSibling.hidden = !this.nextElementSibling.hidden">Bolletta</button>
+        <div><a href="/invoice/1" download="one.pdf">Bolletta sintetica</a>
+        <a href="/invoice/detail/1" download="detail.pdf">Bolletta dettagliata</a></div></article>
+      <article><button onclick="this.nextElementSibling.hidden = !this.nextElementSibling.hidden">Bolletta</button>
+        <div hidden><a href="/invoice/2" download="two.pdf">Bolletta sintetica</a>
+        <a href="/invoice/detail/2" download="detail.pdf">Bolletta dettagliata</a></div></article>
+    </section></body></html>"""
+    with TemporaryDirectory() as tmp, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        try:
+            page = browser.new_page(accept_downloads=True)
+            served = []
+            def route_handler(route):
+                path = urlsplit(route.request.url).path
+                if path.startswith("/invoice/"):
+                    served.append(path)
+                    route.fulfill(status=200, content_type="application/pdf", body=pdf,
+                                  headers={"content-disposition": "attachment; filename=invoice.pdf"})
+                elif path == "/my-edison/e-wallet":
+                    route.fulfill(status=200, content_type="text/html", body=html)
+                else:
+                    route.abort()
+            page.route("**/*", route_handler)
+            page.goto("https://www.edisonenergia.it/my-edison/e-wallet")
+            capture = edison.Capture(Path(tmp))
+            page.on("download", capture.download)
+            details = {}
+            assert edison.download_invoices(page, capture, "Bolletta sintetica", details) == "ok", details
+            assert details["rows"] == 2 and details["expanded"] == 1
+            assert capture.pdf_count == 2
+            assert served == ["/invoice/1", "/invoice/2"]
+            assert edison.download_invoices(page, capture, "Bolletta dettagliata") == "ok"
+            assert served[-2:] == ["/invoice/detail/1", "/invoice/detail/2"]
+            assert capture.pdf_count == 4
+        finally:
+            browser.close()
+    print("Edison payment-history accordion and both invoice PDF types passed.")
+
+
 if __name__ == "__main__":
     smoke()
+    edison_smoke()
