@@ -1,0 +1,295 @@
+"""Experimental, read-only browser connector for the owner's My Edison account.
+
+No credentials, CAPTCHA solutions, cookies, or tokens are exported or replayed.
+Use a dedicated local browser profile; authenticate interactively in setup.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+HOME = "https://www.edisonenergia.it/my-edison/home"
+HOST = "www.edisonenergia.it"
+MAX_BYTES = 15_000_000
+MAX_DOWNLOADS = 20
+SECRET_KEY = re.compile(r"password|passwd|token|secret|authorization|cookie|captcha|credential|session", re.I)
+
+
+def on_portal(url: str) -> bool:
+    try:
+        p = urlsplit(url)
+        return (p.scheme == "https" and p.hostname == HOST
+                and p.port in (None, 443) and p.username is None and p.password is None)
+    except ValueError:
+        return False
+
+
+def portal_page(url: str) -> bool:
+    if not on_portal(url):
+        return False
+    p = urlsplit(url)
+    return p.path.startswith("/my-edison/") and not p.query and not p.fragment
+
+
+def category(url: str, method: str) -> str | None:
+    """Classify only read-only JSON requests; never collect login/profile traffic."""
+    if method != "GET" or not on_portal(url):
+        return None
+    parts = urlsplit(url).path.lower().split("/")
+    if any(p in {"login", "logout", "auth", "oauth", "token", "getprofile", "clienti"} for p in parts):
+        return None
+    if "contratti" in parts:
+        return "contracts"
+    if any(p in {"bills", "bolletta", "bollette", "fatture", "fattura"} for p in parts):
+        return "bills"
+    if any(p in {"consumi", "consumo", "consumption", "consumptions"} for p in parts):
+        return "consumption"
+    if any(p in {"letture", "lettura", "readings", "meter-readings"} for p in parts):
+        return "readings"
+    if any(p in {"pagamenti", "payments", "payment"} for p in parts):
+        return "payments"
+    return None
+
+
+def scrub(value):
+    """Remove credential-like keys from local data snapshots, not just logs."""
+    if isinstance(value, dict):
+        return {key: scrub(item) for key, item in value.items()
+                if not SECRET_KEY.search(key)}
+    if isinstance(value, list):
+        return [scrub(item) for item in value]
+    return value
+
+
+def atomic(path: Path, data: bytes):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+            handle.close()
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def save_pdf(directory: Path, data: bytes) -> Path:
+    if not data.startswith(b"%PDF-") or len(data) > MAX_BYTES:
+        raise ValueError("Invalid invoice PDF")
+    # The digest is only a collision-resistant transport filename. Utility
+    # Bills alone decides invoice identity, allocation and reconciliation.
+    target = directory / ("edison-" + hashlib.sha256(data).hexdigest() + ".pdf")
+    if target.is_symlink() or not target.exists():
+        atomic(target, data)
+    return target
+
+
+def write_json(path, data):
+    atomic(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+class Capture:
+    def __init__(self, inbox):
+        self.inbox = inbox
+        self.records = {}
+        self.denied = False
+        self.pdf_count = 0
+        self.errors = 0
+        self.total_bytes = 0
+
+    def response(self, response):
+        kind = category(response.url, response.request.method)
+        if not kind:
+            return
+        if response.status in (401, 403, 429):
+            self.denied = True
+            return
+        if response.status != 200:
+            return
+        if "json" not in response.headers.get("content-type", "").lower():
+            return
+        try:
+            if int(response.headers.get("content-length", "0")) > MAX_BYTES:
+                return
+            raw = response.body()
+            if len(raw) > MAX_BYTES or self.total_bytes + len(raw) > 2 * MAX_BYTES:
+                return
+            self.total_bytes += len(raw)
+            data = scrub(json.loads(raw))
+            self.records.setdefault(kind, []).append(data)
+        except Exception:
+            self.errors += 1
+
+    def download(self, download):
+        try:
+            if download.failure() is not None:
+                self.errors += 1
+                return
+            path = download.path()
+            if path and path.is_file() and path.stat().st_size <= MAX_BYTES:
+                data = path.read_bytes()
+                if data.startswith(b"%PDF-"):
+                    save_pdf(self.inbox, data)
+                    self.pdf_count += 1
+        except Exception:
+            self.errors += 1
+
+    def summary(self):
+        return {"categories": {k: len(v) for k, v in self.records.items()},
+                "pdf_count": self.pdf_count, "errors": self.errors}
+
+
+def auth_required(page):
+    if not on_portal(page.url):
+        return True
+    if page.locator("input[type=password]:visible").count():
+        return True
+    return bool(page.locator(
+        'iframe[title*="recaptcha" i]:visible, iframe[title*="challenge" i]:visible'
+    ).count())
+
+
+def wait_for_data(page, capture, previous_count, seconds=15):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if capture.denied or auth_required(page):
+            return "auth_required"
+        if sum(map(len, capture.records.values())) > previous_count:
+            page.wait_for_timeout(1500)
+            return "auth_required" if capture.denied or auth_required(page) else "ok"
+        page.wait_for_timeout(200)
+    return "check_layout"
+
+
+def download_invoices(page, capture, label):
+    """Click only an explicitly configured read-only invoice download label."""
+    if not label:
+        return "ok"
+    # No arbitrary action strings: only clearly named PDF/invoice downloads.
+    if not re.fullmatch(r"(?:scarica|download)(?:\s+(?:il|la|in|della|copia))*\s+(?:bolletta|fattura|pdf)(?:\s+(?:in\s+)?pdf)?", label, re.I):
+        raise ValueError("Use an explicit invoice or PDF download label")
+    targets = page.get_by_role("button", name=label, exact=True).or_(
+        page.get_by_role("link", name=label, exact=True))
+    count = targets.count()
+    if not count:
+        return "check_layout"
+    original_url = page.url
+    for i in range(min(count, MAX_DOWNLOADS)):
+        if capture.denied or auth_required(page):
+            return "auth_required"
+        if targets.count() != count or page.url != original_url:
+            return "check_layout"
+        target = targets.nth(i)
+        if not target.is_visible():
+            continue
+        if target.get_attribute("href"):
+            href = target.evaluate("(el) => el.href")
+            if href.startswith(("http://", "https://")) and not on_portal(href):
+                return "check_layout"
+        before = capture.pdf_count
+        target.click(timeout=10000)
+        deadline = time.monotonic() + 15
+        while capture.pdf_count == before and time.monotonic() < deadline:
+            if capture.denied or auth_required(page):
+                return "auth_required"
+            page.wait_for_timeout(200)
+        if capture.pdf_count == before:
+            return "check_layout"
+    return "ok"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["setup", "sync"])
+    parser.add_argument("--profile", type=Path, required=True)
+    parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--inbox", type=Path, required=True)
+    parser.add_argument("--executable", help="Path to installed Chrome/Chromium")
+    parser.add_argument("--download-label", help="Exact accessible label of a PDF download control")
+    args = parser.parse_args()
+    os.umask(0o077)
+    for folder in (args.profile, args.data_dir, args.inbox):
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if args.profile.resolve() in (args.data_dir.resolve(), args.inbox.resolve()):
+        parser.error("Use a separate private browser profile")
+    config = args.data_dir / "pages.json"
+    capture = Capture(args.inbox)
+    state = "error"
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            kwargs = {"headless": False, "accept_downloads": True}
+            if args.executable:
+                kwargs["executable_path"] = args.executable
+            browser = pw.chromium.launch_persistent_context(args.profile, **kwargs)
+            try:
+                browser.on("response", capture.response)
+                def attach(page):
+                    page.on("download", capture.download)
+                browser.on("page", attach)
+                for page in browser.pages:
+                    attach(page)
+                page = browser.pages[0] if browser.pages else browser.new_page()
+                if args.command == "setup":
+                    page.goto(HOME, wait_until="domcontentloaded", timeout=45000)
+                    print("Accedi manualmente a Edison, risolvi eventuali verifiche e seleziona Ricordami.")
+                    pages = []
+                    while True:
+                        input("Apri una sezione dati (e scarica un PDF se vuoi), poi premi Invio: ")
+                        active = browser.pages[-1]
+                        active.wait_for_timeout(500)
+                        if not portal_page(active.url) or auth_required(active):
+                            print("Serve una pagina My Edison autenticata con un URL stabile.")
+                        elif active.url not in pages:
+                            pages.append(active.url)
+                        if input("Aggiungere un'altra sezione? [s/N] ").strip().lower() != "s":
+                            break
+                    if not pages:
+                        state = "auth_required"
+                    else:
+                        write_json(config, pages)
+                        # Login may initially return 401 before the user completes it.
+                        state = "ok" if capture.records else "check_layout"
+                else:
+                    pages = json.loads(config.read_text())
+                    if not isinstance(pages, list) or not pages or not all(
+                            isinstance(url, str) and portal_page(url) for url in pages):
+                        raise ValueError("Run setup with official stable My Edison pages")
+                    for url in pages:
+                        previous_count = sum(map(len, capture.records.values()))
+                        page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                        state = wait_for_data(page, capture, previous_count)
+                        if state != "ok":
+                            break
+                        # Only attempt invoice controls on a page that returned bills.
+                        if args.download_label and "bills" in capture.records:
+                            state = download_invoices(page, capture, args.download_label)
+                            if state != "ok":
+                                break
+            finally:
+                browser.close()
+    except KeyboardInterrupt:
+        state = "interrupted"
+    except Exception as exc:
+        # Never log exception messages containing URLs, identifiers or credentials.
+        print("Edison connector:", type(exc).__name__)
+        state = "error"
+    if capture.records:
+        write_json(args.data_dir / "last-capture.json", capture.records)
+    status = {"state": state, "checked": time.time(), **capture.summary()}
+    write_json(args.data_dir / "portal-status.json", status)
+    print(json.dumps(status, ensure_ascii=False))
+    return 0 if state == "ok" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
