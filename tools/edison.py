@@ -640,6 +640,30 @@ def download_invoices(page, capture, label, details=None):
     return "ok"
 
 
+def sync_outcomes(capture, download_label=None):
+    """Report document delivery independently of opportunistic JSON capture."""
+    if capture.denied or any(r["state"] == "auth_required" or
+                              r.get("download_state") == "auth_required"
+                              for r in capture.page_results):
+        return "auth_required", "auth_required", "auth_required" if download_label else "not_requested"
+    data_state = ("ok" if capture.records.get("contracts") and capture.records.get("bills")
+                  and all(r["state"] == "ok" for r in capture.page_results)
+                  and not capture.errors else
+                  "partial" if capture.records else "check_layout")
+    document_state = "not_requested"
+    if download_label:
+        reports = [r for r in capture.page_results if "download_state" in r]
+        if (reports and all(r["download_state"] == "ok" for r in reports)
+                and capture.pdf_count > 0 and not capture.errors):
+            document_state = "ok"
+        else:
+            document_state = "partial" if capture.pdf_count else "check_layout"
+    # An explicitly requested PDF sync is successful when document delivery
+    # succeeds. Structured JSON remains an independent, best-effort outcome.
+    overall = document_state if download_label else data_state
+    return overall, data_state, document_state
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["setup", "sync", "inspect-wallet", "inspect-download"])
@@ -666,6 +690,8 @@ def main():
         except (OSError, ValueError):
             pass
     state = "error"
+    data_state = "not_requested"
+    document_state = "not_requested"
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -807,15 +833,7 @@ def main():
                             if result == "auth_required":
                                 state = result
                                 break
-                    if state == "ok":
-                        if not capture.records:
-                            state = "check_layout"
-                        elif (not capture.records.get("contracts") or not capture.records.get("bills")
-                              or capture.errors
-                              or any(r["state"] != "ok" or r.get("download_state", "ok") != "ok"
-                                     for r in capture.page_results)
-                              or (args.download_label and not capture.pdf_count)):
-                            state = "partial"
+                    state, data_state, document_state = sync_outcomes(capture, args.download_label)
             finally:
                 browser.close()
     except KeyboardInterrupt:
@@ -825,9 +843,16 @@ def main():
         print("Edison connector:", type(exc).__name__)
         state = "error"
     if capture.records and args.command not in ("inspect-wallet", "inspect-download"):
-        filename = "last-capture.json" if state == "ok" else "partial-capture.json"
+        complete_data = data_state == "ok" if args.command == "sync" else state == "ok"
+        filename = "last-capture.json" if complete_data else "partial-capture.json"
         write_json(args.data_dir / filename, capture.records)
     status = {"state": state, "checked": time.time(), **capture.summary()}
+    if args.command == "sync":
+        if state in ("error", "interrupted"):
+            data_state = state
+            if args.download_label:
+                document_state = state
+        status.update(data_state=data_state, document_state=document_state)
     write_json(args.data_dir / "portal-status.json", status)
     print(json.dumps(status, ensure_ascii=False))
     return 0 if state == "ok" else 1
