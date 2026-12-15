@@ -108,3 +108,26 @@ def test_wait_stops_on_auth(tmp_path, monkeypatch):
     capture = edison.Capture(tmp_path)
     monkeypatch.setattr(edison, "auth_required", lambda page: True)
     assert edison.wait_for_data(object(), capture, 0) == "auth_required"
+
+
+def test_document_delivery_independent_of_json(tmp_path):
+    capture = edison.Capture(tmp_path)
+    capture.records = {"contracts": [{}]}
+    capture.pdf_count = 5
+    capture.page_results = [
+        {"state": "ok", "categories": {"contracts": 1}},
+        {"state": "check_layout", "download_state": "ok", "history_rows": 5},
+    ]
+    assert edison.sync_outcomes(capture, "Bolletta sintetica") == ("ok", "partial", "ok")
+    assert edison.sync_outcomes(capture) == ("partial", "partial", "not_requested")
+    capture.page_results[1]["download_state"] = "check_layout"
+    assert edison.sync_outcomes(capture, "Bolletta sintetica") == ("partial", "partial", "partial")
+    capture.denied = True
+    assert edison.sync_outcomes(capture, "Bolletta sintetica") == ("auth_required", "auth_required", "auth_required")
+
+
+def test_no_document_is_not_success(tmp_path):
+    capture = edison.Capture(tmp_path)
+    capture.records = {"contracts": [{}], "bills": [{}]}
+    capture.page_results = [{"state": "ok"}]
+    assert edison.sync_outcomes(capture, "Bolletta sintetica") == ("check_layout", "ok", "check_layout")
