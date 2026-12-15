@@ -109,3 +109,22 @@ def test_compact_calendar_and_decimal_parsing():
     assert models.decimal_value("-10.5", 1) == Decimal("-10.5")
     assert models.decimal_value("1.234", 2) is None
     assert models.decimal_value("1,23", 2) is None
+
+
+def test_normalized_invoice_properties():
+    from datetime import date
+    from decimal import Decimal
+    invoice = models.parse_invoice({
+        "numeroBolletta": "example", "importoTotale": "123.45",
+        "consumo": "12.3", "dataEmissione": "20261201",
+        "dataScadenza": "20261230", "dataPagamento": "00000000",
+    })
+    assert invoice.amount == Decimal("123.45")
+    assert invoice.consumption == Decimal("12.3")
+    assert invoice.issued == date(2026, 12, 1)
+    assert invoice.due == date(2026, 12, 30)
+    assert invoice.paid is None
+    assert invoice.unit_raw is None
+    assert invoice.currency_raw is None
+    assert invoice.contract_id is None
+    assert models.parse_invoice({"numeroBolletta": "x", "dataEmissione": "20260230"}).issued is None
