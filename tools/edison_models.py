@@ -38,7 +38,8 @@ def normalized_fields(record):
     """Match the observed field names without guessing aliases."""
     known = {"contratti", "codicecontratto", "pod", "pdr", "stato",
              "bollette", "numerobolletta", "importototale", "consumo",
-             "dataemissione", "datascadenza", "datapagamento", "statobolletta"}
+             "dataemissione", "datascadenza", "datapagamento", "statobolletta",
+             "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency"}
     fields = {}
     for key, value in record.items():
         name = re.sub(r"[_\- ]", "", str(key)).lower()
@@ -143,6 +144,16 @@ class Invoice:
     paid_raw: str | None
     status_raw: str | None
     contract_id: str | None
+    pod: str | None = None
+    pdr: str | None = None
+    unit_raw: str | None = None
+    currency_raw: str | None = None
+
+
+def metadata_text(fields, *names):
+    values = {fields[name].strip() for name in names
+              if isinstance(fields.get(name), str) and fields[name].strip()}
+    return next(iter(values)) if len(values) == 1 else None
 
 
 def parse_invoice(record):
@@ -158,7 +169,10 @@ def parse_invoice(record):
                    optional_text(fields.get("datascadenza")),
                    optional_text(fields.get("datapagamento")),
                    optional_text(fields.get("statobolletta")),
-                   optional_text(fields.get("codicecontratto")))
+                   metadata_text(fields, "codicecontratto"),
+                   metadata_text(fields, "pod"), metadata_text(fields, "pdr"),
+                   metadata_text(fields, "unitamisura", "unitofmeasure", "unita", "unit"),
+                   metadata_text(fields, "valuta", "currency"))
 
 
 def number_format(value):
@@ -196,9 +210,55 @@ def date_format(value):
         return "slash_date"
     if re.fullmatch(r"[0-9]{1,2}-[0-9]{1,2}-[0-9]{4}", value):
         return "dash_date"
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?", value):
+        return "iso_space_datetime"
+    if re.fullmatch(r"[0-9]{1,2}/[0-9]{1,2}/[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}", value):
+        return "slash_datetime"
+    if re.fullmatch(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{4}", value):
+        return "dotted_date"
+    if re.fullmatch(r"[0-9]{8}", value):
+        return "eight_digits"
+    if re.fullmatch(r"[0-9]{10}|[0-9]{13}", value):
+        return "possible_epoch"
+    if re.fullmatch(r"/Date\(-?[0-9]+(?:[+-][0-9]{4})?\)/", value):
+        return "dotnet_date"
     if value in {"-", "--"}:
         return "placeholder"
     return "other"
+
+
+def date_shape(value):
+    """Report only digit/letter runs and fixed separators, never literal content."""
+    if value is None:
+        return "missing"
+    if len(value) > 80:
+        return "long_other"
+    return "".join("D" if char.isdigit() else "A" if char.isalpha()
+                   else char if char in "-/:. +()" else "?" for char in value)
+
+
+def fractional_width(value):
+    if value is None:
+        return "missing"
+    match = re.fullmatch(r"[+-]?[0-9]+\.([0-9]+)", value)
+    if match:
+        return str(min(12, len(match.group(1)))) + ("+" if len(match.group(1)) > 12 else "")
+    return "not_simple_dot"
+
+
+def unit_label(value):
+    if value is None:
+        return "missing"
+    return {"kwh": "kWh", "smc": "Smc", "eur": "EUR", "€": "EUR"}.get(value.casefold(), "other")
+
+
+def supply_match(identifiers, contracts):
+    identifiers = {k: v for k, v in identifiers.items() if isinstance(v, str) and v}
+    if not identifiers:
+        return "absent"
+    matches = [contract for contract in contracts
+               if all(getattr(contract, key) == value for key, value in identifiers.items())]
+    return "unique" if len(matches) == 1 else "ambiguous" if matches else "unmatched"
 
 
 @dataclass
@@ -207,6 +267,8 @@ class InvoiceResult:
     lists: int
     rows: int
     invalid: int
+    contexts: list[dict]
+    contracts: list[Contract]
 
     def summary(self):
         # Never reconcile, deduplicate or aggregate invoices here.
@@ -216,6 +278,18 @@ class InvoiceResult:
             "valid_invoice_observations": len(self.invoices),
             "invalid_rows": self.invalid,
             "observations_with_contract_code": sum(i.contract_id is not None for i in self.invoices),
+            "supply_matches": dict(Counter(supply_match({"contract_id": i.contract_id, "pod": i.pod, "pdr": i.pdr}, self.contracts) for i in self.invoices)),
+            "list_context_matches": dict(Counter(supply_match(c, self.contracts) for c in self.contexts)),
+            "units": dict(Counter(unit_label(i.unit_raw) for i in self.invoices)),
+            "currencies": dict(Counter(unit_label(i.currency_raw) for i in self.invoices)),
+            "decimal_places": {
+                "amount": dict(Counter(fractional_width(i.amount_raw) for i in self.invoices)),
+                "consumption": dict(Counter(fractional_width(i.consumption_raw) for i in self.invoices)),
+            },
+            "date_shapes": {
+                name: dict(Counter(date_shape(getattr(i, field)) for i in self.invoices))
+                for name, field in (("issued", "issued_raw"), ("due", "due_raw"), ("paid", "paid_raw"))
+            },
             "formats": {
                 "amount": dict(Counter(number_format(i.amount_raw) for i in self.invoices)),
                 "consumption": dict(Counter(number_format(i.consumption_raw) for i in self.invoices)),
@@ -231,6 +305,7 @@ def extract_invoices(capture):
     if not isinstance(capture, dict) or not isinstance(capture.get("bills", []), list):
         raise ValueError("Invalid invoice capture")
     invoices = []
+    contexts = []
     lists = rows = invalid = 0
     for response in capture.get("bills", []):
         if not isinstance(response, dict):
@@ -243,13 +318,19 @@ def extract_invoices(capture):
         if not isinstance(values, list):
             continue
         lists += 1
+        context = response.get("supply_context", {})
+        if not isinstance(context, dict):
+            context = {}
+        contexts.append({"contract_id": context.get("codicecontratto"),
+                         "pod": context.get("pod"), "pdr": context.get("pdr")})
         for record in values:
             rows += 1
             try:
                 invoices.append(parse_invoice(record))
             except ValueError:
                 invalid += 1
-    return InvoiceResult(invoices, lists, rows, invalid)
+    return InvoiceResult(invoices, lists, rows, invalid, contexts,
+                         extract_contracts(capture).contracts)
 
 
 def main():
