@@ -221,6 +221,7 @@ def wait_for_data(page, capture, previous_count, seconds=35):
 
 # Fixed labels only: diagnostics never output arbitrary account-specific text.
 DOWNLOAD_LABELS = (
+    "Bolletta sintetica", "Bolletta dettagliata",
     "Scarica bolletta", "Scarica la bolletta", "Scarica fattura",
     "Scarica la fattura", "Scarica PDF", "Scarica il PDF",
     "Scarica bolletta PDF", "Scarica bolletta in PDF",
@@ -239,9 +240,113 @@ def download_controls(page):
         visible = sum(target.is_visible() for target in matches.all())
         titles = page.get_by_title(label, exact=True)
         visible_titles = sum(target.is_visible() for target in titles.all())
-        if visible or visible_titles:
-            result[label] = {"role_matches": visible, "title_matches": visible_titles}
+        visible_text = sum(target.is_visible() for target in page.get_by_text(label, exact=True).all())
+        if visible or visible_titles or visible_text:
+            result[label] = {"role_matches": visible, "title_matches": visible_titles,
+                             "text_matches": visible_text}
     return result
+
+
+WALLET_LABELS = ("Bolletta sintetica", "Bolletta dettagliata")
+
+
+def visible_texts(root, label):
+    return [item for item in root.get_by_text(label, exact=True).all() if item.is_visible()]
+
+
+def wallet_history(page):
+    """Locate only the payment history, never pending-payment controls."""
+    headings = visible_texts(page, "Storico Pagamenti")
+    if len(headings) != 1:
+        return None
+    for level in range(1, 10):
+        scope = headings[0].locator(f"xpath=ancestor::*[{level}]")
+        if scope.count() != 1:
+            break
+        if visible_texts(scope, "Da pagare"):
+            break
+        if visible_texts(scope, "Bolletta"):
+            return scope
+    return None
+
+
+def wallet_control(header, label):
+    """Find a visible PDF control in the same single-invoice accordion."""
+    for level in range(1, 12):
+        scope = header.locator(f"xpath=ancestor::*[{level}]")
+        if scope.count() != 1:
+            break
+        if len(visible_texts(scope, "Bolletta")) != 1 or visible_texts(scope, "Da pagare"):
+            break
+        controls = visible_texts(scope, label)
+        if len(controls) == 1:
+            return controls[0]
+        if len(controls) > 1:
+            break
+    return None
+
+
+def download_wallet_invoices(page, capture, label, details):
+    """Expand each visible history invoice, then select its explicit PDF type."""
+    if label not in WALLET_LABELS or not on_portal(page.url) or urlsplit(page.url).path.rstrip("/") != "/my-edison/e-wallet":
+        details["reason"] = "not_wallet_page"
+        return "check_layout"
+    scope = wallet_history(page)
+    if scope is None:
+        details["reason"] = "history_not_found"
+        return "check_layout"
+    rows = len(visible_texts(scope, "Bolletta"))
+    details.update(rows=rows, expanded=0, clicked=0)
+    original_url = page.url
+    for index in range(min(rows, MAX_DOWNLOADS)):
+        if capture.denied or auth_required(page):
+            return "auth_required"
+        scope = wallet_history(page)
+        if scope is None or page.url != original_url:
+            details["reason"] = "history_changed"
+            return "check_layout"
+        headers = visible_texts(scope, "Bolletta")
+        if len(headers) != rows:
+            details["reason"] = "row_count_changed"
+            return "check_layout"
+        header = headers[index]
+        target = wallet_control(header, label)
+        if target is None:
+            header.click(timeout=10000)
+            details["expanded"] += 1
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if capture.denied or auth_required(page):
+                    return "auth_required"
+                if page.url != original_url:
+                    break
+                target = wallet_control(header, label)
+                if target is not None:
+                    break
+                page.wait_for_timeout(200)
+        if target is None or page.url != original_url:
+            details["reason"] = "invoice_control_not_found"
+            return "check_layout"
+        # A text label may be nested inside a link; validate the closest link.
+        href = target.evaluate("(el) => el.closest('a[href]')?.href || ''")
+        if href.startswith(("http://", "https://")) and not on_portal(href):
+            details["reason"] = "external_download_link"
+            return "check_layout"
+        before = capture.pdf_count
+        target.click(timeout=10000)
+        details["clicked"] += 1
+        deadline = time.monotonic() + 15
+        while capture.pdf_count == before and time.monotonic() < deadline:
+            if capture.denied or auth_required(page):
+                return "auth_required"
+            page.wait_for_timeout(200)
+        if capture.pdf_count == before:
+            details["reason"] = "no_pdf_download_event"
+            return "check_layout"
+    if rows > MAX_DOWNLOADS:
+        details["reason"] = "download_limit_reached"
+        return "partial"
+    return "ok" if rows else "check_layout"
 
 
 def download_invoices(page, capture, label, details=None):
@@ -250,6 +355,8 @@ def download_invoices(page, capture, label, details=None):
         details = {}
     if not label:
         return "ok"
+    if label in WALLET_LABELS:
+        return download_wallet_invoices(page, capture, label, details)
     # No arbitrary action strings: only clearly named PDF/invoice downloads.
     if not re.fullmatch(r"(?:scarica|download)(?:\s+(?:il|la|in|della|copia))*\s+(?:bolletta|fattura|pdf)(?:\s+(?:in\s+)?pdf)?", label, re.I):
         raise ValueError("Use an explicit invoice or PDF download label")
@@ -370,7 +477,10 @@ def main():
                         if delta.get("bills") and page_state == "ok":
                             report["download_controls"] = download_controls(page)
                         # Only attempt explicit invoice controls on a settled bill page.
-                        if args.download_label and delta.get("bills") and page_state == "ok":
+                        if (args.download_label and page_state == "ok"
+                                and ((args.download_label in WALLET_LABELS
+                                      and urlsplit(page.url).path.rstrip("/") == "/my-edison/e-wallet")
+                                     or (args.download_label not in WALLET_LABELS and delta.get("bills")))):
                             details = {}
                             report["download_details"] = details
                             result = download_invoices(page, capture, args.download_label, details)
