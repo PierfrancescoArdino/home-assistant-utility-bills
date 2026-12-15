@@ -490,3 +490,87 @@ if(!customElements.get('utility-bills-editor'))customElements.define('utility-bi
 if(!customElements.get(TAG))customElements.define(TAG,UtilityBillsCard);
 window.customCards=window.customCards||[];
 if(!window.customCards.some(x=>x.type===TAG))window.customCards.push({type:TAG,name:'Utility Bills',description:'Utility bills and reimbursements'});
+
+// One rolling snapshot per supply. Never sum histories across bills.
+class UtilityBandsCard extends HTMLElement {
+  constructor(){super();this.attachShadow({mode:'open'});}
+  setConfig(config){
+    this.cfg=config;this.selected=config.supply_id||'';this.last=0;this.version=(this.version||0)+1;
+    if(this._hass)this.load();
+  }
+  set hass(value){
+    this._hass=value;
+    if(this.cfg && (!this.last || Date.now()-this.last>900000))this.load();
+  }
+  getCardSize(){return 5;}
+  async load(){
+    const version=this.version;
+    this.last=Date.now();
+    const root=this.shadowRoot;
+    try{
+      const data={type:'utility_bills/list',status:'approved',limit:100,
+        property_id:this.cfg.property_id||'',supply:this.cfg.supply_id||''};
+      const latest=new Map();
+      let offset=0,reply;
+      do{
+        reply=await this._hass.callWS({...data,offset});
+        if(version!==this.version)return;
+        for(const row of reply.items){
+          if(!row.supply_id || !row.monthly_bands_kwh || latest.has(row.supply_id))continue;
+          latest.set(row.supply_id,row.monthly_bands_kwh);
+        }
+        offset+=reply.items.length;
+      }while(reply.items.length && offset<reply.total);
+      this.sources=reply.supplies.filter(s=>latest.has(s.id));
+      this.latest=latest;this.render();
+    }catch(e){if(version===this.version)root.textContent='Storico non disponibile. Verifica accesso e integrazione Bollette.';}
+  }
+  render(){
+    const root=this.shadowRoot;
+    root.innerHTML=`<style>
+      ha-card{display:block;padding:18px;color:var(--primary-text-color)}
+      header,.stats,footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+      header{font-size:18px;font-weight:500}select{max-width:100%;padding:5px;color:inherit;background:var(--card-background-color,white)}
+      .stats{margin:20px 0 12px;color:var(--secondary-text-color);font-size:13px}
+      strong{font-size:25px;color:var(--primary-text-color)}
+      section{display:flex;gap:4px;overflow-x:auto;padding:6px 0 14px}
+      button{flex:1;min-width:31px;background:none;border:0;padding:0;cursor:pointer;color:inherit;font:inherit;font-size:11px}
+      button[aria-pressed=true]{font-weight:bold;text-decoration:underline;text-underline-offset:3px}
+      .bar{margin:6px auto;height:126px;max-width:38px;display:flex;flex-direction:column-reverse;gap:0}
+      i{display:block}footer{font-size:13px}footer i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+      p{font-size:13px;color:var(--secondary-text-color);margin-bottom:0}
+    </style><ha-card><header><span></span></header><div class="stats"></div><section></section><footer></footer><p aria-live="polite"></p></ha-card>`;
+    const el=s=>root.querySelector(s);
+    el('header span').textContent=this.cfg.title||'Consumi per fascia';
+    if(!this.sources.length){el('p').textContent='Nessuna bolletta approvata con storico per fascia.';return;}
+    if(!this.latest.has(this.selected))this.selected=this.sources[0].id;
+    const select=document.createElement('select');select.setAttribute('aria-label','Fornitura');
+    this.sources.forEach(s=>select.add(new Option(s.name||'Luce',s.id,false,s.id===this.selected)));
+    select.onchange=()=>{this.selected=select.value;this.render();};el('header').append(select);
+    const entries=Object.entries(this.latest.get(this.selected)).sort(([a],[b])=>a.localeCompare(b))
+      .slice(-Math.max(1,Math.min(12,Number(this.cfg.months)||12)));
+    const sum=a=>a.reduce((x,y)=>x+y,0);
+    const total=entries.map(([,v])=>sum(v));
+    const max=Math.max(1,...total);
+    const label=m=>new Date(m+'-01T12:00:00').toLocaleDateString('it-IT',{month:'short',year:'2-digit'});
+    const colors=['#48bca3','#167a94','#8358be'];
+    const top=document.createElement('strong');top.textContent=sum(total).toLocaleString('it-IT')+' kWh';
+    el('.stats').append(top,label(entries[0][0])+' – '+label(entries.at(-1)[0]));
+    entries.forEach(([m,v],i)=>{
+      const b=document.createElement('button'),bar=document.createElement('div');bar.className='bar';
+      v.forEach((value,k)=>{const part=document.createElement('i');part.style.background=colors[k];part.style.height=(value/max*100)+'%';bar.append(part);});
+      const detail=label(m)+' · '+v.map((x,k)=>'F'+(k+1)+' '+x+' kWh').join(' · ');
+      b.title=detail;b.setAttribute('aria-label',detail);b.setAttribute('aria-pressed','false');
+      b.append(String(total[i]),bar,label(m).split(' ')[0]);
+      b.onclick=()=>{root.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));el('p').textContent=detail;};
+      el('section').append(b);
+    });
+    colors.forEach((color,k)=>{
+      const chip=document.createElement('span'),dot=document.createElement('i');dot.style.background=color;
+      chip.append(dot,'F'+(k+1)+' · '+sum(entries.map(([,v])=>v[k]))+' kWh');el('footer').append(chip);
+    });
+    el('section').lastElementChild.click();
+  }
+}
+if(!customElements.get('utility-bands-card'))customElements.define('utility-bands-card',UtilityBandsCard);
+if(!window.customCards.some(c=>c.type==='utility-bands-card'))window.customCards.push({type:'utility-bands-card',name:'Bollette · Consumi per fascia',description:'Storico F1, F2 e F3 dalle bollette approvate'});

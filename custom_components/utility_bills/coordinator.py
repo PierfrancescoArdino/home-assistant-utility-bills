@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .mailbox import validate
 from .parsers import extract_contract
+from .bands import extract_bands
 from .supplies import migrate_registry, save_supply
 from .registry import migrate_registry_031, migrate_billing, get_seen, add_provenance, public_sources, save_source, save_property, validate_source, all_rows
 from .management import migrate_management, apply, event, manual_record
@@ -122,6 +123,25 @@ class BillsCoordinator(DataUpdateCoordinator):
             migrate_billing(updated)
             await self.store.async_save(updated)
             self.db = updated
+
+        if not self.db.get("bands_backfilled_v1"):
+            updated = deepcopy(self.db)
+            await self.hass.async_add_executor_job(self._backfill_bands, updated["invoices"])
+            updated["bands_backfilled_v1"] = True
+            await self.store.async_save(updated)
+            self.db = updated
+
+    def _backfill_bands(self, invoices):
+        for key, row in invoices.items():
+            if (row.get("provider") != "windtre" or row.get("utility") != "electricity"
+                    or not row.get("document") or row.get("monthly_bands_kwh")):
+                continue
+            try:
+                pdf = read_original(self.directory, key, row["document"])
+            except (ValueError, OSError):
+                continue
+            if bands := extract_bands(pdf, row):
+                row["monthly_bands_kwh"] = bands
 
     async def commit(self, updated):
         await self.store.async_save(updated)

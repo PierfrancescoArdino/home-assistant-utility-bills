@@ -247,3 +247,13 @@ def test_portal_summary_matches_pdf_without_settling_tenant(monkeypatch):
     db["removed"] = {key: db["invoices"].pop(key)}
     assert portals.store_bill(db, "portal", ("again", record, pdf), None) == key
     assert not db["invoices"] and key in db["removed"]
+
+
+def test_windtre_rolling_history():
+    from utility_bills.bands import history
+    table = "DIC GEN\n2025 2026\nF1 10 20\nF2 12 30\nF3 15 40"
+    assert history(table, "2026-01", 90) == {"2025-12": [10,12,15], "2026-01": [20,30,40]}
+    for invalid in [table.replace("DIC","NOV"), table.replace("F2","F1"),
+                    table.replace("30", "31"), table+"\n"+table, table.replace("F2 12 30", "F2 12")]:
+        assert not history(invalid, "2026-01", 90)
+    assert not history(table, "2025-12", 37)

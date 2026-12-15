@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from email import policy
 from email.parser import BytesParser
 from pypdf import PdfReader
+from .bands import extract_bands
 
 DATE = r"\d{2}/\d{2}/\d{4}"
 MONEY = r"-?\d+(?:\.\d{3})*,\d{2}"
@@ -151,6 +152,8 @@ def parse_pdf(pdf):
         if marker.casefold() in page.casefold():
             record = parser(page)
             record['contract_id'] = extract_contract(record['provider'], record['utility'], pdf)
+            if bands := extract_bands(pdf, record):
+                record["monthly_bands_kwh"] = bands
             return record
     raise ParseError('Unsupported PDF layout; enter the fields manually')
 
@@ -196,4 +199,6 @@ def parse_message(raw):
         except Exception as exc:
             raise ParseError("Unreadable PDF") from exc
     result['contract_id'] = extract_contract(result['provider'], result['utility'], pdf)
+    if bands := extract_bands(pdf, result):
+        result["monthly_bands_kwh"] = bands
     return result, pdf
