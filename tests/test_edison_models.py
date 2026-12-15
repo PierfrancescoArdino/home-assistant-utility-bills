@@ -69,3 +69,28 @@ def test_invoice_observations_and_formats():
     assert models.number_format("12.34") == "dot_separator"
     assert models.number_format("12 kWh") == "number_with_known_unit"
     assert models.number_format("€ 12") == "currency_prefix"
+
+
+def test_invoice_format_and_supply_diagnostics():
+    result = models.extract_invoices({
+        "contracts": [{"contratti": [
+            {"codiceContratto": "private-code", "pod": "private-pod", "pdr": None}
+        ]}],
+        "bills": [
+            {"bollette": [
+                {"numeroBolletta": "private-invoice", "importoTotale": "12.34",
+                 "consumo": "123.456", "pod": "private-pod", "unit": "kWh",
+                 "dataEmissione": "20261201", "dataScadenza": "2026-12-30 00:00:00",
+                 "dataPagamento": "private-value"},
+                {"numeroBolletta": "another", "pod": "unmatched"}
+            ], "supply_context": {"codicecontratto": "private-code"}},
+        ],
+    }).summary()
+    assert result["supply_matches"] == {"unique": 1, "unmatched": 1}
+    assert result["list_context_matches"] == {"unique": 1}
+    assert result["units"] == {"kWh": 1, "missing": 1}
+    assert result["decimal_places"]["amount"] == {"2": 1, "missing": 1}
+    assert result["formats"]["issued"] == {"eight_digits": 1, "missing": 1}
+    assert result["formats"]["due"] == {"iso_space_datetime": 1, "missing": 1}
+    assert result["date_shapes"]["paid"] == {"AAAAAAA-AAAAA": 1, "missing": 1}
+    assert "private" not in json.dumps(result)
