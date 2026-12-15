@@ -67,7 +67,8 @@ def category(url: str, method: str) -> str | None:
 OBSERVED_LISTS = {
     "contratti": ("contracts", {"codicecontratto", "pod", "pdr", "stato"}),
     "bollette": ("bills", {"numerobolletta", "importototale", "consumo", "dataemissione",
-                          "datascadenza", "datapagamento", "statobolletta", "codicecontratto"}),
+                          "datascadenza", "datapagamento", "statobolletta", "codicecontratto",
+                          "pod", "pdr", "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency"}),
 }
 
 
@@ -99,7 +100,25 @@ def project_observed_lists(payload):
                     break
                 fields[normalized] = value
             projected.append(None if conflict else fields)
-        output.append((category_name, {name: projected}))
+        result = {name: projected}
+        if name == "bollette":
+            # Preserve explicit response-level supply identifiers separately.
+            # Do not assume a selected contract applies to every invoice.
+            context = {}
+            conflicts = set()
+            for field, value in payload.items():
+                normalized = re.sub(r"[_\- ]", "", field).lower()
+                if normalized not in {"codicecontratto", "pod", "pdr"}:
+                    continue
+                if isinstance(value, str) and value.strip():
+                    if normalized in context and context[normalized] != value:
+                        conflicts.add(normalized)
+                    context[normalized] = value
+            for field in conflicts:
+                context.pop(field, None)
+            if context:
+                result["supply_context"] = context
+        output.append((category_name, result))
     return output
 
 
