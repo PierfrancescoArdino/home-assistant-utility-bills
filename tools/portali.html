@@ -11,7 +11,7 @@ textarea{background:#f7faf9;border:1px solid #b5cfc8;padding:12px;width:100%;bor
 button,input::file-selector-button{background:#056450;color:white;padding:10px 16px;border:0;border-radius:8px;cursor:pointer;margin:4px}
 </style>
 <main><small>BOLLETTE · WINDTRE / EDISON / MYAQP</small>
-<h1>Acquisizione locale · versione 3</h1>
+<h1>Acquisizione locale · versione 4</h1>
 <p>Apri questo file sul tuo computer. L’analisi avviene in memoria, senza connessioni di rete. Puoi riutilizzare il file HAR precedente. I dati privati sono parziali e possono contenere duplicati. Non condividere il JSON o i PDF.</p>
 <ol><li>Dopo l’accesso apri DevTools → Network, avvia la registrazione e svuota l’elenco.</li>
 <li>Apri forniture, bollette e storico letture. Scarica una bolletta e torna qui dopo aver esportato il file HAR sanificato.</li>
@@ -102,9 +102,20 @@ function extractRow(obj,group){
  return null;
 }
 
+// Compare only numeric document selectors with individual billing rows in this capture.
+function matchDocuments(bills, selectors){
+ const totals={single:0,multiple:0,absent:0};
+ for(const value of selectors){
+  const count=bills.get(value)?.size||0;
+  totals[count===1?'single':count?'multiple':'absent']++;
+ }
+ return 'Associazione documenti · un solo riscontro '+totals.single+
+  ' · più riscontri '+totals.multiple+' · nessun riscontro '+totals.absent;
+}
 function analyze(har){
  if(!Array.isArray(har?.log?.entries))throw Error();
  const lines=new Set(),docs=new Set();
+ const bills=new Map(),selectors=new Set();
  let matched=0;const batches=[],aliases=new Map();
  for(const entry of har.log.entries){
   try{
@@ -149,6 +160,26 @@ function analyze(har){
      }
     }
     const parsed=JSON.parse(body);
+    if(group==='bill'&&Array.isArray(parsed.body?.result)){
+     for(const row of parsed.body.result){
+      if(!row||typeof row!=='object')continue;
+      const identity=JSON.stringify([supply,Object.entries(row).sort(([a],[b])=>a.localeCompare(b))]);
+      for(const [name,value] of Object.entries(row)){
+       if(restricted.test(name)||typeof value!=='string'||!/^\d+$/.test(value))continue;
+       if(!bills.has(value))bills.set(value,new Set());
+       bills.get(value).add(identity);
+      }
+     }
+    }
+    if(group==='documents'){
+     try{
+      const payload=JSON.parse(entry.request.postData?.text).payload;
+      for(const [name,values] of Object.entries(payload)){
+       if(restricted.test(name)||!Array.isArray(values))continue;
+       for(const value of values)if(typeof value==='string'&&/^\d+$/.test(value))selectors.add(value);
+      }
+     }catch{}
+    }
     scan(parsed,0);
     if(group){
      structure=shape(parsed);
@@ -169,6 +200,7 @@ function analyze(har){
    }else if(formats.size)lines.add([target.provider,method,target.path,[...formats].sort().join('+'),[...fields].sort().join(', ')].join(' '));
   }catch{continue;}
  }
+ if(selectors.size)lines.add(matchDocuments(bills,selectors));
  return {report:[...lines].sort().join('\n')||(matched?'Nessun dato riconosciuto nelle risposte disponibili.':'Nessuna risposta dei portali riconosciuta.'),docs,batches};
 }
 const el=id=>document.getElementById(id);
