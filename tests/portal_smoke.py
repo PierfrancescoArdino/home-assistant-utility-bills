@@ -5,6 +5,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from io import BytesIO
 from pathlib import Path
 import shutil
+import time
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
@@ -133,6 +134,22 @@ def edison_smoke():
                 assert edison.download_invoices(page, capture, "Bolletta dettagliata") == "ok"
                 assert [p for p in served if p.startswith("/invoice/")][-2:] == ["/invoice/detail/1", "/invoice/detail/2"]
                 assert capture.pdf_count == 4
+                # Exercise the calibrated control on the custom invoice card.
+                scope = edison.wallet_history(page)
+                header = edison.visible_texts(scope, "Bolletta")[1]
+                target = edison.wallet_control(header, "Bolletta sintetica")
+                edison.arm_wallet_click(page, target, "Bolletta sintetica")
+                target.click()
+                deadline = time.monotonic() + 10
+                while capture.pdf_count < 5 and time.monotonic() < deadline:
+                    page.wait_for_timeout(200)
+                recipe = page.evaluate("() => window.__edisonClickRecipe")
+                assert recipe and capture.pdf_count == 5
+                assert edison.learned_wallet_click(page, target, "Bolletta sintetica", recipe)
+                deadline = time.monotonic() + 10
+                while capture.pdf_count < 6 and time.monotonic() < deadline:
+                    page.wait_for_timeout(200)
+                assert capture.pdf_count == 6
         finally:
             browser.close()
     print("Edison payment-history accordion and both invoice PDF types passed.")
