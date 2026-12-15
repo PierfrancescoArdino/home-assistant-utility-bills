@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -227,6 +229,57 @@ def date_format(value):
     return "other"
 
 
+def compact_date_candidates(value):
+    """Validate compact calendar layouts locally, without returning dates."""
+    if value is None or value == "00000000":
+        return {}
+    if not re.fullmatch(r"[0-9]{8}", value):
+        return {}
+    result = {}
+    for layout, parts in (
+        ("YYYYMMDD", (value[:4], value[4:6], value[6:])),
+        ("DDMMYYYY", (value[4:], value[2:4], value[:2])),
+        ("MMDDYYYY", (value[4:], value[:2], value[2:4])),
+    ):
+        try:
+            candidate = date(*map(int, parts))
+        except ValueError:
+            continue
+        if 1900 <= candidate.year <= 2100:
+            result[layout] = candidate
+    return result
+
+
+def compact_date_report(values):
+    layouts = Counter()
+    usable = ambiguous = missing = invalid = 0
+    common = {"YYYYMMDD", "DDMMYYYY", "MMDDYYYY"}
+    for value in values:
+        if value is None or value == "00000000":
+            missing += 1
+            continue
+        candidates = compact_date_candidates(value)
+        if not candidates:
+            invalid += 1
+            continue
+        usable += 1
+        layouts.update(candidates.keys())
+        common.intersection_update(candidates)
+        ambiguous += len(candidates) > 1
+    return {"valid_calendar_values": usable, "missing_or_zero": missing,
+            "invalid_or_other": invalid, "ambiguous_values": ambiguous,
+            "candidate_counts": dict(layouts),
+            "common_layouts": sorted(common) if usable else []}
+
+
+def decimal_value(value, fractional_digits):
+    """Parse only the observed fixed decimal syntax, without assuming units."""
+    if value is None or not re.fullmatch(
+            r"[+-]?[0-9]+\.[0-9]{" + str(fractional_digits) + "}", value):
+        return None
+    return Decimal(value)
+
+
 def date_shape(value):
     """Report only digit/letter runs and fixed separators, never literal content."""
     if value is None:
@@ -282,6 +335,14 @@ class InvoiceResult:
             "list_context_matches": dict(Counter(supply_match(c, self.contracts) for c in self.contexts)),
             "units": dict(Counter(unit_label(i.unit_raw) for i in self.invoices)),
             "currencies": dict(Counter(unit_label(i.currency_raw) for i in self.invoices)),
+            "decimal_parseable": {
+                "amount": sum(decimal_value(i.amount_raw, 2) is not None for i in self.invoices),
+                "consumption": sum(decimal_value(i.consumption_raw, 1) is not None for i in self.invoices),
+            },
+            "compact_dates": {
+                name: compact_date_report(getattr(i, field) for i in self.invoices)
+                for name, field in (("issued", "issued_raw"), ("due", "due_raw"), ("paid", "paid_raw"))
+            },
             "decimal_places": {
                 "amount": dict(Counter(fractional_width(i.amount_raw) for i in self.invoices)),
                 "consumption": dict(Counter(fractional_width(i.consumption_raw) for i in self.invoices)),
