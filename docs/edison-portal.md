@@ -11,6 +11,10 @@ responses for contracts and an invoice list, and a candidate PDF request.
 The exact authentication fields, document schema and refresh API are not verified.
 The user's ordinary browser retains authentication after selecting "Remember me".
 No official third-party API has been confirmed.
+Live validation: the persistent desktop profile fetched contracts and invoice JSON on
+some runs, and successfully downloaded all five visible historical synthetic PDF
+invoices in one unattended run. JSON capture is intermittent; complete historical
+coverage and long-term session durability are not yet established.
 
 ## Initial setup on a trusted desktop
 
@@ -48,11 +52,41 @@ python tools/edison.py sync \
   --inbox ~/.local/share/edison/inbox
 ```
 
-The optional `--download-label "Scarica bolletta"` (replace with the exact
-visible accessible name on the portal) enables explicit PDF download controls
-on the invoice page. No arbitrary POST requests are replayed. A changed layout,
-login challenge, or failed download stops the run. There is no auto-login,
+For the observed Edison wallet, calibrate the exact invoice control once using
+the same browser profile:
+
+```bash
+python tools/edison.py inspect-download \
+  --profile ~/.local/share/edison/browser \
+  --data-dir ~/.local/share/edison/data \
+  --inbox ~/.local/share/edison/inbox
+```
+
+Open the first historical invoice manually, press Enter, click Bolletta sintetica,
+and press Enter after the original PDF downloads. Confirm `control_learned: true`.
+Then request document delivery:
+
+```bash
+python tools/edison.py sync \
+  --profile ~/.local/share/edison/browser \
+  --data-dir ~/.local/share/edison/data \
+  --inbox ~/.local/share/edison/inbox \
+  --download-label "Bolletta sintetica"
+```
+
+The optional detailed PDF label is not live-validated; calibrate it separately
+with `inspect-download --download-label "Bolletta dettagliata"` and use a separate
+document destination if needed. The worker processes visible historical invoices
+only, not pending payments, and has a bounded per-page download limit.
+No arbitrary POST requests are replayed. A changed layout, login challenge,
+or failed download stops document delivery. There is no auto-login,
 CAPTCHA bypass, credential extraction or stealth browser configuration.
+
+For sync, `data_state` reports structured JSON acquisition and `document_state`
+reports original PDF delivery. When a download label is supplied, the overall
+state and exit code reflect document delivery; otherwise they reflect JSON
+acquisition. Authentication failures always take precedence. Incomplete JSON
+snapshots never replace the last complete snapshot.
 
 ## Local output
 
@@ -61,6 +95,8 @@ CAPTCHA bypass, credential extraction or stealth browser configuration.
 - `data/last-capture.json`: private JSON payloads for matching GET requests,
   not a normalized API contract. Keep local; may include addresses, customer
   IDs, billing and consumption data.
+- `data/partial-capture.json`: private incomplete JSON capture, if any.
+- `data/download-controls.json`: private structural calibration for explicit PDF controls.
 - `data/pages.json`: private stable portal pages.
 - `inbox/edison-*.pdf`: original invoice PDF downloads. Move the PDFs into
   the existing Utility Bills inbox once verified.
@@ -68,8 +104,8 @@ CAPTCHA bypass, credential extraction or stealth browser configuration.
 The browser profile contains authentication state and must remain private.
 Use private directories on a trusted machine. The worker is deliberately
 visible and requires a graphical desktop. Home Assistant OS deployment,
-automated refresh, full consumption/reading coverage, and the actual
-Edison PDF control are not yet verified.
+automated refresh, full consumption/reading coverage, detailed PDFs and
+unattended operation over longer periods are not yet verified.
 
 ## Validation
 
