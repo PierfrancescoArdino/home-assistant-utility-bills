@@ -112,3 +112,31 @@ unattended operation over longer periods are not yet verified.
 `python -m pytest -q tests/test_edison_portal.py` tests the URL policy,
 capture scope, credential-key filtering, PDF handling and denied responses
 using synthetic data. Live testing is necessary before deployment.
+
+
+## Structured data discovery
+
+The verified contract model can be exercised offline with
+`python tools/edison_models.py --data-dir ~/.local/share/edison/data`.
+It recognizes the observed `contratti` list and reports only counts.
+
+To investigate invoice response schemas without collecting additional raw
+payloads, run:
+
+```bash
+python tools/edison_discovery.py \
+  --profile ~/.local/share/edison/browser \
+  --data-dir ~/.local/share/edison/data
+```
+
+Open the normal wallet views, select available supplies, and expand a historical
+invoice manually. Do not initiate payments or downloads. Stop on any security
+challenge. The diagnostic observes completed same-origin JSON GET requests
+and reports bounded array shapes using fixed schema vocabulary. Unknown keys
+are collapsed; no field values, request paths, credentials, or raw response
+bodies are written to the diagnostic. Candidate shapes are hypotheses, not a
+verified invoice API contract. The report is `data/data-discovery.json`.
+
+A supported native authentication and refresh mechanism is still unverified.
+The discovery tool does not implement native HTTP authentication or replay
+portal requests.
