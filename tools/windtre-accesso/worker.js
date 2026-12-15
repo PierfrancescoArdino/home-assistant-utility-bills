@@ -33,7 +33,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     if(msg==='stop')await chrome.storage.session.set({active:false});
     if(msg==='clear')await chrome.storage.session.clear();
     const s=await chrome.storage.session.get(['active','rows']);
-    reply({active:!!s.active,rows:s.rows||[],...await chrome.storage.local.get(["syncStatus","refresh"])});
+    reply({active:!!s.active,rows:s.rows||[],...await chrome.storage.local.get(["syncStatus","refresh","lastExchange"])});
   }).catch(()=>reply({error:true}));
   return true;
 });
@@ -41,15 +41,19 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
 // Observe the grant label and HTTP outcome. Only the timestamp and outcome persist.
 const tokenFilter={urls:['https://apigw.windtre.it/oauth2/token'],types:['xmlhttprequest']};
 chrome.webRequest.onBeforeRequest.addListener(e=>{
-  if(e.method==='POST' && e.requestBody?.formData?.grant_type?.[0]==='refresh_token'){
-    enqueue(()=>chrome.storage.session.set({['refresh-'+e.requestId]:true}));
-  }
+  if(e.method!=='POST')return;
+  const grant=e.requestBody?.formData?.grant_type?.[0];
+  const kind=grant==='refresh_token'?'refresh':
+    grant==='urn:ietf:params:oauth:grant-type:code:email'?'email':'unknown';
+  enqueue(()=>chrome.storage.session.set({['refresh-'+e.requestId]:kind}));
 },tokenFilter,['requestBody']);
 async function finishRefresh(e){
   const key='refresh-'+e.requestId;
-  if(!(await chrome.storage.session.get(key))[key])return;
+  if(e.method!=='POST')return;
+  const kind=(await chrome.storage.session.get(key))[key]||'unknown';
   await chrome.storage.session.remove(key);
-  await chrome.storage.local.set({refresh:{at:Date.now(),status:e.statusCode||0}});
+  const lastExchange={at:Date.now(),status:e.statusCode||0,kind};
+  await chrome.storage.local.set(kind==='refresh'?{lastExchange,refresh:lastExchange}:{lastExchange});
 }
 chrome.webRequest.onCompleted.addListener(e=>enqueue(()=>finishRefresh(e)),tokenFilter);
 chrome.webRequest.onErrorOccurred.addListener(e=>enqueue(()=>finishRefresh(e)),tokenFilter);
