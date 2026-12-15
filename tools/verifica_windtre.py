@@ -3,6 +3,8 @@ import argparse
 import base64
 import hashlib
 import json
+import os
+import tempfile
 import re
 import shutil
 import subprocess
@@ -63,7 +65,23 @@ def cover(pdf):
     return numbers[0], Decimal(amount.replace('.','').replace(',','.')), datetime.strptime(due,'%d/%m/%Y').date().isoformat()
 
 
-def verify(har):
+def deliver(directory, pdf):
+    destination = directory / ('windtre-' + hashlib.sha256(pdf).hexdigest() + '.pdf')
+    if destination.exists():
+        if destination.is_symlink() or destination.read_bytes() != pdf:
+            raise OSError('File di destinazione in conflitto')
+        return False
+    with tempfile.NamedTemporaryFile(dir=directory, suffix='.part', delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        temporary.write_bytes(pdf)
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return True
+
+
+def verify(har, directory=None):
     rows, documents = {}, {}
     for path, body in entries(har):
         if path:
@@ -87,6 +105,9 @@ def verify(har):
               and isinstance(matches[0].get('totalAmount'), (int,float))
               and Decimal(str(matches[0]['totalAmount'])) == amount):
             counts['Verificati'] += 1
+            if directory is not None:
+                saved = deliver(directory, pdf)
+                counts['Depositati' if saved else 'Già presenti'] += 1
         else:
             counts['Importo o scadenza discordanti'] += 1
     return {'PDF distinti':len(documents), **counts}
@@ -95,13 +116,16 @@ def verify(har):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('har', type=Path)
+    parser.add_argument('--inbox', type=Path, help='Cartella PDF già esistente, anche montata da Home Assistant')
     args = parser.parse_args()
+    if args.inbox is not None and not args.inbox.is_dir():
+        parser.exit(2, 'Seleziona una cartella inbox esistente.\n')
     if not shutil.which('pdftotext'):
         parser.exit(2, 'Serve pdftotext (pacchetto poppler su Arch).\n')
     try:
         if args.har.stat().st_size>100*1024*1024:
             raise ValueError()
-        result = verify(json.loads(args.har.read_bytes()))
+        result = verify(json.loads(args.har.read_bytes()), args.inbox)
     except (OSError, ValueError, KeyError, TypeError):
-        parser.exit(2, 'Registrazione illeggibile, incompleta o oltre 100 MB.\n')
+        parser.exit(2, 'Verifica il file HAR (massimo 100 MB) e i permessi della cartella di destinazione.\n')
     print(json.dumps(result, ensure_ascii=False))
