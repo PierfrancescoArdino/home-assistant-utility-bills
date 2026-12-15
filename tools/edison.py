@@ -22,6 +22,9 @@ HOME = "https://www.edisonenergia.it/my-edison/home"
 HOST = "www.edisonenergia.it"
 MAX_BYTES = 15_000_000
 MAX_DOWNLOADS = 20
+MAX_JSON_INSPECT = 2_000_000
+MAX_JSON_RESPONSES = 150
+PRIVATE_PATH = re.compile(r"auth|login|logout|oauth|token|password|captcha|session|profile|profilo|clienti|credential", re.I)
 SECRET_KEY = re.compile(r"password|passwd|token|secret|authorization|cookie|captcha|credential|session", re.I)
 
 
@@ -59,6 +62,45 @@ def category(url: str, method: str) -> str | None:
     if any(p in {"pagamenti", "payments", "payment"} for p in parts):
         return "payments"
     return None
+
+
+OBSERVED_LISTS = {
+    "contratti": ("contracts", {"codicecontratto", "pod", "pdr", "stato"}),
+    "bollette": ("bills", {"numerobolletta", "importototale", "consumo", "dataemissione",
+                          "datascadenza", "datapagamento", "statobolletta", "codicecontratto"}),
+}
+
+
+def project_observed_lists(payload):
+    """Retain only observed contract and invoice fields from known list shapes."""
+    if not isinstance(payload, dict):
+        return []
+    output = []
+    for key, rows in payload.items():
+        name = re.sub(r"[_\- ]", "", key).lower()
+        if name not in OBSERVED_LISTS or not isinstance(rows, list):
+            continue
+        category_name, allowed = OBSERVED_LISTS[name]
+        projected = []
+        for row in rows:
+            if not isinstance(row, dict):
+                projected.append(None)
+                continue
+            fields = {}
+            conflict = False
+            for field, value in row.items():
+                normalized = re.sub(r"[_\- ]", "", field).lower()
+                if normalized not in allowed:
+                    continue
+                # Preserve malformed types as invalid markers without storing nested data.
+                value = value if value is None or isinstance(value, str) else False
+                if normalized in fields and fields[normalized] != value:
+                    conflict = True
+                    break
+                fields[normalized] = value
+            projected.append(None if conflict else fields)
+        output.append((category_name, {name: projected}))
+    return output
 
 
 def scrub(value):
@@ -110,6 +152,8 @@ class Capture:
         self.total_bytes = 0
         self.network = Counter()
         self.unclassified_json = 0
+        self.inspected_json = 0
+        self.inspected_bytes = 0
         self.pages_recorded = 0
         self.page_results = []
         self.last_data_activity = time.monotonic()
@@ -160,26 +204,52 @@ class Capture:
                 self.last_data_activity = time.monotonic()
             if not kind and method == 'GET' and 'json' in mime and response.status == 200:
                 self.unclassified_json += 1
-        if not kind:
-            return
-        if response.status in (401, 403, 429):
+
+        if kind and response.status in (401, 403, 429):
             self.denied = True
+
+    def request_finished(self, request):
+        """Inspect completed same-origin read-only JSON, not login or profile data."""
+        if request.method != "GET" or not on_portal(request.url):
             return
-        if response.status != 200:
+        if PRIVATE_PATH.search(urlsplit(request.url).path):
             return
-        if "json" not in response.headers.get("content-type", "").lower():
+        kind = category(request.url, request.method)
+        if not kind and getattr(request, "resource_type", "") not in ("xhr", "fetch"):
             return
         try:
-            if int(response.headers.get("content-length", "0")) > MAX_BYTES:
+            response = request.response()
+            if response is None or not on_portal(response.url):
+                return
+            if PRIVATE_PATH.search(urlsplit(response.url).path):
+                return
+            if response.status in (401, 403, 429):
+                self.denied = True
+                return
+            if self.denied or response.status != 200 or "json" not in response.headers.get("content-type", "").lower():
+                return
+            if self.inspected_json >= MAX_JSON_RESPONSES or self.inspected_bytes >= 2 * MAX_BYTES:
+                return
+            if int(response.headers.get("content-length", "0")) > MAX_JSON_INSPECT:
                 return
             raw = response.body()
-            if len(raw) > MAX_BYTES or self.total_bytes + len(raw) > 2 * MAX_BYTES:
+            if len(raw) > MAX_JSON_INSPECT or self.inspected_bytes + len(raw) > 2 * MAX_BYTES:
                 return
-            self.total_bytes += len(raw)
-            data = scrub(json.loads(raw))
-            self.records.setdefault(kind, []).append(data)
+            self.inspected_json += 1
+            self.inspected_bytes += len(raw)
+            payload = json.loads(raw)
+            observed = project_observed_lists(payload)
+            for name, data in observed:
+                self.records.setdefault(name, []).append(data)
+            # Other previously recognized read-only categories stay best effort.
+            if not observed and kind in ("consumption", "readings", "payments"):
+                self.records.setdefault(kind, []).append(scrub(payload))
+            if observed:
+                self.last_data_activity = time.monotonic()
         except Exception:
-            self.errors += 1
+            # Unknown or malformed responses should not compromise PDF delivery.
+            if kind:
+                self.errors += 1
 
     def download(self, download):
         probe = self.document_probe
@@ -217,6 +287,8 @@ class Capture:
         return {"categories": {k: len(v) for k, v in self.records.items()},
                 "pdf_count": self.pdf_count, "errors": self.errors,
                 "network": dict(self.network), "unclassified_json": self.unclassified_json,
+                "inspected_json": self.inspected_json,
+                "invoice_rows": sum(len(r.get("bollette", [])) for r in self.records.get("bills", [])),
                 "pages_recorded": self.pages_recorded, "page_results": self.page_results}
 
 
@@ -701,6 +773,7 @@ def main():
             browser = pw.chromium.launch_persistent_context(args.profile, **kwargs)
             try:
                 browser.on("response", capture.response)
+                browser.on("requestfinished", capture.request_finished)
                 def attach(page):
                     capture.observe_page(page)
                     page.on("download", capture.download)
