@@ -131,6 +131,9 @@ class Capture:
 
     def download(self, download):
         try:
+            source = download.url.removeprefix("blob:")
+            if not on_portal(source) or not on_portal(download.page.url):
+                return
             if download.failure() is not None:
                 self.errors += 1
                 return
@@ -266,12 +269,13 @@ def main():
                         raise ValueError("Run setup with official stable My Edison pages")
                     for url in pages:
                         previous_count = sum(map(len, capture.records.values()))
+                        previous_bills = len(capture.records.get("bills", []))
                         page.goto(url, wait_until="domcontentloaded", timeout=45000)
                         state = wait_for_data(page, capture, previous_count)
                         if state != "ok":
                             break
                         # Only attempt invoice controls on a page that returned bills.
-                        if args.download_label and "bills" in capture.records:
+                        if args.download_label and len(capture.records.get("bills", [])) > previous_bills:
                             state = download_invoices(page, capture, args.download_label)
                             if state != "ok":
                                 break
