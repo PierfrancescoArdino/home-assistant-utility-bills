@@ -117,13 +117,17 @@ def save_tokens(path, record):
             temp.unlink(missing_ok=True)
 
 
-def load_tokens(path, client_id):
+def load_tokens(path, client_id=None):
     if path.is_symlink() or path.stat().st_mode & 0o077 or path.parent.stat().st_mode & 0o077:
         raise OAuthError("token_file_not_private")
     if path.stat().st_size > MAX_BODY:
         raise OAuthError("token_file_too_large")
     record = json.loads(path.read_text())
-    if not isinstance(record, dict) or record.get("issuer") != ISSUER or record.get("client_id") != client_id:
+    if not isinstance(record, dict) or record.get("issuer") != ISSUER:
+        raise OAuthError("token_client_mismatch")
+    saved_client_id = record.get("client_id")
+    if not isinstance(saved_client_id, str) or not saved_client_id or (
+            client_id is not None and saved_client_id != client_id):
         raise OAuthError("token_client_mismatch")
     if not isinstance(record.get("access_token"), str) or not isinstance(record.get("expires_at"), (int, float)):
         raise OAuthError("invalid_token_file")
