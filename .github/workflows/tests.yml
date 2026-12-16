@@ -16,6 +16,7 @@ jobs:
       - run: python -m pytest -q
       - run: python -m compileall -q custom_components
       - run: node --check custom_components/utility_bills/frontend/utility-bills-card.js
+      - run: node tests/windtre-extension.cjs
 
   home-assistant:
     runs-on: ubuntu-latest

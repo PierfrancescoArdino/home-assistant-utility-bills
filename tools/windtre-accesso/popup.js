@@ -11,8 +11,33 @@ async function update(action){
  el('refresh').textContent=last+(state.refresh?' · Ultimo rinnovo riconosciuto: '+when(state.refresh):' · Nessun rinnovo riconosciuto.');
  el('log').value=state.rows.join('\n');
 }
-for(const action of ['start','stop','clear','sync-on','sync-off'])el(action).onclick=()=>update(action);
+for(const action of ['start','stop','clear','sync-off'])el(action).onclick=()=>update(action);
 el('copy').onclick=async()=>{el('log').select();try{await navigator.clipboard.writeText(el('log').value)}catch{el('status').textContent='Premi Ctrl+C per copiare';}};
+
+el('find-supplies').onclick=async()=>{
+  const result=await chrome.runtime.sendMessage({action:'supplies'});
+  const choices=el('supplies');
+  choices.replaceChildren();
+  if(!result?.supplies?.length){
+    choices.textContent='Apri la pagina Bollette del portale Energia e riprova.';
+    return;
+  }
+  for(const point of result.supplies){
+    const label=document.createElement('label');
+    label.style.display='block';
+    const input=document.createElement('input');
+    input.type='checkbox';
+    input.value=point;
+    input.checked=result.selected.includes(point);
+    label.append(input,point.replace('POD:','Luce · ').replace('PDR:','Gas · '));
+    choices.append(label);
+  }
+};
+el('sync-on').onclick=()=>{
+  const selected=[...el('supplies').querySelectorAll('input:checked')].map(input=>input.value);
+  return update({action:'sync-on',selected});
+};
+
 update('state');
 
 chrome.storage.onChanged.addListener((changes,area)=>{

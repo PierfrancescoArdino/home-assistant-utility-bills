@@ -26,9 +26,16 @@ const filter={urls:['https://*.windtre.it/*','https://*.windtrelucegas.it/*'],ty
 chrome.webRequest.onCompleted.addListener(record,filter);
 chrome.webRequest.onBeforeRedirect.addListener(record,filter);
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if(sender.id!==chrome.runtime.id)return;
+  if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL('popup.html'))return;
   enqueue(async()=>{
-    if(msg==='sync-on'||msg==='sync-off')await configureSync(msg==='sync-on');
+    if(msg?.action==='supplies'){
+      const list=await activeBills();
+      const {suppliesSelected}=await chrome.storage.local.get('suppliesSelected');
+      reply({supplies:list?.supplies||[],selected:suppliesSelected||[]});
+      return;
+    }
+    if(msg?.action==='sync-on')await configureSync(true,msg.selected);
+    if(msg==='sync-off')await configureSync(false);
     if(msg==='start')await chrome.storage.session.set({active:true,rows:[]});
     if(msg==='stop')await chrome.storage.session.set({active:false});
     if(msg==='clear')await chrome.storage.session.remove(['active','rows']);
@@ -37,6 +44,31 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   }).catch(()=>reply({error:true}));
   return true;
 });
+
+// Retain the credential type only for the allowlisted Energy bill API paths.
+function energyAuthLine(event) {
+  const url=new URL(event.url);
+  const api=/^\/(?:[^/]+\/)*api\/v1\/(customer(?:\/contract(?:\/[^/]+\/bill)?)?|document\/(?:download\/[^/]+|[^/]+\/bill))\/?$/i;
+  const match=api.exec(url.pathname);
+  if(!match || !['GET','POST'].includes(event.method))return null;
+  const route=match[1].replace(/^(customer\/contract\/)[^/]+(\/bill)$/i,'$1*$2')
+    .replace(/^(document\/download\/)[^/]+$/i,'$1*')
+    .replace(/^(document\/)[^/]+(\/bill)$/i,'$1*$2');
+  const headers=event.requestHeaders||[];
+  const authorization=headers.find(header=>header.name.toLowerCase()==='authorization');
+  const scheme=authorization ? (/^Bearer /i.test(authorization.value||'')?'bearer':'altro') : 'assente';
+  const cookie=headers.some(header=>header.name.toLowerCase()==='cookie');
+  return 'Energia '+event.method+' '+url.hostname+' /…/api/v1/'+route
+    +' · Authorization: '+scheme+' · Cookie: '+(cookie?'presente':'assente');
+}
+chrome.webRequest.onSendHeaders.addListener(event=>{
+  const line=energyAuthLine(event);
+  if(!line)return;
+  enqueue(async()=>{
+    const {active,rows=[]}=await chrome.storage.session.get(['active','rows']);
+    if(active && rows.length<300 && !rows.includes(line))await chrome.storage.session.set({rows:[...rows,line]});
+  });
+},{urls:['https://*.windtrelucegas.it/*'],types:['xmlhttprequest']},['requestHeaders','extraHeaders']);
 
 // Observe the grant label and HTTP outcome. Only the timestamp and outcome persist.
 const tokenFilter={urls:['https://apigw.windtre.it/oauth2/token'],types:['xmlhttprequest']};
@@ -93,7 +125,7 @@ async function scan(){
     }
     if(url?.hostname!=='my.windtrelucegas.it' || expired)return;
     const visible=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>null);
-    if(!visible?.isList && !visible?.numbers?.length)return;
+    if(!visible?.isList && !visible?.bills?.length)return;
     await chrome.storage.session.remove('reentry');
     await chrome.alarms.clear('reentry-check');
     await chrome.storage.session.set({page:tab.url});
@@ -104,20 +136,36 @@ async function scan(){
     return status('Scheda chiusa o accesso scaduto. Accedi e riattiva dalla pagina Bollette.');
   }
   const list=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>null);
-  const numbers=list?.numbers||[];
-  if(list?.isList||numbers.length)await chrome.storage.local.set({lastBillCheck:Date.now()});
+  const bills=list?.bills||[];
+  if(list?.isList||bills.length)await chrome.storage.local.set({lastBillCheck:Date.now()});
   const done=await chrome.storage.local.get(null);
-  const number=numbers.find(n=>!done['saved-'+n]);
-  if(!number && list?.unavailable)return status('Sincronizzazione attiva. WINDTRE indica PDF temporaneamente indisponibili. Nuovo controllo tra 6 ore.');
-  if(!number && list?.isList && !numbers.length)return status('Sincronizzazione attiva. Nessun PDF scaricabile visibile. Nuovo controllo tra 6 ore.');
-  if(!number)return status(numbers.length?'Pagina controllata. Tutte le bollette visibili sono già scaricate.':'Apri il gruppo della fornitura per rendere visibili i pulsanti Scarica.');
-  await chrome.storage.session.set({pending:{number,at:Date.now()}});
+  const selected=done.suppliesSelected;
+  if(!selected?.length)return status('Seleziona le forniture nel popup WINDTRE e riattiva i download.');
+  const wanted=bills.filter(bill=>selected.includes(bill.supply));
+  const numbers=new Map();
+  for(const bill of bills)numbers.set(bill.number,(numbers.get(bill.number)||0)+1);
+  const next=wanted.find(bill=>!done['saved-'+bill.key] &&
+    !(numbers.get(bill.number)===1 && done['saved-'+bill.number]));
+  if(!next){
+    if(wanted.length)return status('Bollette delle forniture selezionate già scaricate.');
+    if(list?.unavailable)return status('WINDTRE indica PDF temporaneamente indisponibili.');
+    return status('Nessun PDF associato alle forniture selezionate. Espandi le forniture e controlla la pagina.');
+  }
+  await chrome.storage.session.set({pending:{...next,at:Date.now()}});
   await chrome.alarms.create('bill-timeout',{delayInMinutes:2.1});
-  const clicked=await chrome.tabs.sendMessage(tabId,{action:'download',number}).catch(()=>false);
+  const clicked=await chrome.tabs.sendMessage(tabId,{action:'download',key:next.key}).catch(()=>false);
   if(!clicked)await chrome.storage.session.remove('pending');
   await status(clicked?'In attesa del PDF da WINDTRE.':'La pagina è cambiata. Riprovare.');
 }
-async function configureSync(start){
+async function activeBills(){
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  if(!tab?.url)return null;
+  const url=new URL(tab.url);
+  if(url.origin!=='https://my.windtrelucegas.it' || url.pathname.replace(/\/$/,'')!=='/ac/bollette')return null;
+  const list=await chrome.tabs.sendMessage(tab.id,{action:'list'}).catch(()=>null);
+  return list?.isList ? {...list,tab} : null;
+}
+async function configureSync(start,selected){
   await chrome.storage.session.remove('reentry');
   await chrome.alarms.clear('reentry-check');
   if(!start){
@@ -126,11 +174,13 @@ async function configureSync(start){
     await chrome.alarms.clear('bills');
     return status('Sincronizzazione ferma.');
   }
-  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-  if(!tab?.url?.startsWith('https://my.windtrelucegas.it/'))return status('Apri Visualizza bollette nel portale Energia.');
-  const list=await chrome.tabs.sendMessage(tab.id,{action:'list'}).catch(()=>null);
-  if(!list?.isList && !list?.numbers?.length)return status('Apri Bollette ed espandi una fornitura. Se hai appena installato l’estensione, ricarica la pagina.');
-  await chrome.storage.local.set({pollEnabled:true});
+  const list=await activeBills();
+  if(!list)return status('Apri Visualizza bollette nel portale Energia. Dopo l’aggiornamento ricarica la pagina.');
+  if(!Array.isArray(selected)||!selected.length||selected.some(point=>!list.supplies.includes(point))){
+    return status('Seleziona le forniture da scaricare prima di attivare.');
+  }
+  const {tab}=list;
+  await chrome.storage.local.set({pollEnabled:true,suppliesSelected:[...new Set(selected)]});
   await chrome.storage.session.set({tabId:tab.id,page:tab.url});
   await chrome.alarms.create('bills',{periodInMinutes:360});
   await scan();
@@ -139,6 +189,8 @@ const billingPage='https://my.windtrelucegas.it/ac/bollette?source=web';
 async function restorePolling(){
   const {pollEnabled}=await chrome.storage.local.get('pollEnabled');
   if(!pollEnabled)return;
+  const {suppliesSelected}=await chrome.storage.local.get('suppliesSelected');
+  if(!suppliesSelected?.length)return status('Seleziona le forniture per riprendere i download.');
   const {tabId}=await chrome.storage.session.get('tabId');
   if(tabId && await chrome.tabs.get(tabId).catch(()=>null))return;
   await chrome.alarms.create('bills',{periodInMinutes:360});
@@ -204,7 +256,7 @@ chrome.downloads.onChanged.addListener(delta=>{
       await chrome.storage.session.remove('tabId');
       return status('Download interrotto. Verifica la cartella e riattiva.');
     }
-    await chrome.storage.local.set({['saved-'+pending.number]:true});
+    await chrome.storage.local.set({['saved-'+(pending.key||pending.number)]:true});
     await scan();
   });
 });
