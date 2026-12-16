@@ -307,3 +307,44 @@ of an individual waiter does not cancel token rotation. This is per-client,
 per-event-loop coordination, not cross-process locking. The CLI continues to
 serialize separate invocations with its existing file lock. Use one client
 instance per account in a future integration.
+
+
+### PingOne refresh policy research (2026-12-16)
+
+The observed My Edison refresh rotates the refresh token and retains the
+session identifier. Its nominal refresh-token expiry did not advance in the
+latest observation. The response sets infrastructure cookies; this does not
+establish whether cookies are required by the token endpoint.
+
+PingOne documents configurable refresh-token lifetime, rolling duration,
+reuse grace period and replay protection. Reuse of a rotated token can
+invalidate its descendants. By default, refresh validity also depends on the
+server-side user session, even before nominal token expiry. These mechanisms
+are consistent with observations but do not establish the cause of the
+earlier invalid_grant or the actual Edison tenant configuration.
+
+References:
+- https://docs.pingidentity.com/pingone/applications/p1_refresh_token_rotation.html
+- https://docs.pingidentity.com/pingone/applications/p1_edit_application_singlepage.html
+- https://developer.pingidentity.com/pingone-api/foundations/authentication-concepts/access-tokens-and-id-tokens/token-validation.html
+- https://docs.pingidentity.com/pingone/applications/p1_grant_types.html
+- https://developer.pingidentity.com/pingone-api/platform/application-management.html
+
+Device authorization and authorization code with PKCE are supported by
+PingOne, subject to client registration, enabled grant types and resource
+permissions. The previously observed discovery document did not advertise
+dynamic client registration. No public My Edison third-party registration
+process was identified. Discovery alone does not grant billing access.
+
+PingOne announces that JWT refresh tokens will be deprecated beginning
+March 2, 2027, in favor of opaque refresh tokens:
+https://docs.pingidentity.com/pingone/applications/p1_refresh_tokens.html
+The existing authorized OAuth client treats refresh tokens as opaque strings
+and uses expires_in for access-token scheduling; do not make decoding
+refresh-token claims a runtime requirement.
+
+No further refresh requests using the refused browser grant are planned.
+The existing owner-operated HTTP acquisition diagnostic remains separate
+from the independently authorized OAuth implementation. Browser acquisition
+with manual sign-in and the existing invoice intake mechanisms remain
+available alternatives.
