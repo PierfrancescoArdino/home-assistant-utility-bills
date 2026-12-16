@@ -87,3 +87,67 @@ def test_billing_access_is_not_inferred():
         http.resource_url("https://example.invalid/bills")
     with pytest.raises(oauth.OAuthError):
         http.resource_url("https://www.edisonenergia.it/bills?secret=x")
+
+
+def run_history(tmp_path, monkeypatch, responses, **kwargs):
+    request = AsyncMock(side_effect=responses)
+    monkeypatch.setattr(http, "json_request", request)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    record = {"scope": "test.billing.read", "access_token": "synthetic-token"}
+    result = asyncio.run(http.sync_history(
+        client, record, "test.billing.read", tmp_path,
+        "https://www.edisonenergia.it/api-b2c/contratti/v1/recuperoLista",
+        "https://www.edisonenergia.it/api-b2c/verifiche/v1/recuperoListaBollette",
+        "2025-01-01", "2026-01-01", page_size=2, **kwargs))
+    return result, request
+
+
+def example_contracts():
+    return {"contratti": [{"codiceContratto": "123", "stato": "Attivo", "pod": "sample"},
+                          {"codiceContratto": "456", "stato": "Cessato", "pdr": "sample2"}]}
+
+
+def example_page(numbers, total=3):
+    return {"numTotaleBollette": total,
+            "bollette": [{"numeroBolletta": n, "importoTotale": "12.34"} for n in numbers]}
+
+
+def test_http_history_pagination(tmp_path, monkeypatch):
+    result, request = run_history(tmp_path, monkeypatch, [
+        example_contracts(), example_page(["001", "002"]), example_page(["003"]),
+    ])
+    assert result["state"] == "ok"
+    assert result["selected_contracts"] == 1
+    assert result["pages_requested"] == 2
+    assert result["invoices"]["request_contract_matches"] == {"unique": 3}
+    assert request.await_count == 3
+    assert "numPagina=1" in request.call_args.args[2]
+    assert (tmp_path / "last-capture.json").exists()
+
+
+def test_http_history_incomplete_preserves_last_good(tmp_path, monkeypatch):
+    target = tmp_path / "last-capture.json"
+    target.write_text("previous")
+    result, request = run_history(tmp_path, monkeypatch, [
+        example_contracts(), example_page(["001", "002"]), example_page(["002"]),
+    ])
+    assert result["state"] == "partial"
+    assert target.read_text() == "previous"
+    assert (tmp_path / "partial-capture.json").exists()
+
+
+def test_http_history_request_limit(tmp_path, monkeypatch):
+    result, request = run_history(tmp_path, monkeypatch, [
+        example_contracts(), example_page(["001", "002"]),
+    ], max_pages=1)
+    assert result["state"] == "partial"
+    assert request.await_count == 2
+
+
+def test_http_history_includes_inactive_when_requested(tmp_path, monkeypatch):
+    result, request = run_history(tmp_path, monkeypatch, [
+        example_contracts(), example_page([], total=0), example_page(["004"], total=1),
+    ], include_inactive=True)
+    assert result["state"] == "ok"
+    assert result["selected_contracts"] == 2
+    assert result["history_coverage"]["supply_periods_with_all_reported_pages"] == 2
