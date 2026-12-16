@@ -20,6 +20,8 @@ from urllib.parse import urlencode, urlsplit
 ISSUER = "https://auth.pingone.eu/441ba2d3-a435-4716-8b3c-f3c26a63ba2e/as"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 MAX_BODY = 2_000_000
+TERMINAL_REFRESH_ERRORS = {"invalid_grant", "invalid_client", "unauthorized_client",
+                           "access_denied", "reauthorization_required", "http_401", "http_403"}
 SAFE_ERRORS = {"authorization_pending", "slow_down", "access_denied", "expired_token",
                "invalid_grant", "invalid_client", "unauthorized_client",
                "unsupported_grant_type", "invalid_scope", "invalid_request"}
@@ -128,6 +130,19 @@ def load_tokens(path, client_id):
     return record
 
 
+def reauthorization_record(client_id):
+    """Replace a refused grant with a credential-free local status marker."""
+    return {"issuer": ISSUER, "client_id": client_id, "reauthorization_required": True,
+            "access_token": "", "refresh_token": None, "expires_at": 0, "scope": ""}
+
+
+def login_allowed(path, client_id):
+    """Never overwrite a working grant; allow explicit login after terminal refusal."""
+    if not path.exists() and not path.is_symlink():
+        return True
+    return load_tokens(path, client_id).get("reauthorization_required") is True
+
+
 class OAuthClient:
     def __init__(self, session, metadata, client_id, scopes):
         if not client_id or not scopes:
@@ -217,9 +232,19 @@ class OAuthClient:
         return token_record(data, self.client_id, previous)
 
     async def access(self, path, force=False):
+        if not path.exists() and not path.is_symlink():
+            raise OAuthError("reauthorization_required")
         record = load_tokens(path, self.client_id)
+        if record.get("reauthorization_required") is True:
+            raise OAuthError("reauthorization_required")
         if force or record["expires_at"] <= time.time() + 60:
-            record = await self.refresh(record)
+            try:
+                record = await self.refresh(record)
+            except OAuthError as exc:
+                if str(exc) in TERMINAL_REFRESH_ERRORS:
+                    save_tokens(path, reauthorization_record(self.client_id))
+                    raise OAuthError("reauthorization_required") from None
+                raise
             save_tokens(path, record)
         return record
 
