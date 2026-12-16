@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Bollette · sincronizzazione WINDTRE",
   "description": "Scarica le bollette dalla pagina WINDTRE aperta e mostra l’esito del rinnovo della sessione.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "permissions": [
     "webRequest",
     "storage",
@@ -26,6 +26,14 @@
       ],
       "js": [
         "bollette.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://ac.windtre.it/*"
+      ],
+      "js": [
+        "rientro.js"
       ]
     }
   ]

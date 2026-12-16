@@ -68,6 +68,37 @@ async function scan(){
     return status('Download senza conferma. Controlla Chrome, poi riattiva la sincronizzazione.');
   }
   const tab=await chrome.tabs.get(tabId).catch(()=>null);
+  const url=tab?.url ? new URL(tab.url) : null;
+  const expired=url?.origin==='https://my.windtrelucegas.it' && url.pathname.replace(/\/$/,'')==='/sessione-scaduta';
+  const {reentry}=await chrome.storage.session.get('reentry');
+  if(reentry || expired){
+    if(!reentry){
+      await chrome.storage.session.set({reentry:{since:Date.now(),clicked:false}});
+      await chrome.alarms.create('reentry-check',{periodInMinutes:1});
+      await status('Sessione Energia scaduta. Rientro tramite Area Clienti.');
+      await chrome.tabs.update(tabId,{url:'https://ac.windtre.it/dashboard'});
+      return;
+    }
+    if(Date.now()-reentry.since>180000 || !tab || (url?.hostname==='ac.windtre.it' && url.pathname.includes('/auth/login'))){
+      await chrome.storage.session.remove(['reentry','tabId']);
+      await chrome.alarms.clear('reentry-check');
+      return status('Rientro da completare. Accedi e riattiva dalla pagina Bollette.');
+    }
+    if(url?.hostname==='ac.windtre.it' && url.pathname.startsWith('/dashboard') && !reentry.clicked){
+      // Mark before clicking because navigation can disconnect the message channel.
+      await chrome.storage.session.set({reentry:{...reentry,clicked:true}});
+      const outcome=await chrome.tabs.sendMessage(tabId,{action:'rientro'}).catch(()=>null);
+      if(outcome==='attesa')await chrome.storage.session.set({reentry:{...reentry,clicked:false}});
+      return;
+    }
+    if(url?.hostname!=='my.windtrelucegas.it' || expired)return;
+    const visible=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>[]);
+    if(!visible.length)return;
+    await chrome.storage.session.remove('reentry');
+    await chrome.alarms.clear('reentry-check');
+    await chrome.storage.session.set({page:tab.url});
+    return scan();
+  }
   if(!tab||tab.url!==page){
     await chrome.storage.session.remove('tabId');
     return status('Scheda chiusa o accesso scaduto. Accedi e riattiva dalla pagina Bollette.');
@@ -83,6 +114,8 @@ async function scan(){
   await status(clicked?'In attesa del PDF da WINDTRE.':'La pagina è cambiata. Riprovare.');
 }
 async function configureSync(start){
+  await chrome.storage.session.remove('reentry');
+  await chrome.alarms.clear('reentry-check');
   if(!start){
     await chrome.storage.session.remove(['tabId','pending']);
     await chrome.alarms.clear('bills');
@@ -97,6 +130,7 @@ async function configureSync(start){
   await scan();
 }
 chrome.alarms.onAlarm.addListener(a=>{
+  if(a.name==='reentry-check'){enqueue(async()=>{if((await chrome.storage.session.get('reentry')).reentry)await scan();else await chrome.alarms.clear('reentry-check');});return;}
   if(a.name==='bill-timeout'){enqueue(async()=>{if((await chrome.storage.session.get('pending')).pending)await scan();});return;}
   if(a.name!=='bills')return;
   enqueue(async()=>{
@@ -109,7 +143,15 @@ chrome.alarms.onAlarm.addListener(a=>{
 });
 chrome.tabs.onUpdated.addListener((id,change)=>{
   if(change.status==='complete')enqueue(async()=>{
-    if((await chrome.storage.session.get('tabId')).tabId===id)await scan();
+    const {tabId,reentry}=await chrome.storage.session.get(['tabId','reentry']);
+    if(tabId===id)return scan();
+    if(reentry?.clicked && tabId){
+      const child=await chrome.tabs.get(id).catch(()=>null);
+      if(child?.openerTabId===tabId && child.url?.startsWith('https://my.windtrelucegas.it/')){
+        await chrome.storage.session.set({tabId:id});
+        await scan();
+      }
+    }
   });
 });
 function portalPDF(item){
