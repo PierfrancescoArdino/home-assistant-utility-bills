@@ -42,3 +42,28 @@ def test_access_probe_rejects_header_injection(monkeypatch):
     with pytest.raises(ValueError):
         asyncio.run(probe.probe(None, "token\r\nCookie: example"))
     request.assert_not_called()
+
+
+def test_history_access_probe(monkeypatch):
+    request = AsyncMock(side_effect=[
+        {"contratti": [{"codiceContratto": "123", "stato": "Attivo", "pod": "sample"},
+                      {"codiceContratto": "456", "stato": "Cessato", "pdr": "sample2"}]},
+        {"numTotaleBollette": 1, "bollette": [{"numeroBolletta": "001", "importoTotale": "12.34"}]},
+    ])
+    monkeypatch.setattr(probe, "json_request", request)
+    result = asyncio.run(probe.probe_history(None, "synthetic-token", "2024-12-16", "2026-12-16"))
+    assert result == {"state": "ok", "active_contracts": 1, "pages_requested": 1,
+                      "invoice_rows": 1, "reported_total": 1, "all_reported_pages_received": True,
+                      "request_contract_matches": {"unique": 1}}
+    assert request.await_count == 2
+
+
+def test_history_access_probe_stops_on_denial(monkeypatch):
+    request = AsyncMock(side_effect=[
+        {"contratti": [{"codiceContratto": "123", "stato": "Attivo", "pod": "sample"}]},
+        OAuthError("http_403"),
+    ])
+    monkeypatch.setattr(probe, "json_request", request)
+    with pytest.raises(OAuthError, match="http_403"):
+        asyncio.run(probe.probe_history(None, "synthetic-token", "2024-12-16", "2026-12-16"))
+    assert request.await_count == 2
