@@ -190,3 +190,30 @@ def test_recent_wallet_projection():
     assert "accesstoken" not in projected
     payload["bollette"][0]["flagFatturaScontoAggiuntivo"] = "false"
     assert edison.project_observed_lists(payload)[0][1]["bollette"][0]["flagfatturascontoaggiuntivo"] is None
+
+
+def test_history_coverage_by_supply_and_period():
+    url = ("https://www.edisonenergia.it/api-b2c/verifiche/v1/"
+           "recuperoListaBollette/123?inizioPeriodo=2025-01-01&finePeriodo=2026-01-01"
+           "&numElemPagina=2&numPagina=")
+
+    def page(index, rows, total=3, base=url):
+        return edison.project_observed_lists(
+            {"bollette": [{"numeroBolletta": str(i)} for i in rows],
+             "numTotaleBollette": total}, base + str(index))[0][1]
+
+    first = page(0, [1, 2])
+    last = page(1, [3])
+    assert first["page_index"] == 0
+    assert first["page_size"] == 2
+    assert first["period_start"] == "2025-01-01"
+    assert edison.history_coverage([first]) == {
+        "supply_periods_observed": 1,
+        "supply_periods_with_all_reported_pages": 0,
+        "supply_periods_incomplete": 1,
+    }
+    assert edison.history_coverage([first, first, last])["supply_periods_with_all_reported_pages"] == 1
+    other = page(1, [3], base=url.replace("2025-01-01", "2024-01-01"))
+    assert edison.history_coverage([first, other])["supply_periods_with_all_reported_pages"] == 0
+    assert edison.history_coverage([first, page(1, [3], total=4)])["supply_periods_with_all_reported_pages"] == 0
+    assert edison.history_coverage([page(0, [], total=0)])["supply_periods_with_all_reported_pages"] == 1
