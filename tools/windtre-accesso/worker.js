@@ -31,9 +31,9 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     if(msg==='sync-on'||msg==='sync-off')await configureSync(msg==='sync-on');
     if(msg==='start')await chrome.storage.session.set({active:true,rows:[]});
     if(msg==='stop')await chrome.storage.session.set({active:false});
-    if(msg==='clear')await chrome.storage.session.clear();
+    if(msg==='clear')await chrome.storage.session.remove(['active','rows']);
     const s=await chrome.storage.session.get(['active','rows']);
-    reply({active:!!s.active,rows:s.rows||[],...await chrome.storage.local.get(["syncStatus","refresh","lastExchange"])});
+    reply({active:!!s.active,rows:s.rows||[],...await chrome.storage.local.get(["syncStatus","refresh","lastExchange","lastBillCheck"])});
   }).catch(()=>reply({error:true}));
   return true;
 });
@@ -105,6 +105,7 @@ async function scan(){
   }
   const list=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>null);
   const numbers=list?.numbers||[];
+  if(list?.isList||numbers.length)await chrome.storage.local.set({lastBillCheck:Date.now()});
   const done=await chrome.storage.local.get(null);
   const number=numbers.find(n=>!done['saved-'+n]);
   if(!number && list?.unavailable)return status('Sincronizzazione attiva. WINDTRE indica PDF temporaneamente indisponibili. Nuovo controllo tra 6 ore.');
@@ -120,6 +121,7 @@ async function configureSync(start){
   await chrome.storage.session.remove('reentry');
   await chrome.alarms.clear('reentry-check');
   if(!start){
+    await chrome.storage.local.remove('pollEnabled');
     await chrome.storage.session.remove(['tabId','pending']);
     await chrome.alarms.clear('bills');
     return status('Sincronizzazione ferma.');
@@ -128,10 +130,30 @@ async function configureSync(start){
   if(!tab?.url?.startsWith('https://my.windtrelucegas.it/'))return status('Apri Visualizza bollette nel portale Energia.');
   const list=await chrome.tabs.sendMessage(tab.id,{action:'list'}).catch(()=>null);
   if(!list?.isList && !list?.numbers?.length)return status('Apri Bollette ed espandi una fornitura. Se hai appena installato l’estensione, ricarica la pagina.');
+  await chrome.storage.local.set({pollEnabled:true});
   await chrome.storage.session.set({tabId:tab.id,page:tab.url});
   await chrome.alarms.create('bills',{periodInMinutes:360});
   await scan();
 }
+const billingPage='https://my.windtrelucegas.it/ac/bollette?source=web';
+async function restorePolling(){
+  const {pollEnabled}=await chrome.storage.local.get('pollEnabled');
+  if(!pollEnabled)return;
+  const {tabId}=await chrome.storage.session.get('tabId');
+  if(tabId && await chrome.tabs.get(tabId).catch(()=>null))return;
+  await chrome.alarms.create('bills',{periodInMinutes:360});
+  const restored=await chrome.tabs.query({url:'https://my.windtrelucegas.it/ac/bollette*'});
+  const tab=restored.find(t=>t.url===billingPage) ||
+    await chrome.tabs.create({url:'https://ac.windtre.it/dashboard',active:false});
+  await chrome.storage.session.set({tabId:tab.id,page:billingPage});
+  if(tab.url!==billingPage){
+    await chrome.storage.session.set({reentry:{since:Date.now(),clicked:false}});
+    await chrome.alarms.create('reentry-check',{periodInMinutes:1});
+  }
+  await status('Ripresa del controllo dopo il riavvio di Chrome.');
+  if(tab.status==='complete')await scan();
+}
+chrome.runtime.onStartup.addListener(()=>enqueue(restorePolling));
 chrome.alarms.onAlarm.addListener(a=>{
   if(a.name==='reentry-check'){enqueue(async()=>{if((await chrome.storage.session.get('reentry')).reentry)await scan();else await chrome.alarms.clear('reentry-check');});return;}
   if(a.name==='bill-timeout'){enqueue(async()=>{if((await chrome.storage.session.get('pending')).pending)await scan();});return;}
