@@ -175,3 +175,18 @@ def test_bill_request_provenance(tmp_path):
     assert edison.category(response.url, "GET") == "bills"
     assert edison.bill_request_contract(response.url.replace("www.edisonenergia.it", "example.invalid")) is None
     assert edison.bill_request_contract(response.url.replace("/123456?", "/123456/extra?")) is None
+
+
+def test_recent_wallet_projection():
+    payload = {"_header": {"stato": 0, "codiceErrore": "OK"},
+               "bollette": [{"numeroBolletta": "001", "codiceContrattoCommodity": "123",
+                            "importoPagamento": "15.50", "flagFatturaScontoAggiuntivo": False,
+                            "addebitoRicorrenteKO": "N", "numeroPianoRateizzazione": "",
+                            "accessToken": "synthetic-secret"}]}
+    projected = edison.project_observed_lists(payload)[0][1]["bollette"][0]
+    assert projected["codicecontrattocommodity"] == "123"
+    assert projected["importopagamento"] == "15.50"
+    assert projected["flagfatturascontoaggiuntivo"] is False
+    assert "accesstoken" not in projected
+    payload["bollette"][0]["flagFatturaScontoAggiuntivo"] = "false"
+    assert edison.project_observed_lists(payload)[0][1]["bollette"][0]["flagfatturascontoaggiuntivo"] is None
