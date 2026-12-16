@@ -218,3 +218,64 @@ def test_missing_session_requires_login(tmp_path):
     with pytest.raises(oauth.OAuthError, match="reauthorization_required"):
         asyncio.run(client.access(path))
     assert oauth.login_allowed(path, "registered-client")
+
+
+@pytest.mark.parametrize("reason", [None, "invalid_grant", "http_503"])
+def test_concurrent_access_shares_refresh(tmp_path, monkeypatch, reason):
+    path = session_file(tmp_path, 0)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+        async def renew(previous):
+            started.set()
+            await release.wait()
+            if reason:
+                raise oauth.OAuthError(reason)
+            return oauth.token_record({"access_token": "new", "refresh_token": "rotated",
+                                       "token_type": "Bearer", "expires_in": 3600},
+                                      "registered-client", previous)
+        refresh = AsyncMock(side_effect=renew)
+        monkeypatch.setattr(client, "refresh", refresh)
+        tasks = [asyncio.create_task(client.access(path, force=True)) for _ in range(5)]
+        await started.wait()
+        await asyncio.sleep(0)
+        release.set()
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        assert refresh.await_count == 1
+        if reason:
+            expected = "reauthorization_required" if reason == "invalid_grant" else reason
+            assert all(isinstance(r, oauth.OAuthError) and str(r) == expected for r in results)
+        else:
+            assert all(r["refresh_token"] == "rotated" for r in results)
+            assert oauth.load_tokens(path, "registered-client")["refresh_token"] == "rotated"
+            results[0]["access_token"] = "changed"
+            assert results[1]["access_token"] == "new"
+    asyncio.run(scenario())
+
+
+def test_cancelled_waiter_does_not_cancel_refresh(tmp_path, monkeypatch):
+    path = session_file(tmp_path, 0)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    async def scenario():
+        started = asyncio.Event()
+        release = asyncio.Event()
+        async def renew(previous):
+            started.set()
+            await release.wait()
+            return oauth.token_record({"access_token": "new", "refresh_token": "rotated",
+                                       "token_type": "Bearer", "expires_in": 3600},
+                                      "registered-client", previous)
+        refresh = AsyncMock(side_effect=renew)
+        monkeypatch.setattr(client, "refresh", refresh)
+        first = asyncio.create_task(client.access(path))
+        await started.wait()
+        second = asyncio.create_task(client.access(path))
+        await asyncio.sleep(0)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        release.set()
+        assert (await second)["refresh_token"] == "rotated"
+        assert refresh.await_count == 1
+    asyncio.run(scenario())
