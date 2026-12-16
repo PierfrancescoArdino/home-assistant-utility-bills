@@ -139,9 +139,14 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                 if not 1 <= len(name) <= 64 or not date.today()-timedelta(days=3652) <= start <= date.today():
                     raise ValueError
                 secret = {k: user_input.get(k, "").strip() for k in ("token", "client_id", "refresh_token")}
-                if previous and not any(secret.values()):
+                reuse = previous and not any(secret.values())
+                if reuse:
                     secret = await self.coordinator.edison_store(self._eid).async_load() or {}
-                if not secret.get("token") or bool(secret.get("client_id")) != bool(secret.get("refresh_token")):
+                else:
+                    secret["portal_renewal"] = user_input.get("portal_renewal", False)
+                if (not secret.get("token")
+                        or bool(secret.get("client_id")) != bool(secret.get("refresh_token"))
+                        or (secret.get("portal_renewal") and not secret.get("refresh_token"))):
                     raise ReauthenticationRequired
                 self._available = await discover_supplies(secret["token"])
             except ReauthenticationRequired:
@@ -149,7 +154,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             except Exception:
                 errors["base"] = "edison_failed"
             else:
-                self._secret = secret
+                self._secret = None if reuse else secret
                 self._source = dict(kind="portal", provider="edison", active=True,
                                     name=name, start=start.isoformat())
                 return await self.async_step_edison_select()
@@ -161,6 +166,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("token"): password,
             vol.Optional("client_id"): str,
             vol.Optional("refresh_token"): password,
+            vol.Optional("portal_renewal", default=False): bool,
         }
         if previous:
             schema[vol.Optional("disconnect", default=False)] = bool

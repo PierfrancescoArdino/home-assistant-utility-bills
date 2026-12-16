@@ -212,14 +212,15 @@
       },
       "edison_login": {
         "title": "Edison access",
-        "description": "Enter an access token without Bearer. Leave all credential fields empty to reuse saved access. Optional renewal requires both your Edison-authorized app client ID and its refresh token. Do not use the website client. Tokens are stored locally after confirmation. Up to 10 years of history.",
+        "description": "Enter the access token without Bearer. For renewal via the Edison portal, enter the latest refresh token saved by the local probe and its matching client ID. Use a single process to renew the grant. Leave credential fields empty to keep saved access.",
         "data": {
           "name": "Account name",
           "start": "History since",
           "token": "Access token",
           "client_id": "OAuth client ID",
           "refresh_token": "Refresh token",
-          "disconnect": "Disconnect and delete credentials, keep supplies and bills"
+          "disconnect": "Disconnect and delete credentials, keep supplies and bills",
+          "portal_renewal": "Automatic renewal via the Edison portal"
         }
       },
       "edison_select": {

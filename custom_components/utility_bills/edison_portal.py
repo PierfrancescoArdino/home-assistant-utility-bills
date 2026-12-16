@@ -1,7 +1,7 @@
 """Edison account, contract selection and bounded history import."""
 import asyncio
 import base64
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO
 import json
@@ -16,6 +16,7 @@ from .parsers import extract_contract, _record
 from .portals import ReauthenticationRequired, RemoteBill
 from .supplies import validate_supply
 
+PORTAL_TOKEN_URL = "https://www.edisonenergia.it/ping/as/token"
 ISSUER = "https://auth.pingone.eu/441ba2d3-a435-4716-8b3c-f3c26a63ba2e/as"
 
 
@@ -87,21 +88,38 @@ async def discover_supplies(token):
 
 
 async def renew(secret, save):
-    """Only for an independently registered public client. Never retry a spent grant."""
-    if not secret.get("client_id") or not secret.get("refresh_token"):
+    """Renew the chosen Edison grant once and persist the next token."""
+    client_id = secret.get("client_id", "")
+    refresh_token = secret.get("refresh_token", "")
+    if (not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", client_id)
+            or not refresh_token or len(refresh_token) > 16384
+            or any(c.isspace() for c in refresh_token)):
         raise ReauthenticationRequired
-    metadata = await request(ISSUER + "/.well-known/openid-configuration")
-    if metadata.get("issuer") != ISSUER or metadata.get("token_endpoint") != ISSUER + "/token":
-        raise ValueError("issuer mismatch")
+    if secret.get("portal_renewal") is True:
+        endpoint = PORTAL_TOKEN_URL
+    else:
+        metadata = await request(ISSUER + "/.well-known/openid-configuration")
+        endpoint = ISSUER + "/token"
+        if metadata.get("issuer") != ISSUER or metadata.get("token_endpoint") != endpoint:
+            raise ValueError("issuer mismatch")
     await save({})  # A lost response must not trigger replay after a restart.
     try:
-        data = await request(ISSUER + "/token", form={
-            "grant_type": "refresh_token", "client_id": secret["client_id"],
-            "refresh_token": secret["refresh_token"]})
-        if data.get("token_type", "").lower() != "bearer" or not data.get("access_token"):
+        data = await request(endpoint, form={
+            "grant_type": "refresh_token", "client_id": client_id,
+            "refresh_token": refresh_token})
+        token = data["access_token"]
+        lifetime = data["expires_in"]
+        next_refresh = data.get("refresh_token", refresh_token)
+        if (data.get("token_type", "").lower() != "bearer"
+                or not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token)
+                or len(token) > 16384 or type(lifetime) is not int or not 0 < lifetime <= 31_536_000
+                or not isinstance(next_refresh, str) or not 0 < len(next_refresh) <= 16384
+                or any(c.isspace() for c in next_refresh)
+                or (secret.get("portal_renewal") and next_refresh == refresh_token)):
             raise ReauthenticationRequired
-        updated = dict(secret, token=data["access_token"],
-                       refresh_token=data.get("refresh_token", secret["refresh_token"]))
+        now = datetime.now(timezone.utc)
+        updated = dict(secret, token=token, refresh_token=next_refresh,
+                       expires_at=now.timestamp() + lifetime, last_renewal=now.isoformat())
         await save(updated)
         return updated
     except Exception:
@@ -148,7 +166,10 @@ class Edison:
         self.renewed = False
 
     async def bills(self):
+        expires_at = self.secret.get("expires_at")
         try:
+            if expires_at and expires_at <= datetime.now(timezone.utc).timestamp():
+                raise ReauthenticationRequired
             available = await discover_supplies(self.secret["token"])
         except ReauthenticationRequired:
             self.renewed = True

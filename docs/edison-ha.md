@@ -1,6 +1,6 @@
 # Edison in Home Assistant
 
-In Utility Bills → Configure → Edison · Manage accounts, select + Edison.
+In Utility Bills → Configure → Edison · Accounts and supplies, select an existing account or add another.
 Use a valid access token for your account, without the Bearer prefix.
 Select individual contracts and map new supply points to properties.
 A zero reimbursement share means no reimbursement. Existing mappings remain unchanged.
@@ -15,8 +15,12 @@ Configured Drive rules apply. This flow does not import meter measurements.
 
 Credentials are stored separately in private local HA storage, not encrypted by
 this component. Protect backups. Disconnect before uninstalling.
-An access token alone cannot renew. Optional OAuth refresh requires a public
-client registered with the Edison issuer and a grant issued to that client.
-Leave both optional fields empty otherwise. On rejection or uncertain rotation,
-reauthorize via Manage accounts. The website's credentials are not supported.
-Real-account refresh is unverified.
+For portal renewal, enter the access token, refresh token and matching client ID
+from the latest private state of the local probe, then enable automatic renewal
+via the Edison portal. Keep that state local. Stop renewing this grant in Chrome
+or with the probe once Home Assistant takes over. Each successful response
+replaces the preceding refresh token. The next poll renews after expiration and
+exposes the time of successful renewal in source health after synchronization.
+On rejection or uncertain rotation, reconnect the existing account.
+Portal renewal is optional. If the toggle is off, paired credentials use the
+registered-client issuer flow. An access token alone supports manual renewal.

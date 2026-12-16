@@ -218,7 +218,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                         values.update(mappings[item["code"]])
                         save_supply(updated, values)
                 updated["sources"][sid] = source
-                await store.async_save(secret)
+                if secret is not None:
+                    await store.async_save(secret)
             updated["source_health"].pop(sid, None)
             await self.commit(updated)
             if source:
@@ -231,7 +232,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         notice = "utility_bills_" + sid
         if expired:
             persistent_notification.async_create(
-                self.hass, "Utility Bills → Edison · Gestisci account → "
+                self.hass, "Utility Bills → Edison · Account e forniture → "
                 + self.db["sources"][sid]["name"] + ". Aggiorna l’accesso per riprendere la sincronizzazione.",
                 title="Edison · Accesso richiesto", notification_id=notice)
         else:
@@ -304,6 +305,9 @@ class BillsCoordinator(DataUpdateCoordinator):
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()
+                if (source.get("provider") == "edison" and "selected" in source
+                        and client is not None and client.secret.get("last_renewal")):
+                    health["last_renewal"] = client.secret["last_renewal"]
             await self.commit(updated)
 
     async def _receive(self, sid, source, uid, record, pdf):

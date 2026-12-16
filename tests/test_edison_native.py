@@ -61,7 +61,7 @@ def test_refresh_rotation(monkeypatch, rejected):
     secret = dict(client_id="sample", token="expired", refresh_token="old")
     save = AsyncMock()
     reply = ep.ReauthenticationRequired() if rejected else dict(
-        token_type="Bearer", access_token="fresh", refresh_token="rotated")
+        token_type="Bearer", access_token="fresh", refresh_token="rotated", expires_in=3600)
     monkeypatch.setattr(ep, "request", AsyncMock(side_effect=[
         dict(issuer=ep.ISSUER, token_endpoint=ep.ISSUER + "/token"), reply]))
     if rejected:
@@ -86,3 +86,26 @@ def test_review_record(monkeypatch):
     assert result["amount_cents"] == 12345 and result["period_start"] == "2026-03-01"
     with pytest.raises(ValueError):
         ep.verified_record(bill, b"", dict(row, importototale="12.45"))
+
+
+def test_portal_refresh_twice_after_expiry(monkeypatch):
+    save = AsyncMock()
+    api = AsyncMock(side_effect=[
+        dict(token_type="Bearer", access_token="second", refresh_token="grant2", expires_in=3600),
+        dict(token_type="Bearer", access_token="third", refresh_token="grant3", expires_in=3600),
+    ])
+    supplies = AsyncMock(return_value={})
+    monkeypatch.setattr(ep, "request", api)
+    monkeypatch.setattr(ep, "discover_supplies", supplies)
+    secret = dict(token="first", refresh_token="grant1", client_id="sample",
+                  portal_renewal=True, expires_at=1)
+    for previous, next_grant in [("grant1", "grant2"), ("grant2", "grant3")]:
+        client = ep.Edison(secret, [], date.today().isoformat(), save)
+        assert asyncio.run(anext(client.bills(), None)) is None
+        api.assert_awaited_with(ep.PORTAL_TOKEN_URL, form={
+            "grant_type": "refresh_token", "client_id": "sample", "refresh_token": previous})
+        assert client.secret["refresh_token"] == next_grant
+        assert client.secret["last_renewal"]
+        save.assert_awaited_with(client.secret)
+        secret = dict(client.secret, expires_at=1)
+    assert api.await_count == 2
