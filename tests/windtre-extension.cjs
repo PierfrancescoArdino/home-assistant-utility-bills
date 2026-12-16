@@ -86,6 +86,22 @@ assert.match(raw, /forma JWT senza prefisso/);
 assert.doesNotMatch(raw, /dummy/);
 vm.runInContext('request.url = "https://my.windtrelucegas.it/prefix/api/v1/document/download/doc-123"', worker);
 assert.match(vm.runInContext('energyAuthLine(request)', worker), /\/document\/download\/\*/);
+const redirect = {
+  type: 'main_frame', statusCode: 302,
+  url: page+'.sso?token=private-token&uuid=private-id',
+  redirectUrl: page+'.html?token=private-next#private-fragment',
+  responseHeaders: [{name: 'Set-Cookie', value: 'session=private-cookie'}],
+};
+worker.redirect = redirect;
+const sso = vm.runInContext('ssoRedirectLine(redirect)', worker);
+assert.equal(sso, 'Energia SSO HTTP 302 → my.windtrelucegas.it/ac/bollette.html · Set-Cookie: presente');
+assert.doesNotMatch(sso, /private|token=|uuid=/);
+redirect.redirectUrl = 'https://private-host.example/hidden-path?secret=value';
+redirect.responseHeaders = [];
+assert.equal(vm.runInContext('ssoRedirectLine(redirect)', worker),
+  'Energia SSO HTTP 302 → altra destinazione · Set-Cookie: assente');
+delete redirect.responseHeaders;
+assert.match(vm.runInContext('ssoRedirectLine(redirect)', worker), /Set-Cookie: non osservabile/);
 vm.runInContext('scan()', worker).then(()=>{
   assert.deepEqual(accessed, [pdr+':00001234']);
   assert.equal(session.pending.supply, pdr);

@@ -21,3 +21,8 @@ header di autenticazione riconosciuti. Il riepilogo non
 contiene i valori delle credenziali, gli identificativi delle forniture o
 i contenuti delle risposte. Condividi il riepilogo e tieni sul PC eventuali
 registrazioni complete del browser.
+
+Per osservare il passaggio SSO, avvia la diagnostica prima di aprire **Visualizza
+bollette** dall'Area Clienti. La riga `Energia SSO` riporta il codice del
+redirect, la destinazione tra quelle note e la sola presenza di `Set-Cookie`.
+La riga non include parametri dell'URL, valori di header o contenuti dei cookie.

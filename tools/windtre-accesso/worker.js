@@ -12,8 +12,21 @@ function describe(event) {
 }
 let queue=Promise.resolve();
 function enqueue(fn){queue=queue.catch(()=>{}).then(fn);return queue;}
+function ssoRedirectLine(event) {
+  const origin=new URL(event.url);
+  if(event.type!=='main_frame' || origin.origin!=='https://my.windtrelucegas.it'
+      || origin.pathname!=='/ac/bollette.sso' || !event.redirectUrl)return null;
+  const target=new URL(event.redirectUrl);
+  const known=['https://my.windtrelucegas.it','https://ac.windtre.it'].includes(target.origin);
+  const path=/^\/ac\/bollette(?:\.html|\.sso)?\/?$/.test(target.pathname)?target.pathname:'/*';
+  const destination=known ? target.hostname+path : 'altra destinazione';
+  const cookie=Array.isArray(event.responseHeaders)
+    ? (event.responseHeaders.some(header=>header.name.toLowerCase()==='set-cookie') ? 'presente' : 'assente')
+    : 'non osservabile';
+  return 'Energia SSO HTTP '+event.statusCode+' → '+destination+' · Set-Cookie: '+cookie;
+}
 function record(e){
-  const line=describe(e);
+  const line=ssoRedirectLine(e)||describe(e);
   if(!line)return;
   enqueue(async()=>{
     const s=await chrome.storage.session.get(['active','rows']);
@@ -24,7 +37,11 @@ function record(e){
 }
 const filter={urls:['https://*.windtre.it/*','https://*.windtrelucegas.it/*'],types:['main_frame','xmlhttprequest']};
 chrome.webRequest.onCompleted.addListener(record,filter);
-chrome.webRequest.onBeforeRedirect.addListener(record,filter);
+const ssoFilter={urls:['https://my.windtrelucegas.it/ac/bollette.sso*'],types:['main_frame']};
+chrome.webRequest.onBeforeRedirect.addListener(record,ssoFilter,['responseHeaders','extraHeaders']);
+chrome.webRequest.onBeforeRedirect.addListener(event=>{
+  if(!ssoRedirectLine(event))record(event);
+},filter);
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL('popup.html'))return;
   enqueue(async()=>{
