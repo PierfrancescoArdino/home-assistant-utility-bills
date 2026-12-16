@@ -300,3 +300,10 @@ an automatic retry inside the current operation.
 These lifecycle tests are synthetic; they do not establish that the portal's
 first-party browser grant supports independent HTTP renewal. The owner-operated
 HTTP downloader remains a separate, manually authorized access-token diagnostic.
+
+Concurrent access calls on the same OAuthClient instance and state file share
+one in-flight renewal task. Both success and failure are shared; cancellation
+of an individual waiter does not cancel token rotation. This is per-client,
+per-event-loop coordination, not cross-process locking. The CLI continues to
+serialize separate invocations with its existing file lock. Use one client
+instance per account in a future integration.
