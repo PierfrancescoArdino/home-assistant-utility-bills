@@ -161,3 +161,17 @@ def test_no_document_is_not_success(tmp_path):
     capture.records = {"contracts": [{}], "bills": [{}]}
     capture.page_results = [{"state": "ok"}]
     assert edison.sync_outcomes(capture, "Bolletta sintetica") == ("check_layout", "ok", "check_layout")
+
+
+def test_bill_request_provenance(tmp_path):
+    response = Response()
+    response.url = ("https://www.edisonenergia.it/api-b2c/verifiche/v1/"
+                    "recuperoListaBollette/123456?numPagina=0&numElemPagina=12")
+    capture = edison.Capture(tmp_path)
+    capture.request_finished(response.request)
+    record = capture.records["bills"][0]
+    assert record["request_contract_id"] == "123456"
+    assert "numPagina" not in repr(record)
+    assert edison.category(response.url, "GET") == "bills"
+    assert edison.bill_request_contract(response.url.replace("www.edisonenergia.it", "example.invalid")) is None
+    assert edison.bill_request_contract(response.url.replace("/123456?", "/123456/extra?")) is None
