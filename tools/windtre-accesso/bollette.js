@@ -21,7 +21,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     for(const node of document.querySelectorAll('[aria-expanded=false]')){
       if(/\b(POD|PDR)\s*:/i.test(node.innerText||'')&&node.getClientRects().length)node.click();
     }
-    setTimeout(()=>reply([...originals().keys()]),1000);
+    setTimeout(()=>{
+      const text=document.body.innerText||'';
+      const numbers=[...originals().keys()];
+      const unavailable=/bolletta non è ancora disponibile/i.test(text);
+      const isList=location.pathname.replace(/\/$/,'')==='/ac/bollette' && /le tue bollette/i.test(text);
+      reply({numbers,unavailable,isList});
+    },1000);
     return true;
   }
   if(message.action==='download'){

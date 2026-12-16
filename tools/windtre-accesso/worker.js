@@ -92,8 +92,8 @@ async function scan(){
       return;
     }
     if(url?.hostname!=='my.windtrelucegas.it' || expired)return;
-    const visible=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>[]);
-    if(!visible.length)return;
+    const visible=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>null);
+    if(!visible?.isList && !visible?.numbers?.length)return;
     await chrome.storage.session.remove('reentry');
     await chrome.alarms.clear('reentry-check');
     await chrome.storage.session.set({page:tab.url});
@@ -103,9 +103,12 @@ async function scan(){
     await chrome.storage.session.remove('tabId');
     return status('Scheda chiusa o accesso scaduto. Accedi e riattiva dalla pagina Bollette.');
   }
-  const numbers=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>[]);
+  const list=await chrome.tabs.sendMessage(tabId,{action:'list'}).catch(()=>null);
+  const numbers=list?.numbers||[];
   const done=await chrome.storage.local.get(null);
   const number=numbers.find(n=>!done['saved-'+n]);
+  if(!number && list?.unavailable)return status('Sincronizzazione attiva. WINDTRE indica PDF temporaneamente indisponibili. Nuovo controllo tra 6 ore.');
+  if(!number && list?.isList && !numbers.length)return status('Sincronizzazione attiva. Nessun PDF scaricabile visibile. Nuovo controllo tra 6 ore.');
   if(!number)return status(numbers.length?'Pagina controllata. Tutte le bollette visibili sono già scaricate.':'Apri il gruppo della fornitura per rendere visibili i pulsanti Scarica.');
   await chrome.storage.session.set({pending:{number,at:Date.now()}});
   await chrome.alarms.create('bill-timeout',{delayInMinutes:2.1});
@@ -123,8 +126,8 @@ async function configureSync(start){
   }
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   if(!tab?.url?.startsWith('https://my.windtrelucegas.it/'))return status('Apri Visualizza bollette nel portale Energia.');
-  const numbers=await chrome.tabs.sendMessage(tab.id,{action:'list'}).catch(()=>[]);
-  if(!numbers.length)return status('Apri Bollette ed espandi una fornitura. Se hai appena installato l’estensione, ricarica la pagina.');
+  const list=await chrome.tabs.sendMessage(tab.id,{action:'list'}).catch(()=>null);
+  if(!list?.isList && !list?.numbers?.length)return status('Apri Bollette ed espandi una fornitura. Se hai appena installato l’estensione, ricarica la pagina.');
   await chrome.storage.session.set({tabId:tab.id,page:tab.url});
   await chrome.alarms.create('bills',{periodInMinutes:360});
   await scan();
