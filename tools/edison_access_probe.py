@@ -7,14 +7,18 @@ that the provider supports third-party applications.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
+from datetime import date
 from getpass import getpass, GetPassWarning
 import json
 import re
 import sys
 import warnings
+from urllib.parse import urlencode
 
 from edison import project_observed_lists
+from edison_models import extract_contracts, extract_invoices
 from edison_oauth import json_request, OAuthError
 
 RESOURCES = (
@@ -23,9 +27,13 @@ RESOURCES = (
 )
 
 
-async def probe(session, token):
+def validate_token(token):
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token) or len(token) > 16384:
         raise ValueError("invalid_access_token_format")
+
+
+async def probe(session, token):
+    validate_token(token)
     reports = []
     for expected, url in RESOURCES:
         try:
@@ -50,16 +58,61 @@ async def probe(session, token):
             else "stopped", "resources": reports}
 
 
-async def run(token):
+async def probe_history(session, token, start, end):
+    """Check first history page per active contract, without retaining data."""
+    validate_token(token)
+    if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end or start > end:
+        raise ValueError("invalid_period")
+    headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+    contracts_url = RESOURCES[0][1]
+    payload = await json_request(session, "GET", contracts_url, headers=headers)
+    capture = {"contracts": [item for name, item in project_observed_lists(payload, contracts_url)
+                              if name == "contracts"], "bills": []}
+    contracts = extract_contracts(capture)
+    if not contracts.lists or contracts.invalid or contracts.conflicts:
+        return {"state": "stopped", "reason": "invalid_contract_list"}
+    selected = [c for c in contracts.contracts if c.active is True]
+    if not selected or len(selected) > 10 or any(not re.fullmatch(r"[0-9]{1,32}", c.contract_id) for c in selected):
+        return {"state": "stopped", "reason": "no_valid_active_contract_selection"}
+    query = urlencode({"inizioPeriodo": start, "finePeriodo": end,
+                       "numElemPagina": 12, "numPagina": 0})
+    totals = []
+    for contract in selected:
+        url = ("https://www.edisonenergia.it/api-b2c/verifiche/v1/recuperoListaBollette/"
+               + contract.contract_id + "?" + query)
+        payload = await json_request(session, "GET", url, headers=headers)
+        pages = [item for name, item in project_observed_lists(payload, url) if name == "bills"]
+        if len(pages) != 1:
+            return {"state": "stopped", "reason": "unexpected_history_response"}
+        page = pages[0]
+        capture["bills"].append(page)
+        total = page.get("numtotalebollette")
+        if type(total) is not int or total < 0 or len(page["bollette"]) != min(total, 12):
+            return {"state": "stopped", "reason": "unexpected_history_count"}
+        totals.append(total)
+    invoices = extract_invoices(capture)
+    matches = invoices.summary()["request_contract_matches"]
+    rows = sum(len(p["bollette"]) for p in capture["bills"])
+    return {"state": "ok" if not invoices.invalid and matches.get("unique", 0) == rows else "partial",
+            "active_contracts": len(selected), "pages_requested": len(selected),
+            "invoice_rows": rows, "reported_total": sum(totals),
+            "all_reported_pages_received": all(n <= 12 for n in totals),
+            "request_contract_matches": matches}
+
+
+async def run(token, history=None):
     import aiohttp
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=20), trust_env=False,
         cookie_jar=aiohttp.DummyCookieJar(),
     ) as session:
-        return await probe(session, token)
+        return await probe_history(session, token, *history) if history else await probe(session, token)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--history", nargs=2, metavar=("START", "END"), help="First page per active contract; dates YYYY-MM-DD")
+    args = parser.parse_args()
     if not sys.stdin.isatty():
         print(json.dumps({"state": "error", "reason": "interactive_terminal_required"}))
         return 1
@@ -67,7 +120,10 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter("error", GetPassWarning)
             token = getpass("Access token della tua sessione (input nascosto): ").strip()
-        result = asyncio.run(run(token))
+        result = asyncio.run(run(token, args.history))
+    except OAuthError as exc:
+        reason = str(exc)
+        result = {"state": "stopped", "reason": reason if re.fullmatch(r"http_[0-9]{3}", reason) else "request_failed"}
     except (KeyboardInterrupt, EOFError):
         result = {"state": "interrupted"}
     except Exception as exc:
