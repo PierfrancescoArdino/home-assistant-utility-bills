@@ -237,3 +237,26 @@ Repeated responses do not increase page coverage. It is not proof of complete
 account history, nor invoice reconciliation. This option visits the history
 view but does not yet operate pagination or supply selection controls.
 The default sync and PDF delivery behavior is unchanged.
+
+
+### Native HTTP history (offline-tested prototype)
+
+For an independently authorized client and explicitly authorized resource URLs,
+the `history` command obtains the account's contract list, selects active
+supplies by default, and requests invoice pages for each selected supply.
+
+```bash
+python tools/edison_http.py history --client-id "$CLIENT_ID" --scopes "$SCOPES" \
+  --resource-scope "$BILLING_SCOPE" --contracts-url "$CONTRACTS_URL" \
+  --history-base "$HISTORY_BASE" --start 2025-01-01 --end 2026-01-01
+```
+
+The authorized history base must match the observed contract-specific history
+route, without a contract identifier or query parameters. `--include-inactive`
+adds ceased and other non-active supplies; `--page-size` defaults to 12 and
+`--max-pages` defaults to 50 total invoice-page requests (maximum 100).
+Unexpected or repeated pages, changing totals and missing contract provenance
+prevent promotion of a partial snapshot to the last complete snapshot.
+A successful snapshot covers the selected supplies and requested dates only.
+HTTP errors stop the operation. Tests use synthetic responses and do not contact
+Edison; real HTTP history authorization and PDF delivery remain unverified.
