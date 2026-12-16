@@ -151,6 +151,8 @@ class OAuthClient:
         self.metadata = validate_discovery(metadata)
         self.client_id = client_id
         self.scopes = scopes
+        # One in-flight renewal per state file in this client/event loop.
+        self._refresh_tasks = {}
 
     async def device_login(self, prompt):
         data = await json_request(self.session, "POST", self.metadata["device_authorization_endpoint"],
@@ -231,13 +233,8 @@ class OAuthClient:
             data={"grant_type": "refresh_token", "client_id": self.client_id, "refresh_token": refresh})
         return token_record(data, self.client_id, previous)
 
-    async def access(self, path, force=False):
-        if not path.exists() and not path.is_symlink():
-            raise OAuthError("reauthorization_required")
-        record = load_tokens(path, self.client_id)
-        if record.get("reauthorization_required") is True:
-            raise OAuthError("reauthorization_required")
-        if force or record["expires_at"] <= time.time() + 60:
+    async def _renew_and_save(self, path, key, record):
+        try:
             try:
                 record = await self.refresh(record)
             except OAuthError as exc:
@@ -246,7 +243,32 @@ class OAuthClient:
                     raise OAuthError("reauthorization_required") from None
                 raise
             save_tokens(path, record)
-        return record
+            return record
+        finally:
+            self._refresh_tasks.pop(key, None)
+
+    @staticmethod
+    def _observe_refresh_result(task):
+        # Retrieve exceptions even when every waiting caller was cancelled.
+        if not task.cancelled():
+            task.exception()
+
+    async def access(self, path, force=False):
+        if not path.exists() and not path.is_symlink():
+            raise OAuthError("reauthorization_required")
+        record = load_tokens(path, self.client_id)
+        if record.get("reauthorization_required") is True:
+            raise OAuthError("reauthorization_required")
+        key = path.resolve()
+        task = self._refresh_tasks.get(key)
+        if task is None:
+            if not force and record["expires_at"] > time.time() + 60:
+                return record
+            task = asyncio.create_task(self._renew_and_save(path, key, record))
+            self._refresh_tasks[key] = task
+            task.add_done_callback(self._observe_refresh_result)
+        # A cancelled waiter must not interrupt rotation for other callers.
+        return dict(await asyncio.shield(task))
 
     async def userinfo(self, record):
         return await json_request(self.session, "GET", self.metadata["userinfo_endpoint"],
