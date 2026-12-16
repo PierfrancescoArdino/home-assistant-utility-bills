@@ -45,7 +45,7 @@
           "link_property": "Collega immobile a una fornitura",
           "folder_source": "Cartella di ingresso PDF",
           "edison_test": "Edison · Verifica accesso",
-          "edison_account": "Edison · Gestisci account"
+          "edison_account": "Edison · Account e forniture"
         }
       },
       "choose_supply": {
@@ -56,7 +56,7 @@
       },
       "add_supply": {
         "title": "Nuova fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
@@ -64,14 +64,15 @@
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile per il rimborso (facoltativo)",
+          "property_id": "Immobile che rimborsa la quota",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
-          "comment": "Descrizione o nota (es. condominio)"
+          "comment": "Descrizione o nota (es. condominio)",
+          "others": "Immobili a cui assegnare il costo residuo"
         }
       },
       "edit_supply": {
         "title": "Modifica fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
@@ -79,9 +80,10 @@
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile per il rimborso (facoltativo)",
+          "property_id": "Immobile che rimborsa la quota",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
-          "comment": "Descrizione o nota (es. condominio)"
+          "comment": "Descrizione o nota (es. condominio)",
+          "others": "Immobili a cui assegnare il costo residuo"
         }
       },
       "add_source": {
@@ -142,7 +144,7 @@
       },
       "new_property_supply": {
         "title": "Nuova fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.",
+        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Codice fornitore (windtre, aqp, edison…)",
@@ -150,9 +152,10 @@
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile per il rimborso (facoltativo)",
+          "property_id": "Immobile che rimborsa la quota",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
-          "comment": "Descrizione o nota (es. condominio)"
+          "comment": "Descrizione o nota (es. condominio)",
+          "others": "Immobili a cui assegnare il costo residuo"
         }
       },
       "property_next": {
@@ -201,8 +204,8 @@
         }
       },
       "edison_account": {
-        "title": "Edison · Gestisci account",
-        "description": "Aggiungi un account oppure selezionane uno per aggiornare accesso e forniture.",
+        "title": "Edison · Account e forniture",
+        "description": "Seleziona un account per aggiornare l’accesso o scegliere le forniture. Per cambiare le quote usa Modifica fornitura nel menu precedente.",
         "data": {
           "account": "Account"
         }
@@ -228,10 +231,11 @@
       },
       "edison_map": {
         "title": "Associa immobile",
-        "description": "{supply}",
+        "description": "{supply}\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
-          "property_id": "Immobile",
-          "percent": "Quota da rimborsare (%)"
+          "property_id": "Immobile che rimborsa la quota",
+          "percent": "Quota da rimborsare (%)",
+          "others": "Immobili a cui assegnare il costo residuo"
         }
       },
       "edison_confirm": {
@@ -251,7 +255,8 @@
       "edison_shape": "Risposta Edison inattesa.",
       "edison_failed": "Servizio Edison non disponibile.",
       "edison_empty": "Seleziona almeno una fornitura.",
-      "edison_duplicate": "Controlla se la fornitura è disattivata o già collegata a un altro account."
+      "edison_duplicate": "Controlla se la fornitura è disattivata o già collegata a un altro account.",
+      "invalid_split": "Completa il 100%. Scegli immobili diversi per il rimborso e per il residuo."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",

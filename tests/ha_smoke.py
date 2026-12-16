@@ -106,8 +106,18 @@ async def smoke():
                 assert response.status in (200, 204)
             for name in ("Casa", "Appartamento fittato"):
                 await configure("add_property", {"name": name, "active": True}, finish=True)
-            await configure("add_supply", {"name": "Acqua comune", "provider": "acqua", "utility": "water",
-                "contract_id": "DEMO12", "property_id": "", "percent": "0", "active": True})
+            ids = [p["id"] for p in (await ledger())["properties"]]
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "add_supply"})
+            values = {"name": "Acqua comune", "provider": "acqua", "utility": "water",
+                      "contract_id": "DEMO12", "property_id": ids[0], "percent": "50%", "active": True}
+            form = await post(resource, values)
+            assert form["errors"]["base"] == "invalid_split"
+            form = await post(resource, dict(values, others=[ids[1]]))
+            assert form["type"] == "create_entry"
+            await ready()
+            assert (await ledger())["supplies"][0]["shared_properties"] == {ids[1]: "50.00"}
             data = await ledger()
             sid = data["supplies"][0]["id"]
             properties = [p["id"] for p in data["properties"]]

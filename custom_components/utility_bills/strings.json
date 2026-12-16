@@ -45,7 +45,7 @@
           "link_property": "Link property to a supply",
           "folder_source": "PDF inbox folder",
           "edison_test": "Edison · Test access",
-          "edison_account": "Edison · Manage accounts"
+          "edison_account": "Edison · Accounts and supplies"
         }
       },
       "choose_supply": {
@@ -56,7 +56,7 @@
       },
       "add_supply": {
         "title": "New supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
@@ -64,14 +64,15 @@
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
           "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Property responsible for reimbursement (optional)",
+          "property_id": "Reimbursing property",
           "assign_history": "Assign historical bills with no property (including removed)",
-          "comment": "Description or note (e.g. communal electricity)"
+          "comment": "Description or note (e.g. communal electricity)",
+          "others": "Properties sharing the remaining cost"
         }
       },
       "edit_supply": {
         "title": "Edit supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
@@ -79,9 +80,10 @@
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
           "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Property responsible for reimbursement (optional)",
+          "property_id": "Reimbursing property",
           "assign_history": "Assign historical bills with no property (including removed)",
-          "comment": "Description or note (e.g. communal electricity)"
+          "comment": "Description or note (e.g. communal electricity)",
+          "others": "Properties sharing the remaining cost"
         }
       },
       "add_source": {
@@ -142,7 +144,7 @@
       },
       "new_property_supply": {
         "title": "New supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.",
+        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
           "name": "Supply name",
           "provider": "Provider code (windtre, aqp, edison…)",
@@ -150,9 +152,10 @@
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
           "percent": "Recoverable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Property responsible for reimbursement (optional)",
+          "property_id": "Reimbursing property",
           "assign_history": "Assign historical bills with no property (including removed)",
-          "comment": "Description or note (e.g. communal electricity)"
+          "comment": "Description or note (e.g. communal electricity)",
+          "others": "Properties sharing the remaining cost"
         }
       },
       "property_next": {
@@ -201,8 +204,8 @@
         }
       },
       "edison_account": {
-        "title": "Edison · Manage accounts",
-        "description": "Add an account or update access and supplies.",
+        "title": "Edison · Accounts and supplies",
+        "description": "Select an account to update access or choose supplies. To change shares use Edit supply in the previous menu.",
         "data": {
           "account": "Account"
         }
@@ -228,10 +231,11 @@
       },
       "edison_map": {
         "title": "Assign property",
-        "description": "{supply}",
+        "description": "{supply}\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
-          "property_id": "Property",
-          "percent": "Reimbursement share (%)"
+          "property_id": "Reimbursing property",
+          "percent": "Reimbursement share (%)",
+          "others": "Properties sharing the remaining cost"
         }
       },
       "edison_confirm": {
@@ -251,7 +255,8 @@
       "edison_shape": "Unexpected Edison response.",
       "edison_failed": "Edison service unavailable.",
       "edison_empty": "Choose at least one supply.",
-      "edison_duplicate": "Check for disabled supplies or supplies connected to another account."
+      "edison_duplicate": "Check for disabled supplies or supplies connected to another account.",
+      "invalid_split": "Complete the 100% split. Use different properties for reimbursement and remaining costs."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",

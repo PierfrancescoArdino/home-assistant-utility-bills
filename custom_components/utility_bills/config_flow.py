@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
@@ -6,7 +7,7 @@ from homeassistant.helpers import selector
 import logging
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 from .registry import validate_source
-from .sharing import TYPES, canonical_utility
+from .sharing import TYPES, canonical_utility, split_properties
 
 DOMAIN = 'utility_bills'
 
@@ -105,12 +106,20 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             self._eid = "edison_" + uuid4().hex if key == "new" else key
             self._previous = {} if key == "new" else accounts[key]
             return await self.async_step_edison_login()
-        choices = [{"value": "new", "label": "＋ Edison"}]
+        italian = self.hass.config.language.startswith("it")
+        labels = ({"ok": "Sincronizzato", "auth_required": "Accesso scaduto", "error": "Errore"}
+                  if italian else {"ok": "Synced", "auth_required": "Sign in again", "error": "Error"})
+        choices = []
         for sid, source in accounts.items():
             state = self.coordinator.db["source_health"].get(sid, {}).get("state", "…")
-            choices.append({"value": sid, "label": source["name"] + " · " + state})
+            label = labels.get(state, "In attesa" if italian else "Pending")
+            count = len(source["selected"])
+            unit = ("fornitura" if count == 1 else "forniture") if italian else ("supply" if count == 1 else "supplies")
+            choices.append({"value": sid, "label": f"{source['name']} · {count} {unit} · {label}"})
+        choices.append({"value": "new", "label": "Aggiungi un altro account Edison" if accounts and italian
+                        else "Aggiungi account Edison" if italian else "Add Edison account"})
         return self.async_show_form(step_id="edison_account", data_schema=vol.Schema({
-            vol.Required("account"): selector.SelectSelector(selector.SelectSelectorConfig(options=choices))
+            vol.Required("account", default=choices[0]["value"]): selector.SelectSelector(selector.SelectSelectorConfig(options=choices, mode=selector.SelectSelectorMode.LIST))
         }))
 
     async def async_step_edison_login(self, user_input=None):
@@ -181,17 +190,15 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                 selector.SelectSelectorConfig(options=choices, multiple=True))}))
 
     async def async_step_edison_map(self, user_input=None):
-        from .supplies import percentage
-
         errors = {}
         if user_input is not None:
             try:
-                percent = percentage(user_input["percent"])
+                percent, links = self._split(user_input)
             except ValueError:
-                errors["base"] = "invalid_supply"
+                errors["base"] = "invalid_split"
             else:
                 self._mapping[self._queue.pop(0)["code"]] = dict(
-                    property_id=user_input.get("property_id", ""), percent=percent)
+                    property_id=user_input.get("property_id", ""), percent=percent, shared_properties=links)
         if not self._queue:
             return await self.async_step_edison_confirm()
         choices = [{"value": "", "label": "—"}] + [
@@ -199,9 +206,24 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             if v.get("active")]
         return self.async_show_form(step_id="edison_map", errors=errors,
             description_placeholders={"supply": self._queue[0]["label"]}, data_schema=vol.Schema({
-                vol.Optional("property_id", default=""): selector.SelectSelector(
+                vol.Optional("property_id", default=(user_input or {}).get("property_id", "")): selector.SelectSelector(
                     selector.SelectSelectorConfig(options=choices)),
-                vol.Required("percent", default="0"): str}))
+                vol.Required("percent", default=(user_input or {}).get("percent", "0")): str,
+                **self._extra_properties(user_input or {})}))
+
+    def _extra_properties(self, values):
+        choices = [{"value": k, "label": p["name"]} for k, p in self.coordinator.db["properties"].items()
+                   if p.get("active")]
+        if not choices:
+            return {}
+        existing = list(values.get("shared_properties", {}))
+        return {vol.Optional("others", default=values.get("others", existing)):
+                selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=choices, multiple=True, mode=selector.SelectSelectorMode.LIST))}
+
+    def _split(self, values):
+        return split_properties(values.get("property_id", ""), values["percent"],
+                                values.get("others", []), self.coordinator.db["properties"])
 
     async def async_step_edison_confirm(self, user_input=None):
         errors = {}
@@ -213,8 +235,18 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             else:
                 self._secret = None
                 return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        lines = []
+        props = self.coordinator.db["properties"]
+        for item in self._source["selected"]:
+            lines.append(item["label"])
+            mapping = self._mapping.get(item["code"])
+            if mapping:
+                shares = dict(mapping["shared_properties"])
+                if mapping["property_id"]:
+                    shares[mapping["property_id"]] = mapping["percent"]
+                lines.extend(f"- {props[pid]['name']} · {pct}%" for pid, pct in shares.items())
         return self.async_show_form(step_id="edison_confirm", errors=errors,
-            description_placeholders={"supplies": "\n".join(x["label"] for x in self._source["selected"]),
+            description_placeholders={"supplies": "\n".join(lines),
                                       "start": self._source["start"]},
             data_schema=vol.Schema({vol.Required("confirm", default=False): bool}))
 
@@ -419,9 +451,23 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         errors = {}
         if user_input is not None:
             try:
-                await self.coordinator.save_supply(user_input, sid)
+                old = previous.get("shared_properties", {})
+                from .supplies import percentage
+                pct = percentage(str(user_input["percent"]).strip().removesuffix("%").strip().replace(",", "."))
+                if (old and set(user_input.get("others", [])) == set(old)
+                        and pct == previous["percent"] and user_input.get("property_id", "") == previous.get("property_id")
+                        and sum(map(Decimal, old.values())) + Decimal(pct) == 100):
+                    links = old
+                else:
+                    try:
+                        pct, links = self._split(user_input)
+                    except ValueError:
+                        errors["base"] = "invalid_split"
+                        raise
+                values = dict(user_input, percent=pct, shared_properties=links)
+                await self.coordinator.save_supply(values, sid)
             except (ValueError, KeyError):
-                errors['base'] = 'invalid_supply'
+                errors.setdefault('base', 'invalid_supply')
             else:
                 return self.async_create_entry(title='', data=dict(self.config_entry.options))
         properties=[{'value':'','label':'—'}]+[{'value':pid,'label':p['name']+(' [inactive]' if not p['active'] else '')} for pid,p in self.coordinator.db['properties'].items()]
@@ -432,6 +478,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             vol.Optional('comment',default=defaults.get('comment','')):str,
             vol.Optional('contract_id', default=defaults.get('contract_id','')): str,
             vol.Optional('property_id',default=defaults.get('property_id','')):selector.SelectSelector(selector.SelectSelectorConfig(options=properties)),
+            **self._extra_properties(defaults),
             vol.Optional('assign_history',default=False):bool,
             vol.Required('percent', default=defaults.get('percent','0.00')): str,
             vol.Required('active', default=defaults.get('active',False)): bool,

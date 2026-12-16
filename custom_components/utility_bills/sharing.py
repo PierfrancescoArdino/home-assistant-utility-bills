@@ -108,3 +108,23 @@ def migrate_032(db):
         row.setdefault('shared_costs',{})
     result['sharing_version']=1
     return result
+
+def split_properties(primary, raw, others, properties):
+    """Allocate hundredths of a percent, including any rounding remainder."""
+    from .supplies import percentage
+    percent = percentage(str(raw).strip().removesuffix("%").strip().replace(",", "."))
+    units = int(Decimal(percent) * 100)
+    if (len(set(others)) != len(others) or primary in others or
+            any(not properties.get(p, {}).get("active") for p in others)):
+        raise ValueError("distinct active properties required")
+    if units and primary not in properties:
+        raise ValueError("missing reimbursement property")
+    if not others:
+        if units not in (0, 10000):
+            raise ValueError("missing remainder")
+        return percent, {}
+    if 10000 - units < len(others):
+        raise ValueError("empty share")
+    base, extra = divmod(10000 - units, len(others))
+    return percent, {pid: percentage(Decimal(base + (i < extra)) / 100)
+                     for i, pid in enumerate(sorted(others))}
