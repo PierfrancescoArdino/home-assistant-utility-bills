@@ -62,7 +62,9 @@ def normalized_fields(record):
              "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency",
              "tipocontratto", "nomeofferta", "freqfatturazione", "datainiziofornitura",
              "datafinefornitura", "periodocompetenzainizio", "periodocompetenzafine",
-             "importoaperto", "metodopagamento"}
+             "importoaperto", "metodopagamento", "codicecontrattocommodity",
+             "importopagamento", "addebitoricorrenteko", "numeropianorateizzazione",
+             "flagfatturascontoaggiuntivo"}
     fields = {}
     for key, value in record.items():
         name = re.sub(r"[_\- ]", "", str(key)).lower()
@@ -179,6 +181,18 @@ class Invoice:
     outstanding_raw: str | None = None
     payment_method_raw: str | None = None
     request_contract_id: str | None = None
+    payment_amount_raw: str | None = None
+    recurring_debit_failure_raw: str | None = None
+    installment_plan_raw: str | None = None
+    additional_discount_flag: bool | None = None
+
+    @property
+    def payment_amount(self) -> Decimal | None:
+        for width in (1, 2):
+            value = decimal_value(self.payment_amount_raw, width)
+            if value is not None:
+                return value
+        return None
 
     @property
     def period_start(self) -> date | None:
@@ -230,20 +244,30 @@ def parse_invoice(record):
     number = optional_text(fields.get("numerobolletta"))
     if number is None:
         raise ValueError("Missing invoice number")
+    codes = {code for key in ("codicecontratto", "codicecontrattocommodity")
+             if (code := optional_text(fields.get(key))) is not None}
+    if len(codes) > 1:
+        raise ValueError("Conflicting contract identifiers")
+    contract_code = next(iter(codes), None)
+    flag = fields.get("flagfatturascontoaggiuntivo")
     return Invoice(number, optional_text(fields.get("importototale")),
                    optional_text(fields.get("consumo")),
                    optional_text(fields.get("dataemissione")),
                    optional_text(fields.get("datascadenza")),
                    optional_text(fields.get("datapagamento")),
                    optional_text(fields.get("statobolletta")),
-                   metadata_text(fields, "codicecontratto"),
+                   contract_code,
                    metadata_text(fields, "pod"), metadata_text(fields, "pdr"),
                    metadata_text(fields, "unitamisura", "unitofmeasure", "unita", "unit"),
                    metadata_text(fields, "valuta", "currency"),
                    metadata_text(fields, "periodocompetenzainizio"),
                    metadata_text(fields, "periodocompetenzafine"),
                    metadata_text(fields, "importoaperto"),
-                   metadata_text(fields, "metodopagamento"))
+                   metadata_text(fields, "metodopagamento"),
+                   payment_amount_raw=optional_text(fields.get("importopagamento")),
+                   recurring_debit_failure_raw=metadata_text(fields, "addebitoricorrenteko"),
+                   installment_plan_raw=metadata_text(fields, "numeropianorateizzazione"),
+                   additional_discount_flag=flag if type(flag) is bool else None)
 
 
 def number_format(value):
@@ -427,6 +451,7 @@ class InvoiceResult:
             "currencies": dict(Counter(unit_label(i.currency_raw) for i in self.invoices)),
             "billing_periods_present": sum(i.period_start is not None and i.period_end is not None for i in self.invoices),
             "outstanding_parseable": sum(i.outstanding is not None for i in self.invoices),
+            "payment_amount_parseable": sum(i.payment_amount is not None for i in self.invoices),
             "normalized_dates": {
                 name: sum(getattr(i, name) is not None for i in self.invoices)
                 for name in ("issued", "due", "paid")
