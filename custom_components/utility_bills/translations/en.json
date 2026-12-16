@@ -43,7 +43,8 @@
           "add_property": "Add property",
           "choose_property": "Edit property",
           "link_property": "Link property to a supply",
-          "folder_source": "PDF inbox folder"
+          "folder_source": "PDF inbox folder",
+          "edison_test": "Edison · Test access"
         }
       },
       "choose_supply": {
@@ -190,17 +191,28 @@
           "active": "Enabled",
           "myaqp": "Enable the MyAQP source"
         }
+      },
+      "edison_test": {
+        "title": "Edison · Test access",
+        "description": "Read-only check. Enter the temporary access token without Bearer. The token is discarded. No bills will be imported.",
+        "data": {
+          "token": "Access token"
+        }
       }
     },
     "error": {
       "invalid_supply": "Check the codes, contract, percentage and duplicates. The identity of a supply already linked to bills cannot be changed.",
       "invalid_source": "Check credentials, server, folder and duplicate sources.",
       "invalid_property": "Invalid or duplicate property name.",
-      "invalid_link": "Invalid link or combined shares above 100%, including selected history."
+      "invalid_link": "Invalid link or combined shares above 100%, including selected history.",
+      "edison_auth": "Access denied. Check token validity.",
+      "edison_shape": "Unexpected Edison response.",
+      "edison_failed": "Edison service unavailable."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
-      "drive_options": "Use the card to configure Drive."
+      "drive_options": "Use the card to configure Drive.",
+      "edison_result": "Connected. Contracts {contratti} · Recently paid bills {bollette}. Ledger unchanged."
     }
   },
   "selector": {
@@ -222,7 +234,9 @@
   },
   "entity": {
     "sensor": {
-      "open_bills": {"name": "Open bills"},
+      "open_bills": {
+        "name": "Open bills"
+      },
       "outstanding": {
         "name": "Outstanding"
       },

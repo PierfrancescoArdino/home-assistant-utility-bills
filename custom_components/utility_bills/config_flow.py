@@ -84,7 +84,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason='drive_options')
         if not hasattr(self.config_entry, 'runtime_data'):
             return self.async_abort(reason='not_loaded')
-        options = ['add_source','folder_source','add_property','add_supply']
+        options = ['edison_test','add_source','folder_source','add_property','add_supply']
         if any(s.get('kind','imap') == 'imap' for s in self.coordinator.db['sources'].values()):
             options.insert(0,'choose_source')
         if self.coordinator.db['properties']:
@@ -94,6 +94,24 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             if self.coordinator.db['properties']:
                 options.append('link_property')
         return self.async_show_menu(step_id='init', menu_options=options)
+
+    async def async_step_edison_test(self, user_input=None):
+        from .edison import check_access
+
+        errors = {}
+        if user_input is not None:
+            error, counts = await check_access(user_input["token"].strip())
+            if not error:
+                return self.async_abort(reason="edison_result", description_placeholders=counts)
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="edison_test", errors=errors,
+            data_schema=vol.Schema({
+                vol.Required("token"): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+            }),
+        )
 
     async def async_step_folder_source(self, user_input=None):
         if user_input is not None:

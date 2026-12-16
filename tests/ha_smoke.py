@@ -83,6 +83,16 @@ async def smoke():
 
             await ready()
             assert (await ledger())["sources"] == []
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "edison_test"})
+            assert form["step_id"] == "edison_test"
+            form = await post(resource, {"token": "invalid token"})
+            assert form["errors"]["base"] == "edison_auth"
+            assert "invalid token" not in str(form)
+            async with session.delete(URL + resource) as response:
+                assert response.status in (200, 204)
+            assert (await ledger())["sources"] == []
             for name in ("Casa", "Appartamento fittato"):
                 await configure("add_property", {"name": name, "active": True}, finish=True)
             await configure("add_supply", {"name": "Acqua comune", "provider": "acqua", "utility": "water",

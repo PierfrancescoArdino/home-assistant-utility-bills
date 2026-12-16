@@ -43,7 +43,8 @@
           "add_property": "Aggiungi immobile",
           "choose_property": "Modifica immobile",
           "link_property": "Collega immobile a una fornitura",
-          "folder_source": "Cartella di ingresso PDF"
+          "folder_source": "Cartella di ingresso PDF",
+          "edison_test": "Edison · Verifica accesso"
         }
       },
       "choose_supply": {
@@ -190,17 +191,28 @@
           "active": "Attiva",
           "myaqp": "Attiva la sorgente MyAQP"
         }
+      },
+      "edison_test": {
+        "title": "Edison · Verifica accesso",
+        "description": "Controllo in sola lettura. Inserisci solo il token di accesso temporaneo, senza Bearer. Il token non viene salvato. Nessuna bolletta verrà importata.",
+        "data": {
+          "token": "Access token"
+        }
       }
     },
     "error": {
       "invalid_supply": "Controlla codice, contratto, percentuale e duplicati. Non è possibile cambiare l'identità di una fornitura già associata a bollette.",
       "invalid_source": "Controlla credenziali, server, cartella e sorgenti duplicate.",
       "invalid_property": "Nome non valido o duplicato.",
-      "invalid_link": "Collegamento non valido o quote superiori al 100%, anche nello storico selezionato."
+      "invalid_link": "Collegamento non valido o quote superiori al 100%, anche nello storico selezionato.",
+      "edison_auth": "Accesso rifiutato. Verifica il token e la sua validità.",
+      "edison_shape": "Risposta Edison inattesa.",
+      "edison_failed": "Servizio Edison non disponibile."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",
-      "drive_options": "Usa la card per configurare Drive."
+      "drive_options": "Usa la card per configurare Drive.",
+      "edison_result": "Accesso riuscito. Contratti rilevati {contratti} · Bollette pagate di recente {bollette}. Nessuna modifica al registro."
     }
   },
   "selector": {
@@ -222,7 +234,9 @@
   },
   "entity": {
     "sensor": {
-      "open_bills": {"name": "Bollette da rimborsare"},
+      "open_bills": {
+        "name": "Bollette da rimborsare"
+      },
       "outstanding": {
         "name": "Da rimborsare"
       },
