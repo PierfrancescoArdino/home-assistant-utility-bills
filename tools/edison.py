@@ -51,6 +51,8 @@ def category(url: str, method: str) -> str | None:
     parts = urlsplit(url).path.lower().split("/")
     if any(p in {"login", "logout", "auth", "oauth", "token", "getprofile", "clienti"} for p in parts):
         return None
+    if re.fullmatch(r"/api-b2c/verifiche/v1/recuperoListaBollette/[0-9]{1,32}", urlsplit(url).path):
+        return "bills"
     if "contratti" in parts:
         return "contracts"
     if any(p in {"bills", "bolletta", "bollette", "fatture", "fattura"} for p in parts):
@@ -76,7 +78,15 @@ OBSERVED_LISTS = {
 }
 
 
-def project_observed_lists(payload):
+def bill_request_contract(url):
+    """Extract only the contract identifier from the observed read-only route."""
+    if not url or not on_portal(url):
+        return None
+    match = re.fullmatch(r"/api-b2c/verifiche/v1/recuperoListaBollette/([0-9]{1,32})", urlsplit(url).path)
+    return match.group(1) if match else None
+
+
+def project_observed_lists(payload, request_url=None):
     """Retain only observed contract and invoice fields from known list shapes."""
     if not isinstance(payload, dict):
         return []
@@ -128,6 +138,10 @@ def project_observed_lists(payload):
                 context.pop(field, None)
             if context:
                 result["supply_context"] = context
+            contract_id = bill_request_contract(request_url)
+            if contract_id:
+                # Record provenance separately; never override payload identifiers.
+                result["request_contract_id"] = contract_id
         output.append((category_name, result))
     return output
 
@@ -267,7 +281,7 @@ class Capture:
             self.inspected_json += 1
             self.inspected_bytes += len(raw)
             payload = json.loads(raw)
-            observed = project_observed_lists(payload)
+            observed = project_observed_lists(payload, request.url if request.url == response.url else None)
             for name, data in observed:
                 self.records.setdefault(name, []).append(data)
             # Other previously recognized read-only categories stay best effort.
