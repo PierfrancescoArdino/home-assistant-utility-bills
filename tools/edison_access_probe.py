@@ -60,7 +60,7 @@ async def probe(session, token):
             else "stopped", "resources": reports}
 
 
-async def probe_history(session, token, start, end):
+async def probe_history(session, token, start, end, *, capture_out=None):
     """Check first history page per active contract, without retaining data."""
     validate_token(token)
     if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end or start > end:
@@ -95,6 +95,8 @@ async def probe_history(session, token, start, end):
     invoices = extract_invoices(capture)
     matches = invoices.summary()["request_contract_matches"]
     rows = sum(len(p["bollette"]) for p in capture["bills"])
+    if capture_out is not None:
+        capture_out.update(capture)
     return {"state": "ok" if not invoices.invalid and matches.get("unique", 0) == rows else "partial",
             "active_contracts": len(selected), "pages_requested": len(selected),
             "invoice_rows": rows, "reported_total": sum(totals),
@@ -120,6 +122,30 @@ def decode_pdf_response(raw):
     return pdf
 
 
+async def fetch_pdf(session, token, document_id, contract_id):
+    """Fetch one synthetic PDF for a caller-verified account invoice."""
+    validate_token(token)
+    if not all(re.fullmatch(r"[0-9]{1,32}", v) for v in (document_id, contract_id)):
+        raise ValueError("invalid_document_selection")
+    headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+    url = ("https://www.edisonenergia.it/api-b2c/downloads/v1/bolletta/"
+           + document_id + "?" + urlencode({"flagSintesiDettaglio": "S",
+                                          "tipologia": "COMMODITY", "codiceContratto": contract_id}))
+    async with session.post(url, headers={**headers, "Content-Type": "application/json"},
+                            data=b"", allow_redirects=False) as response:
+        if response.status != 200:
+            raise OAuthError(f"http_{response.status}")
+        if response.content_type != "application/json":
+            raise OAuthError("unexpected_content_type")
+        raw = bytearray()
+        async for chunk in response.content.iter_chunked(65536):
+            if len(raw) + len(chunk) > MAX_PDF_RESPONSE:
+                raise OAuthError("pdf_response_too_large")
+            raw.extend(chunk)
+        pdf = decode_pdf_response(raw)
+    return pdf
+
+
 async def probe_pdf(session, token, document_id, contract_id):
     """Retrieve exactly one synthetic invoice selected in the owner's portal.
 
@@ -137,21 +163,10 @@ async def probe_pdf(session, token, document_id, contract_id):
                                   project_observed_lists(payload, contracts_url) if name == "contracts"]})
     if contracts.invalid or contracts.conflicts or not any(c.contract_id == contract_id for c in contracts.contracts):
         return {"state": "stopped", "reason": "contract_not_verified"}
-    url = ("https://www.edisonenergia.it/api-b2c/downloads/v1/bolletta/"
-           + document_id + "?" + urlencode({"flagSintesiDettaglio": "S",
-                                          "tipologia": "COMMODITY", "codiceContratto": contract_id}))
-    async with session.post(url, headers={**headers, "Content-Type": "application/json"},
-                            data=b"", allow_redirects=False) as response:
-        if response.status != 200:
-            return {"state": "stopped", "reason": f"http_{response.status}"}
-        if response.content_type != "application/json":
-            return {"state": "stopped", "reason": "unexpected_content_type"}
-        raw = bytearray()
-        async for chunk in response.content.iter_chunked(65536):
-            if len(raw) + len(chunk) > MAX_PDF_RESPONSE:
-                return {"state": "stopped", "reason": "pdf_response_too_large"}
-            raw.extend(chunk)
-        pdf = decode_pdf_response(raw)
+    try:
+        pdf = await fetch_pdf(session, token, document_id, contract_id)
+    except OAuthError as exc:
+        return {"state": "stopped", "reason": str(exc)}
     return {"state": "ok", "contract_verified": True, "document_type": "synthetic",
             "encoding": "base64_json_string", "pdf_bytes": len(pdf),
             "pdf_header_valid": True, "pdf_eof_present": True, "saved": False}
