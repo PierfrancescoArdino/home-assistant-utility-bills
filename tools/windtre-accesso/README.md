@@ -16,7 +16,8 @@ le regole della fornitura già configurata e richiede l'approvazione.
 Con **Diagnostica accesso WINDTRE → Avvia**, aggiorna **Bollette** e, se
 disponibile, scarica un solo PDF. Quindi premi **Ferma** e **Copia riepilogo**.
 Le nuove righe Energia indicano host, metodo, percorso con identificativi
-mascherati, tipo di Authorization e presenza del cookie. Il riepilogo non
+mascherati, formato di Authorization, presenza del cookie e nomi dei soli
+header di autenticazione riconosciuti. Il riepilogo non
 contiene i valori delle credenziali, gli identificativi delle forniture o
 i contenuti delle risposte. Condividi il riepilogo e tieni sul PC eventuali
 registrazioni complete del browser.

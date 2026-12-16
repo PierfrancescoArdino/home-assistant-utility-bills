@@ -45,7 +45,16 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   return true;
 });
 
-// Retain the credential type only for the allowlisted Energy bill API paths.
+function authorizationScheme(header) {
+  if(!header)return 'assente';
+  const value=header.value?.trim()||'';
+  const standard=/^(bearer|basic|digest|dpop|jwt|token|negotiate|hmac)[ \t]+\S/i.exec(value);
+  if(standard)return standard[1].toLowerCase();
+  if(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value))return 'forma JWT senza prefisso';
+  return value?'altro':'presente, valore non disponibile';
+}
+
+// Retain the credential type and allowlisted header names for Energy bill paths.
 function energyAuthLine(event) {
   const url=new URL(event.url);
   const api=/^\/(?:[^/]+\/)*api\/v1\/(customer(?:\/contract(?:\/[^/]+\/bill)?)?|document\/(?:download\/[^/]+|[^/]+\/bill))\/?$/i;
@@ -55,11 +64,15 @@ function energyAuthLine(event) {
     .replace(/^(document\/download\/)[^/]+$/i,'$1*')
     .replace(/^(document\/)[^/]+(\/bill)$/i,'$1*$2');
   const headers=event.requestHeaders||[];
+  const names=new Set(headers.map(header=>header.name.toLowerCase()));
   const authorization=headers.find(header=>header.name.toLowerCase()==='authorization');
-  const scheme=authorization ? (/^Bearer /i.test(authorization.value||'')?'bearer':'altro') : 'assente';
-  const cookie=headers.some(header=>header.name.toLowerCase()==='cookie');
+  const scheme=authorizationScheme(authorization);
+  const related=['dpop','x-api-key','client_id','client_secret','x-client-id','x-client-secret',
+    'x-auth-token','x-access-token','x-authorization','x-session-id','x-csrf-token','x-xsrf-token'];
+  const present=related.filter(name=>names.has(name));
   return 'Energia '+event.method+' '+url.hostname+' /…/api/v1/'+route
-    +' · Authorization: '+scheme+' · Cookie: '+(cookie?'presente':'assente');
+    +' · Authorization: '+scheme+' · Cookie: '+(names.has('cookie')?'presente':'assente')
+    +' · Header aggiuntivi: '+(present.join(', ')||'nessuno tra quelli verificati');
 }
 chrome.webRequest.onSendHeaders.addListener(event=>{
   const line=energyAuthLine(event);

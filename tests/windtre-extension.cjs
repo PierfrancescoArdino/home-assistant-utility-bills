@@ -76,6 +76,14 @@ vm.runInContext(source('worker.js'), worker);
 const report = vm.runInContext('energyAuthLine(request)', worker);
 assert.match(report, /customer\/contract\/\*\/bill.*bearer.*presente/);
 assert.doesNotMatch(report, /secret|sensitive|private/);
+vm.runInContext('request.requestHeaders = [{name: "Authorization", value: "Basic synthetic-secret"}, {name: "Client_id", value: "private-app"}, {name: "X-API-Key", value: "private-key"}]', worker);
+const basic = vm.runInContext('energyAuthLine(request)', worker);
+assert.match(basic, /Authorization: basic.*Cookie: assente.*x-api-key, client_id/);
+assert.doesNotMatch(basic, /secret|private/);
+vm.runInContext('request.requestHeaders = [{name: "Authorization", value: "dummyHeader.dummyPayload.dummySignature"}]', worker);
+const raw = vm.runInContext('energyAuthLine(request)', worker);
+assert.match(raw, /forma JWT senza prefisso/);
+assert.doesNotMatch(raw, /dummy/);
 vm.runInContext('request.url = "https://my.windtrelucegas.it/prefix/api/v1/document/download/doc-123"', worker);
 assert.match(vm.runInContext('energyAuthLine(request)', worker), /\/document\/download\/\*/);
 vm.runInContext('scan()', worker).then(()=>{
