@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from edison import history_coverage, project_observed_lists, write_json
 from edison_models import extract_contracts, extract_invoices
-from edison_oauth import OAuthClient, OAuthError, discover, https_url, json_request, save_tokens
+from edison_oauth import OAuthClient, OAuthError, discover, https_url, json_request, login_allowed, save_tokens
 
 IDENTITY_SCOPES = {"openid", "profile", "email", "address", "phone", "offline_access", "link", "user"}
 
@@ -147,13 +147,13 @@ async def run(args):
         client = OAuthClient(session, metadata, args.client_id, args.scopes)
         token_path = args.state_dir / "tokens.json"
         if args.command == "device-login":
-            if token_path.exists():
+            if not login_allowed(token_path, args.client_id):
                 raise OAuthError("existing_session_use_refresh_or_separate_state_dir")
             record = await client.device_login(lambda url, code: print(
                 f"Apri {url} e inserisci il codice {code}. Completa il login ufficiale.", flush=True))
             save_tokens(token_path, record)
         elif args.command == "pkce-login":
-            if token_path.exists():
+            if not login_allowed(token_path, args.client_id):
                 raise OAuthError("existing_session_use_refresh_or_separate_state_dir")
             record = await client.pkce_login(args.callback_port, lambda url: print(
                 "Apri questo URL nel browser locale:\n" + url, flush=True))
