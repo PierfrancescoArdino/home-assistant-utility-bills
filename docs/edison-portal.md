@@ -260,3 +260,27 @@ prevent promotion of a partial snapshot to the last complete snapshot.
 A successful snapshot covers the selected supplies and requested dates only.
 HTTP errors stop the operation. Tests use synthetic responses and do not contact
 Edison; real HTTP history authorization and PDF delivery remain unverified.
+
+
+### Native HTTP PDF delivery diagnostic
+
+Live owner-operated tests confirmed bearer-only access to the contract list,
+recent bills, a complete first history page, and one synthetic PDF. Three
+manually observed download IDs matched the invoice number after removing
+leading zeroes. This is empirical evidence for the tested supply, not a
+provider-wide API guarantee.
+
+```bash
+python tools/edison_download.py --start 2024-12-16 --end 2026-12-16
+python tools/edison_download.py --start 2024-12-16 --end 2026-12-16 --download
+```
+
+The first command reports the document plan without downloading. Both ask
+for the account owner's valid access token interactively; the token is not
+saved. The second saves original synthetic PDFs in the private
+`~/.local/share/edison/http-inbox` directory. Only active supplies and a
+complete first history page per supply are currently supported. The default
+limit is 12 documents (maximum 24); incomplete history, ambiguous identifiers
+and rejected requests stop delivery. The digest filename is transport-only,
+not invoice reconciliation. No cookies, refresh attempts, or redirects are used.
+Independent HTTP renewal remains unverified after an invalid_grant response.
