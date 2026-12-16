@@ -217,3 +217,23 @@ discovered token endpoint with an independently authorized registration.
 No first-party client ID, token, cookie, identity claim or password from
 the observation is stored in this repository. The existing token rotation
 logic already accepts this response schema for authorized clients.
+
+
+### History page coverage
+
+The regular browser sync can optionally visit the observed full payment history
+view, without changing the saved setup or triggering payment actions:
+
+```bash
+python tools/edison.py sync --history \
+  --profile ~/.local/share/edison/browser \
+  --data-dir ~/.local/share/edison/data \
+  --inbox ~/.local/share/edison/inbox
+```
+
+The status report counts supply/date-range combinations for which all page
+indices and expected row counts reported by the portal were observed.
+Repeated responses do not increase page coverage. It is not proof of complete
+account history, nor invoice reconciliation. This option visits the history
+view but does not yet operate pagination or supply selection controls.
+The default sync and PDF delivery behavior is unchanged.
