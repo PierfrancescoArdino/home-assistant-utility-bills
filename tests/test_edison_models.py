@@ -164,3 +164,25 @@ def test_request_contract_provenance():
     assert result.invoices[0].request_contract_id == "123"
     assert result.invoices[0].contract_id is None
     assert result.summary()["request_contract_matches"] == {"unique": 1, "conflicting": 1}
+
+
+def test_recent_wallet_contract_and_payment():
+    from decimal import Decimal
+    import pytest
+    row = {"numeroBolletta": "001", "codiceContrattoCommodity": "123",
+           "importoPagamento": "15.50", "flagFatturaScontoAggiuntivo": False,
+           "addebitoRicorrenteKO": "N", "numeroPianoRateizzazione": ""}
+    capture = {"contracts": [{"contratti": [{"codiceContratto": "123", "pod": "sample"}]}],
+               "bills": [{"bollette": [row, row]}]}
+    result = models.extract_invoices(capture)
+    invoice = result.invoices[0]
+    assert invoice.contract_id == "123"
+    assert invoice.payment_amount == Decimal("15.50")
+    assert invoice.additional_discount_flag is False
+    assert invoice.recurring_debit_failure_raw == "N"
+    assert invoice.installment_plan_raw is None
+    assert result.summary()["supply_matches"] == {"unique": 2}
+    assert result.summary()["payment_amount_parseable"] == 2
+    assert models.parse_invoice({**row, "codiceContratto": "123"}).contract_id == "123"
+    with pytest.raises(ValueError):
+        models.parse_invoice({**row, "codiceContratto": "456"})
