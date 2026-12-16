@@ -16,10 +16,11 @@ import time
 from collections import Counter
 from queue import Queue, Empty
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 HOME = "https://www.edisonenergia.it/my-edison/home"
 HOST = "www.edisonenergia.it"
+HISTORY_PAGE = "https://www.edisonenergia.it/my-edison/e-wallet/storico-pagamenti"
 MAX_BYTES = 15_000_000
 MAX_DOWNLOADS = 20
 MAX_JSON_INSPECT = 2_000_000
@@ -147,8 +148,42 @@ def project_observed_lists(payload, request_url=None):
             if contract_id:
                 # Record provenance separately; never override payload identifiers.
                 result["request_contract_id"] = contract_id
+                params = parse_qs(urlsplit(request_url).query)
+                for name, field in (("numPagina", "page_index"), ("numElemPagina", "page_size")):
+                    values = params.get(name, [])
+                    if len(values) == 1 and re.fullmatch(r"[0-9]{1,6}", values[0]):
+                        result[field] = int(values[0])
         output.append((category_name, result))
     return output
+
+
+def history_coverage(records):
+    """Count observed pages per supply; no invoice identity reconciliation."""
+    groups = {}
+    for item in records:
+        code = item.get("request_contract_id")
+        index, size, total = (item.get(k) for k in ("page_index", "page_size", "numtotalebollette"))
+        if not code or type(index) is not int or type(size) is not int or type(total) is not int:
+            continue
+        if index < 0 or size <= 0 or total < 0:
+            continue
+        group = groups.setdefault(code, {"totals": set(), "sizes": set(), "pages": {}})
+        group["totals"].add(total)
+        group["sizes"].add(size)
+        group["pages"].setdefault(index, set()).add(len(item.get("bollette", [])))
+    complete = 0
+    for group in groups.values():
+        if len(group["totals"]) != 1 or len(group["sizes"]) != 1:
+            continue
+        total, size = next(iter(group["totals"])), next(iter(group["sizes"]))
+        expected = max(1, (total + size - 1) // size)
+        if expected > MAX_JSON_RESPONSES or set(group["pages"]) != set(range(expected)):
+            continue
+        if all(counts == {min(size, max(0, total - index * size))}
+               for index, counts in group["pages"].items()):
+            complete += 1
+    return {"supplies_observed": len(groups), "supplies_with_all_reported_pages": complete,
+            "supplies_incomplete": len(groups) - complete}
 
 
 def scrub(value):
@@ -337,7 +372,8 @@ class Capture:
                 "network": dict(self.network), "unclassified_json": self.unclassified_json,
                 "inspected_json": self.inspected_json,
                 "invoice_rows": sum(len(r.get("bollette", [])) for r in self.records.get("bills", [])),
-                "pages_recorded": self.pages_recorded, "page_results": self.page_results}
+                "pages_recorded": self.pages_recorded, "page_results": self.page_results,
+                "history_coverage": history_coverage(self.records.get("bills", []))}
 
 
 def interactive_input(browser, prompt):
@@ -791,6 +827,7 @@ def main():
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--inbox", type=Path, required=True)
     parser.add_argument("--executable", help="Path to installed Chrome/Chromium")
+    parser.add_argument("--history", action="store_true", help="Also open the observed full payment history page during sync")
     parser.add_argument("--download-label", help="Exact accessible label of a PDF download control")
     args = parser.parse_args()
     os.umask(0o077)
@@ -905,6 +942,8 @@ def main():
                     if not isinstance(pages, list) or not pages or not all(
                             isinstance(url, str) and portal_page(url) for url in pages):
                         raise ValueError("Run setup with official stable My Edison pages")
+                    if args.history and HISTORY_PAGE not in pages:
+                        pages.append(HISTORY_PAGE)
                     capture.pages_recorded = len(pages)
                     state = "ok"
                     for index, url in enumerate(pages, 1):
