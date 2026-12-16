@@ -153,3 +153,14 @@ def test_extended_contract_and_billing_metadata():
     assert invoice.outstanding == Decimal("0.0")
     assert invoice.paid is None
     assert invoice.contract_id is None
+
+
+def test_request_contract_provenance():
+    capture = {"contracts": [{"contratti": [{"codiceContratto": "123", "pod": "sample"}]}],
+               "bills": [{"request_contract_id": "123", "bollette": [
+                   {"numeroBolletta": "001"},
+                   {"numeroBolletta": "002", "codiceContratto": "456"}]}]}
+    result = models.extract_invoices(capture)
+    assert result.invoices[0].request_contract_id == "123"
+    assert result.invoices[0].contract_id is None
+    assert result.summary()["request_contract_matches"] == {"unique": 1, "conflicting": 1}
