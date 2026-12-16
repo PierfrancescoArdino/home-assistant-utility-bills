@@ -59,7 +59,10 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         if not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF:
             raise ParseError("Invalid portal PDF")
         try:
-            record = await asyncio.to_thread(validate_document, client.provider, bill, pdf)
+            if client.provider == "edison" and hasattr(client, "validate"):
+                record = await asyncio.to_thread(client.validate, bill, pdf)
+            else:
+                record = await asyncio.to_thread(validate_document, client.provider, bill, pdf)
         except ValueError:
             if not isolate_invalid:
                 raise

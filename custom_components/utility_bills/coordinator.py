@@ -189,13 +189,79 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.commit(updated)
             self.portal_clients[sid] = client
 
+    def edison_store(self, sid):
+        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
+
+    async def configure_edison(self, sid, source, secret, mappings):
+        from .supplies import find_supply
+
+        async with self.sync_lock, self.lock:
+            updated = deepcopy(self.db)
+            old = updated["sources"].get(sid)
+            if old and old.get("provider") != "edison":
+                raise ValueError("wrong provider")
+            store = self.edison_store(sid)
+            if source is None:
+                await store.async_remove()
+                self._edison_notice(sid, False)
+                updated["sources"].pop(sid, None)
+            else:
+                for item in source["selected"]:
+                    point = item["point"]
+                    if any(s.get("provider") == "edison" and other != sid and
+                           any(x["point"] == point for x in s["selected"])
+                           for other, s in updated["sources"].items()):
+                        raise ValueError("already connected")
+                    values = dict(provider="edison", utility=item["utility"], contract_id=point,
+                                  name=item["label"].split(" · " + item["code"])[0], active=True)
+                    if not find_supply(updated["supplies"], values):
+                        values.update(mappings[item["code"]])
+                        save_supply(updated, values)
+                updated["sources"][sid] = source
+                await store.async_save(secret)
+            updated["source_health"].pop(sid, None)
+            await self.commit(updated)
+            if source:
+                self._edison_notice(sid, False)
+        if source:
+            self.hass.async_create_task(self.sync_source(sid))
+
+    def _edison_notice(self, sid, expired):
+        from homeassistant.components import persistent_notification
+        notice = "utility_bills_" + sid
+        if expired:
+            persistent_notification.async_create(
+                self.hass, "Utility Bills → Edison · Gestisci account → "
+                + self.db["sources"][sid]["name"] + ". Aggiorna l’accesso per riprendere la sincronizzazione.",
+                title="Edison · Accesso richiesto", notification_id=notice)
+        else:
+            persistent_notification.async_dismiss(self.hass, notice)
+
+    async def _edison_client(self, sid, source):
+        from .edison_portal import Edison
+        from .supplies import find_supply
+
+        store = self.edison_store(sid)
+        secret = await store.async_load()
+        if not secret or not secret.get("token"):
+            return None
+        selected = [item for item in source["selected"] if find_supply(self.db["supplies"], {
+            "provider": "edison", "utility": item["utility"], "contract_id": item["point"]})]
+        return Edison(secret, selected, source["start"], store.async_save)
+
     async def poll(self, sid, source):
         now = datetime.now(timezone.utc).isoformat()
         state = "ok"
         if source.get("kind") == "portal":
             client = self.portal_clients.get(sid)
+            if source.get("provider") == "edison" and "selected" in source:
+                try:
+                    client = await self._edison_client(sid, source)
+                except Exception:
+                    state = "error"
             if client is None:
-                state = "auth_required"
+                if state != "error":
+                    state = "auth_required"
             else:
                 try:
                     async with asyncio.timeout(120):
@@ -203,6 +269,9 @@ class BillsCoordinator(DataUpdateCoordinator):
                                 client, get_seen(self.db, sid), isolate_invalid=True):
                             await self._receive(sid, source, uid, record, pdf)
                 except portals.ReauthenticationRequired:
+                    if source.get("provider") == "edison" and "selected" in source:
+                        if not client.secret.get("refresh_token") or client.renewed:
+                            await self.edison_store(sid).async_remove()
                     self.portal_clients.pop(sid, None)
                     state = "auth_required"
                 except Exception:
@@ -229,6 +298,9 @@ class BillsCoordinator(DataUpdateCoordinator):
                 return
             updated = deepcopy(self.db)
             health = updated["source_health"].setdefault(sid, {})
+            if (source.get("provider") == "edison" and "selected" in source
+                    and state == "auth_required" and health.get("state") != state):
+                self._edison_notice(sid, True)
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()

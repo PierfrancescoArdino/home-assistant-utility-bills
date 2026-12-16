@@ -84,7 +84,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason='drive_options')
         if not hasattr(self.config_entry, 'runtime_data'):
             return self.async_abort(reason='not_loaded')
-        options = ['edison_test','add_source','folder_source','add_property','add_supply']
+        options = ['edison_account','edison_test','add_source','folder_source','add_property','add_supply']
         if any(s.get('kind','imap') == 'imap' for s in self.coordinator.db['sources'].values()):
             options.insert(0,'choose_source')
         if self.coordinator.db['properties']:
@@ -94,6 +94,129 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             if self.coordinator.db['properties']:
                 options.append('link_property')
         return self.async_show_menu(step_id='init', menu_options=options)
+
+    async def async_step_edison_account(self, user_input=None):
+        from uuid import uuid4
+
+        accounts = {k: v for k, v in self.coordinator.db["sources"].items()
+                    if v.get("provider") == "edison" and "selected" in v}
+        if user_input is not None:
+            key = user_input["account"]
+            self._eid = "edison_" + uuid4().hex if key == "new" else key
+            self._previous = {} if key == "new" else accounts[key]
+            return await self.async_step_edison_login()
+        choices = [{"value": "new", "label": "＋ Edison"}]
+        for sid, source in accounts.items():
+            state = self.coordinator.db["source_health"].get(sid, {}).get("state", "…")
+            choices.append({"value": sid, "label": source["name"] + " · " + state})
+        return self.async_show_form(step_id="edison_account", data_schema=vol.Schema({
+            vol.Required("account"): selector.SelectSelector(selector.SelectSelectorConfig(options=choices))
+        }))
+
+    async def async_step_edison_login(self, user_input=None):
+        from datetime import timedelta
+        from .edison_portal import discover_supplies
+        from .portals import ReauthenticationRequired
+
+        errors = {}
+        previous = self._previous
+        if user_input is not None:
+            if previous and user_input.get("disconnect"):
+                await self.coordinator.configure_edison(self._eid, None, None, {})
+                return self.async_create_entry(title="", data=dict(self.config_entry.options))
+            try:
+                name = user_input["name"].strip()
+                start = date.fromisoformat(user_input["start"])
+                if not 1 <= len(name) <= 64 or not date.today()-timedelta(days=3652) <= start <= date.today():
+                    raise ValueError
+                secret = {k: user_input.get(k, "").strip() for k in ("token", "client_id", "refresh_token")}
+                if previous and not any(secret.values()):
+                    secret = await self.coordinator.edison_store(self._eid).async_load() or {}
+                if not secret.get("token") or bool(secret.get("client_id")) != bool(secret.get("refresh_token")):
+                    raise ReauthenticationRequired
+                self._available = await discover_supplies(secret["token"])
+            except ReauthenticationRequired:
+                errors["base"] = "edison_auth"
+            except Exception:
+                errors["base"] = "edison_failed"
+            else:
+                self._secret = secret
+                self._source = dict(kind="portal", provider="edison", active=True,
+                                    name=name, start=start.isoformat())
+                return await self.async_step_edison_select()
+        password = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+        schema = {
+            vol.Required("name", default=previous.get("name", "Edison")): str,
+            vol.Required("start", default=previous.get("start", (date.today()-timedelta(days=90)).isoformat())):
+                selector.DateSelector(),
+            vol.Optional("token"): password,
+            vol.Optional("client_id"): str,
+            vol.Optional("refresh_token"): password,
+        }
+        if previous:
+            schema[vol.Optional("disconnect", default=False)] = bool
+        return self.async_show_form(step_id="edison_login", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_edison_select(self, user_input=None):
+        from .supplies import find_supply
+
+        errors = {}
+        if user_input is not None:
+            codes = user_input["contracts"]
+            if codes and len(set(codes)) == len(codes) and set(codes) <= self._available.keys():
+                self._source["selected"] = [self._available[k] for k in codes]
+                self._mapping = {}
+                self._queue = []
+                for item in self._source["selected"]:
+                    if not find_supply(self.coordinator.db["supplies"], dict(
+                            provider="edison", utility=item["utility"], contract_id=item["point"])):
+                        self._queue.append(item)
+                return await self.async_step_edison_map()
+            errors["base"] = "edison_empty"
+        choices = [{"value": k, "label": v["label"]} for k, v in self._available.items()]
+        defaults = [x["code"] for x in self._previous.get("selected", [])
+                    if self._available.get(x["code"], {}).get("point") == x["point"]]
+        return self.async_show_form(step_id="edison_select", errors=errors, data_schema=vol.Schema({
+            vol.Required("contracts", default=defaults): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=choices, multiple=True))}))
+
+    async def async_step_edison_map(self, user_input=None):
+        from .supplies import percentage
+
+        errors = {}
+        if user_input is not None:
+            try:
+                percent = percentage(user_input["percent"])
+            except ValueError:
+                errors["base"] = "invalid_supply"
+            else:
+                self._mapping[self._queue.pop(0)["code"]] = dict(
+                    property_id=user_input.get("property_id", ""), percent=percent)
+        if not self._queue:
+            return await self.async_step_edison_confirm()
+        choices = [{"value": "", "label": "—"}] + [
+            {"value": k, "label": v["name"]} for k, v in self.coordinator.db["properties"].items()
+            if v.get("active")]
+        return self.async_show_form(step_id="edison_map", errors=errors,
+            description_placeholders={"supply": self._queue[0]["label"]}, data_schema=vol.Schema({
+                vol.Optional("property_id", default=""): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=choices)),
+                vol.Required("percent", default="0"): str}))
+
+    async def async_step_edison_confirm(self, user_input=None):
+        errors = {}
+        if user_input is not None and user_input.get("confirm"):
+            try:
+                await self.coordinator.configure_edison(self._eid, self._source, self._secret, self._mapping)
+            except (ValueError, KeyError):
+                errors["base"] = "edison_duplicate"
+            else:
+                self._secret = None
+                return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="edison_confirm", errors=errors,
+            description_placeholders={"supplies": "\n".join(x["label"] for x in self._source["selected"]),
+                                      "start": self._source["start"]},
+            data_schema=vol.Schema({vol.Required("confirm", default=False): bool}))
 
     async def async_step_edison_test(self, user_input=None):
         from .edison import check_access

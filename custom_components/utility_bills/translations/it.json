@@ -44,7 +44,8 @@
           "choose_property": "Modifica immobile",
           "link_property": "Collega immobile a una fornitura",
           "folder_source": "Cartella di ingresso PDF",
-          "edison_test": "Edison · Verifica accesso"
+          "edison_test": "Edison · Verifica accesso",
+          "edison_account": "Edison · Gestisci account"
         }
       },
       "choose_supply": {
@@ -198,6 +199,47 @@
         "data": {
           "token": "Access token"
         }
+      },
+      "edison_account": {
+        "title": "Edison · Gestisci account",
+        "description": "Aggiungi un account oppure selezionane uno per aggiornare accesso e forniture.",
+        "data": {
+          "account": "Account"
+        }
+      },
+      "edison_login": {
+        "title": "Accesso Edison",
+        "description": "Inserisci il token di accesso senza Bearer. Per riusare l’accesso salvato lascia vuoti tutti i campi di autenticazione. Per il rinnovo facoltativo servono sia il client ID della tua applicazione autorizzata da Edison sia il relativo refresh token. Non usare il client del sito. I token vengono salvati localmente dopo la conferma. Storico massimo 10 anni.",
+        "data": {
+          "name": "Nome account",
+          "start": "Storico dal",
+          "token": "Access token",
+          "client_id": "OAuth client ID",
+          "refresh_token": "Refresh token",
+          "disconnect": "Scollega ed elimina le credenziali mantenendo forniture e bollette"
+        }
+      },
+      "edison_select": {
+        "title": "Scegli le forniture",
+        "description": "Verranno sincronizzate solo le forniture selezionate. Per quelle già presenti restano valide le quote e gli immobili attuali.",
+        "data": {
+          "contracts": "Forniture"
+        }
+      },
+      "edison_map": {
+        "title": "Associa immobile",
+        "description": "{supply}",
+        "data": {
+          "property_id": "Immobile",
+          "percent": "Quota da rimborsare (%)"
+        }
+      },
+      "edison_confirm": {
+        "title": "Conferma sincronizzazione",
+        "description": "Dal {start} verranno scaricati i PDF disponibili per queste forniture. Le nuove bollette richiedono approvazione. Si applicano le regole Drive configurate.\n\n{supplies}",
+        "data": {
+          "confirm": "Salva e sincronizza"
+        }
       }
     },
     "error": {
@@ -207,7 +249,9 @@
       "invalid_link": "Collegamento non valido o quote superiori al 100%, anche nello storico selezionato.",
       "edison_auth": "Accesso rifiutato. Verifica il token e la sua validità.",
       "edison_shape": "Risposta Edison inattesa.",
-      "edison_failed": "Servizio Edison non disponibile."
+      "edison_failed": "Servizio Edison non disponibile.",
+      "edison_empty": "Seleziona almeno una fornitura.",
+      "edison_duplicate": "Controlla se la fornitura è disattivata o già collegata a un altro account."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",

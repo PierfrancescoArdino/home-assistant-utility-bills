@@ -44,7 +44,8 @@
           "choose_property": "Edit property",
           "link_property": "Link property to a supply",
           "folder_source": "PDF inbox folder",
-          "edison_test": "Edison · Test access"
+          "edison_test": "Edison · Test access",
+          "edison_account": "Edison · Manage accounts"
         }
       },
       "choose_supply": {
@@ -198,6 +199,47 @@
         "data": {
           "token": "Access token"
         }
+      },
+      "edison_account": {
+        "title": "Edison · Manage accounts",
+        "description": "Add an account or update access and supplies.",
+        "data": {
+          "account": "Account"
+        }
+      },
+      "edison_login": {
+        "title": "Edison access",
+        "description": "Enter an access token without Bearer. Leave all credential fields empty to reuse saved access. Optional renewal requires both your Edison-authorized app client ID and its refresh token. Do not use the website client. Tokens are stored locally after confirmation. Up to 10 years of history.",
+        "data": {
+          "name": "Account name",
+          "start": "History since",
+          "token": "Access token",
+          "client_id": "OAuth client ID",
+          "refresh_token": "Refresh token",
+          "disconnect": "Disconnect and delete credentials, keep supplies and bills"
+        }
+      },
+      "edison_select": {
+        "title": "Select supplies",
+        "description": "Only selected supplies will sync. Existing allocations and properties are preserved.",
+        "data": {
+          "contracts": "Supplies"
+        }
+      },
+      "edison_map": {
+        "title": "Assign property",
+        "description": "{supply}",
+        "data": {
+          "property_id": "Property",
+          "percent": "Reimbursement share (%)"
+        }
+      },
+      "edison_confirm": {
+        "title": "Confirm sync",
+        "description": "Available PDFs since {start} will be downloaded for these supplies. New bills require approval. Existing Drive rules apply.\n\n{supplies}",
+        "data": {
+          "confirm": "Save and sync"
+        }
       }
     },
     "error": {
@@ -207,7 +249,9 @@
       "invalid_link": "Invalid link or combined shares above 100%, including selected history.",
       "edison_auth": "Access denied. Check token validity.",
       "edison_shape": "Unexpected Edison response.",
-      "edison_failed": "Edison service unavailable."
+      "edison_failed": "Edison service unavailable.",
+      "edison_empty": "Choose at least one supply.",
+      "edison_duplicate": "Check for disabled supplies or supplies connected to another account."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",

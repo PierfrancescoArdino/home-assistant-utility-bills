@@ -104,7 +104,7 @@ def invoice_identity(db, record):
     # AQP represents invoice numbers with varying leading zeroes.
     def num(r):
         v=str(r['number'])
-        return (v.lstrip('0') or '0') if r['provider']=='aqp' and v.isdigit() else v
+        return (v.lstrip('0') or '0') if r['provider'] in ('aqp', 'edison') and v.isdigit() else v
     contract=normalize_contract(record.get('contract_id'))
     matches=[]
     ambiguous=False
