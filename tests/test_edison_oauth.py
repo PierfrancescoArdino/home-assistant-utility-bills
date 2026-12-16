@@ -151,3 +151,70 @@ def test_http_history_includes_inactive_when_requested(tmp_path, monkeypatch):
     assert result["state"] == "ok"
     assert result["selected_contracts"] == 2
     assert result["history_coverage"]["supply_periods_with_all_reported_pages"] == 2
+
+
+def session_file(tmp_path, expires_at):
+    path = tmp_path / "private" / "tokens.json"
+    oauth.save_tokens(path, {"issuer": oauth.ISSUER, "client_id": "registered-client",
+                             "access_token": "old-access", "refresh_token": "old-refresh",
+                             "expires_at": expires_at, "scope": "openid"})
+    return path
+
+
+def test_access_keeps_valid_token(tmp_path, monkeypatch):
+    path = session_file(tmp_path, 2000)
+    monkeypatch.setattr(oauth.time, "time", lambda: 1000)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    refresh = AsyncMock()
+    monkeypatch.setattr(client, "refresh", refresh)
+    assert asyncio.run(client.access(path))["access_token"] == "old-access"
+    refresh.assert_not_called()
+    assert not oauth.login_allowed(path, "registered-client")
+
+
+def test_access_persists_rotation(tmp_path, monkeypatch):
+    path = session_file(tmp_path, 1000)
+    monkeypatch.setattr(oauth.time, "time", lambda: 1000)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    request = AsyncMock(return_value={"access_token": "new-access", "refresh_token": "new-refresh",
+                                      "token_type": "Bearer", "expires_in": 3600})
+    monkeypatch.setattr(oauth, "json_request", request)
+    assert asyncio.run(client.access(path))["refresh_token"] == "new-refresh"
+    assert oauth.load_tokens(path, "registered-client")["access_token"] == "new-access"
+    asyncio.run(client.access(path))
+    assert request.await_count == 1
+
+
+@pytest.mark.parametrize("reason", ["invalid_grant", "http_403", "reauthorization_required"])
+def test_terminal_refusal_requires_new_login(tmp_path, monkeypatch, reason):
+    path = session_file(tmp_path, 0)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    refresh = AsyncMock(side_effect=oauth.OAuthError(reason))
+    monkeypatch.setattr(client, "refresh", refresh)
+    for _ in range(2):
+        with pytest.raises(oauth.OAuthError, match="reauthorization_required"):
+            asyncio.run(client.access(path))
+    assert refresh.await_count == 1
+    assert "old-access" not in path.read_text()
+    assert "old-refresh" not in path.read_text()
+    assert oauth.login_allowed(path, "registered-client")
+    with pytest.raises(oauth.OAuthError, match="token_client_mismatch"):
+        oauth.login_allowed(path, "other-client")
+
+
+def test_transient_error_preserves_grant(tmp_path, monkeypatch):
+    path = session_file(tmp_path, 0)
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    refresh = AsyncMock(side_effect=oauth.OAuthError("http_503"))
+    monkeypatch.setattr(client, "refresh", refresh)
+    with pytest.raises(oauth.OAuthError, match="http_503"):
+        asyncio.run(client.access(path))
+    assert oauth.load_tokens(path, "registered-client")["refresh_token"] == "old-refresh"
+
+
+def test_missing_session_requires_login(tmp_path):
+    path = tmp_path / "tokens.json"
+    client = oauth.OAuthClient(None, metadata(), "registered-client", "openid")
+    with pytest.raises(oauth.OAuthError, match="reauthorization_required"):
+        asyncio.run(client.access(path))
+    assert oauth.login_allowed(path, "registered-client")
