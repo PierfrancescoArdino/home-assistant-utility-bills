@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
 from datetime import date
 from getpass import getpass, GetPassWarning
 import json
@@ -100,18 +102,77 @@ async def probe_history(session, token, start, end):
             "request_contract_matches": matches}
 
 
-async def run(token, history=None):
+MAX_PDF_RESPONSE = 24 * 1024 * 1024
+
+
+def decode_pdf_response(raw):
+    if len(raw) > MAX_PDF_RESPONSE:
+        raise ValueError("pdf_response_too_large")
+    try:
+        encoded = json.loads(raw)
+        if not isinstance(encoded, str):
+            raise ValueError("unexpected_pdf_response")
+        pdf = base64.b64decode(encoded, validate=True)
+    except (ValueError, UnicodeError, binascii.Error):
+        raise ValueError("invalid_pdf_response") from None
+    if not re.match(rb"%PDF-[0-9]\\.[0-9]", pdf) or not pdf.rstrip().endswith(b"%%EOF"):
+        raise ValueError("invalid_pdf_markers")
+    return pdf
+
+
+async def probe_pdf(session, token, document_id, contract_id):
+    """Retrieve exactly one synthetic invoice selected in the owner's portal.
+
+    The document identifier is supplied from an observed download, not guessed
+    from invoice numbers. Confirm the contract against the account list.
+    No credentials or document bytes are persisted.
+    """
+    validate_token(token)
+    if not all(re.fullmatch(r"[0-9]{1,32}", v) for v in (document_id, contract_id)):
+        raise ValueError("invalid_document_selection")
+    headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+    contracts_url = RESOURCES[0][1]
+    payload = await json_request(session, "GET", contracts_url, headers=headers)
+    contracts = extract_contracts({"contracts": [item for name, item in
+                                  project_observed_lists(payload, contracts_url) if name == "contracts"]})
+    if contracts.invalid or contracts.conflicts or not any(c.contract_id == contract_id for c in contracts.contracts):
+        return {"state": "stopped", "reason": "contract_not_verified"}
+    url = ("https://www.edisonenergia.it/api-b2c/downloads/v1/bolletta/"
+           + document_id + "?" + urlencode({"flagSintesiDettaglio": "S",
+                                          "tipologia": "COMMODITY", "codiceContratto": contract_id}))
+    async with session.post(url, headers={**headers, "Content-Type": "application/json"},
+                            data=b"", allow_redirects=False) as response:
+        if response.status != 200:
+            return {"state": "stopped", "reason": f"http_{response.status}"}
+        if response.content_type != "application/json":
+            return {"state": "stopped", "reason": "unexpected_content_type"}
+        raw = bytearray()
+        async for chunk in response.content.iter_chunked(65536):
+            if len(raw) + len(chunk) > MAX_PDF_RESPONSE:
+                return {"state": "stopped", "reason": "pdf_response_too_large"}
+            raw.extend(chunk)
+        pdf = decode_pdf_response(raw)
+    return {"state": "ok", "contract_verified": True, "document_type": "synthetic",
+            "encoding": "base64_json_string", "pdf_bytes": len(pdf),
+            "pdf_header_valid": True, "pdf_eof_present": True, "saved": False}
+
+
+async def run(token, history=None, document=None):
     import aiohttp
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=20), trust_env=False,
         cookie_jar=aiohttp.DummyCookieJar(),
     ) as session:
+        if document:
+            return await probe_pdf(session, token, *document)
         return await probe_history(session, token, *history) if history else await probe(session, token)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--history", nargs=2, metavar=("START", "END"), help="First page per active contract; dates YYYY-MM-DD")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--pdf", action="store_true", help="Test one document selected manually in your portal")
+    modes.add_argument("--history", nargs=2, metavar=("START", "END"), help="First page per active contract; dates YYYY-MM-DD")
     args = parser.parse_args()
     if not sys.stdin.isatty():
         print(json.dumps({"state": "error", "reason": "interactive_terminal_required"}))
@@ -120,7 +181,11 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter("error", GetPassWarning)
             token = getpass("Access token della tua sessione (input nascosto): ").strip()
-        result = asyncio.run(run(token, args.history))
+        document = None
+        if args.pdf:
+            document = (input('ID del documento selezionato nel tuo portale: ').strip(),
+                        input('Codice contratto associato: ').strip())
+        result = asyncio.run(run(token, args.history, document))
     except OAuthError as exc:
         reason = str(exc)
         result = {"state": "stopped", "reason": reason if re.fullmatch(r"http_[0-9]{3}", reason) else "request_failed"}
