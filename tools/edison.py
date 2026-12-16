@@ -73,7 +73,9 @@ OBSERVED_LISTS = {
     "bollette": ("bills", {"numerobolletta", "importototale", "consumo", "dataemissione",
                           "datascadenza", "datapagamento", "statobolletta", "codicecontratto",
                           "periodocompetenzainizio", "periodocompetenzafine",
-                          "importoaperto", "metodopagamento",
+                          "importoaperto", "metodopagamento", "codicecontrattocommodity",
+                          "importopagamento", "addebitoricorrenteko", "numeropianorateizzazione",
+                          "flagfatturascontoaggiuntivo",
                           "pod", "pdr", "unitamisura", "unitofmeasure", "unita", "unit", "valuta", "currency"}),
 }
 
@@ -111,7 +113,10 @@ def project_observed_lists(payload, request_url=None):
                 if normalized not in allowed:
                     continue
                 # Preserve malformed types as invalid markers without storing nested data.
-                value = value if value is None or isinstance(value, str) else False
+                if normalized == "flagfatturascontoaggiuntivo":
+                    value = value if type(value) is bool else None
+                else:
+                    value = value if value is None or isinstance(value, str) else False
                 if normalized in fields and fields[normalized] != value:
                     conflict = True
                     break
