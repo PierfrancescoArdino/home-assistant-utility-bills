@@ -115,7 +115,7 @@ def decode_pdf_response(raw):
         pdf = base64.b64decode(encoded, validate=True)
     except (ValueError, UnicodeError, binascii.Error):
         raise ValueError("invalid_pdf_response") from None
-    if not re.match(rb"%PDF-[0-9]\\.[0-9]", pdf) or not pdf.rstrip().endswith(b"%%EOF"):
+    if not re.match(rb"%PDF-[0-9]\.[0-9]", pdf) or not pdf.rstrip().endswith(b"%%EOF"):
         raise ValueError("invalid_pdf_markers")
     return pdf
 
