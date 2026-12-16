@@ -284,3 +284,19 @@ limit is 12 documents (maximum 24); incomplete history, ambiguous identifiers
 and rejected requests stop delivery. The digest filename is transport-only,
 not invoice reconciliation. No cookies, refresh attempts, or redirects are used.
 Independent HTTP renewal remains unverified after an invalid_grant response.
+
+
+### Authorized OAuth session lifecycle
+
+The independently authorized OAuth client renews an expiring access token
+within 60 seconds of expiry and atomically saves the replacement token record.
+A terminal authorization refusal (including invalid_grant) replaces that
+record with a credential-free reauthorization marker. Subsequent access
+attempts stop locally without sending another refresh request. An explicit
+device-login or pkce-login for the same registered client can then create
+a new grant. Transient errors preserve the grant and are reported, without
+an automatic retry inside the current operation.
+
+These lifecycle tests are synthetic; they do not establish that the portal's
+first-party browser grant supports independent HTTP renewal. The owner-operated
+HTTP downloader remains a separate, manually authorized access-token diagnostic.
