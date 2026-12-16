@@ -14,6 +14,7 @@ import re
 import tempfile
 import time
 from collections import Counter
+from datetime import date
 from queue import Queue, Empty
 from threading import Thread
 from urllib.parse import urlsplit, parse_qs
@@ -153,6 +154,13 @@ def project_observed_lists(payload, request_url=None):
                     values = params.get(name, [])
                     if len(values) == 1 and re.fullmatch(r"[0-9]{1,6}", values[0]):
                         result[field] = int(values[0])
+                for name, field in (("inizioPeriodo", "period_start"), ("finePeriodo", "period_end")):
+                    values = params.get(name, [])
+                    if len(values) == 1 and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", values[0]):
+                        try:
+                            result[field] = date.fromisoformat(values[0]).isoformat()
+                        except ValueError:
+                            pass
         output.append((category_name, result))
     return output
 
@@ -167,7 +175,10 @@ def history_coverage(records):
             continue
         if index < 0 or size <= 0 or total < 0:
             continue
-        group = groups.setdefault(code, {"totals": set(), "sizes": set(), "pages": {}})
+        start, end = item.get("period_start"), item.get("period_end")
+        if not start or not end or start > end:
+            continue
+        group = groups.setdefault((code, start, end), {"totals": set(), "sizes": set(), "pages": {}})
         group["totals"].add(total)
         group["sizes"].add(size)
         group["pages"].setdefault(index, set()).add(len(item.get("bollette", [])))
@@ -182,8 +193,8 @@ def history_coverage(records):
         if all(counts == {min(size, max(0, total - index * size))}
                for index, counts in group["pages"].items()):
             complete += 1
-    return {"supplies_observed": len(groups), "supplies_with_all_reported_pages": complete,
-            "supplies_incomplete": len(groups) - complete}
+    return {"supply_periods_observed": len(groups), "supply_periods_with_all_reported_pages": complete,
+            "supply_periods_incomplete": len(groups) - complete}
 
 
 def scrub(value):
