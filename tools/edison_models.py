@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 import json
@@ -178,6 +178,7 @@ class Invoice:
     period_end_raw: str | None = None
     outstanding_raw: str | None = None
     payment_method_raw: str | None = None
+    request_contract_id: str | None = None
 
     @property
     def period_start(self) -> date | None:
@@ -392,6 +393,15 @@ def supply_match(identifiers, contracts):
     return "unique" if len(matches) == 1 else "ambiguous" if matches else "unmatched"
 
 
+def request_match(invoice, contracts):
+    if not invoice.request_contract_id:
+        return "absent"
+    if invoice.contract_id and invoice.contract_id != invoice.request_contract_id:
+        return "conflicting"
+    return supply_match({"contract_id": invoice.request_contract_id,
+                         "pod": invoice.pod, "pdr": invoice.pdr}, contracts)
+
+
 @dataclass
 class InvoiceResult:
     invoices: list[Invoice]
@@ -409,6 +419,8 @@ class InvoiceResult:
             "valid_invoice_observations": len(self.invoices),
             "invalid_rows": self.invalid,
             "observations_with_contract_code": sum(i.contract_id is not None for i in self.invoices),
+            "observations_with_request_contract": sum(i.request_contract_id is not None for i in self.invoices),
+            "request_contract_matches": dict(Counter(request_match(i, self.contracts) for i in self.invoices)),
             "supply_matches": dict(Counter(supply_match({"contract_id": i.contract_id, "pod": i.pod, "pdr": i.pdr}, self.contracts) for i in self.invoices)),
             "list_context_matches": dict(Counter(supply_match(c, self.contracts) for c in self.contexts)),
             "units": dict(Counter(unit_label(i.unit_raw) for i in self.invoices)),
@@ -471,7 +483,11 @@ def extract_invoices(capture):
         for record in values:
             rows += 1
             try:
-                invoices.append(parse_invoice(record))
+                invoice = parse_invoice(record)
+                request_code = response.get("request_contract_id")
+                if isinstance(request_code, str) and re.fullmatch(r"[0-9]{1,32}", request_code):
+                    invoice = replace(invoice, request_contract_id=request_code)
+                invoices.append(invoice)
             except ValueError:
                 invalid += 1
     return InvoiceResult(invoices, lists, rows, invalid, contexts,
