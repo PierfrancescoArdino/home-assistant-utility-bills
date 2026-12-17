@@ -126,7 +126,19 @@ def _result(raw):
     if (not isinstance(obj, dict) or obj.get("success", True) is not True
             or obj.get("returnValue") is None):
         raise ParseError("Unexpected MyAQP envelope")
-    return obj["returnValue"]
+    result = obj["returnValue"]
+    if isinstance(result, str) and result.lstrip().startswith(("{", "[")):
+        try:
+            result = json.loads(result)
+        except (ValueError, RecursionError):
+            raise ParseError("Invalid nested MyAQP response") from None
+    if isinstance(result, dict):
+        if result.get("success", True) is not True:
+            raise ParseError("MyAQP operation failed")
+        if "redirectUrl" in result:
+            # Portal data calls must never consume a sign-in handoff.
+            raise ReauthenticationRequired()
+    return result
 
 
 def _document(result, limit):
@@ -179,10 +191,35 @@ class MyAQP:
         supplies = {}
         for item in self.schema.supplies(result):
             key = normalize_contract(item.contract)
-            if not key or key in supplies:
+            if (not key or key in supplies or
+                    (item.active is not None and type(item.active) is not bool)):
                 raise ParseError("Ambiguous MyAQP contract")
             supplies[key] = Supply(key, item.active)
         return list(supplies.values())
+
+    async def check_access(self) -> dict:
+        """Read-only check. Never expose identifiers or treat an unbound account as ready."""
+        if not self.selected:
+            return {"state": "selection_required"}
+        try:
+            supplies = await self.discover()
+            selected = [s for s in supplies if s.contract in self.selected]
+            if len(selected) != len(self.selected):
+                return {"state": "selection_mismatch"}
+            return {
+                "state": "supply_access_verified",
+                "supplies": len(supplies),
+                "selected": len(selected),
+                "selected_active": sum(s.active is True for s in selected),
+                "selected_closed": sum(s.active is False for s in selected),
+                "selected_unknown": sum(s.active is None for s in selected),
+            }
+        except ReauthenticationRequired:
+            return {"state": "auth_required"}
+        except (ValueError, TypeError, KeyError):
+            return {"state": "invalid_response"}
+        except RuntimeError:
+            return {"state": "unavailable"}
 
     async def bills(self) -> AsyncIterator[RemoteBill]:
         if not self.selected:
