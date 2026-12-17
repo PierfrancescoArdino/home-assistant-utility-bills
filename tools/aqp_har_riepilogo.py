@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 PORTAL_HOSTS = {"my.aqp.it", "www.my.aqp.it", "www.aqp.it"}
 PATH_WORDS = {
-    "api", "apexrest", "aura", "billing", "bill", "bills", "bolletta", "bollette",
+    "api", "apex", "apexrest", "aura", "execute", "billing", "bill", "bills", "bolletta", "bollette",
     "contract", "contracts", "contratti", "detail", "document", "documents",
     "download", "fattura", "fatture", "invoice", "invoices", "o", "pdf",
     "rest", "s", "services", "sfsites", "utenze", "v1", "v2", "webruntime", "lwr",
@@ -78,6 +78,34 @@ def json_fields(text):
         return []
 
 
+def valid_embedded_pdf(value, depth=0):
+    """Check structure indicators locally. Return no decoded bytes."""
+    if depth >= 12:
+        return False
+    if isinstance(value, dict):
+        return any(valid_embedded_pdf(item, depth + 1) for item in value.values())
+    if isinstance(value, list):
+        return any(valid_embedded_pdf(item, depth + 1) for item in value)
+    if not isinstance(value, str) or not PDF_BASE64.search(value):
+        return False
+
+    text = value.strip()
+    if text.startswith(("{", "[")):
+        try:
+            return valid_embedded_pdf(json.loads(text), depth + 1)
+        except (ValueError, RecursionError):
+            return False
+    encoded = text.removeprefix("data:application/pdf;base64,")
+    if not encoded.startswith("JVBERi0") or len(encoded) > 20_000_000:
+        return False
+    try:
+        pdf = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return bool(re.match(rb"%PDF-[0-9]\.[0-9](?:\r\n|\r|\n)", pdf)
+                and pdf.rstrip().endswith(b"%%EOF"))
+
+
 def pdf_disposition(response):
     for header in response.get("headers", []):
         if header.get("name", "").lower() == "content-disposition":
@@ -110,7 +138,15 @@ def response_shape(response, *, inspect_json=True):
             text = None
     if isinstance(text, str) and len(text) > 24_000_000:
         return mime, [], "json_non_ispezionato_per_dimensione"
-    hint = "base64_pdf_nel_json" if isinstance(text, str) and PDF_BASE64.search(text) else None
+    hint = None
+    if isinstance(text, str) and PDF_BASE64.search(text):
+        hint = "base64_pdf_nel_json"
+        try:
+            decoded = json.loads(text)
+        except (ValueError, RecursionError):
+            decoded = None
+        if valid_embedded_pdf(decoded):
+            hint = "pdf_base64_verificato"
     return mime, json_fields(text), hint
 
 

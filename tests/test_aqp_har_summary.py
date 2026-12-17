@@ -86,3 +86,16 @@ class TestAqpHarSummary(TestCase):
         self.assertEqual(rows[1]["indizio_pdf"], "nome_allegato_pdf")
         for value in (pdf, "private", "secret"):
             self.assertNotIn(value, json.dumps(rows))
+
+    def test_verifies_pdf_signatures_in_nested_return_value(self):
+        pdf = b64encode(b"%PDF-1.7\n" + b"private-document-text"*10 + b"\n%%EOF\n").decode()
+        wrapped = json.dumps({"returnValue": json.dumps({"pdf": "data:application/pdf;base64,"+pdf})})
+        rows = summarize([
+            {"request": {"method": "POST", "url": PORTAL + "/webruntime/api/apex/execute"},
+             "response": {"status": 200, "content": {
+                "mimeType": "application/json", "text": wrapped,
+             }}},
+        ])
+        self.assertEqual(rows[0]["indizio_pdf"], "pdf_base64_verificato")
+        self.assertEqual(rows[0]["rotta"], "my.aqp.it/webruntime/api/apex/execute")
+        self.assertNotIn(pdf, json.dumps(rows))
