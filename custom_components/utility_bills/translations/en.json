@@ -34,7 +34,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Manage utility bills",
+        "title": "Bills · Settings",
         "menu_options": {
           "add_supply": "Add supply",
           "choose_supply": "Edit or disable supply",
@@ -44,10 +44,8 @@
           "choose_property": "Edit property",
           "link_property": "Link property to a supply",
           "folder_source": "PDF inbox folder",
-          "edison_test": "Edison · Test access",
-          "edison_account": "Edison · Accounts and supplies",
-          "aqp_local": "MyAQP · Check saved PDFs",
-          "aqp_account": "MyAQP · Portal supplies"
+          "edison_account": "Edison · Electricity and gas",
+          "aqp_home": "MyAQP · Water"
         }
       },
       "choose_supply": {
@@ -206,35 +204,37 @@
         }
       },
       "edison_account": {
-        "title": "Edison · Accounts and supplies",
-        "description": "Select an account to update access or choose supplies. To change shares use Edit supply in the previous menu.",
+        "title": "Edison · Electricity and gas",
+        "description": "Choose an account to manage supplies or update access. Testing a token is optional and saves nothing.",
         "data": {
           "account": "Account"
         }
       },
       "edison_login": {
-        "title": "Edison access",
-        "description": "Enter the access token without Bearer. For renewal via the Edison portal, enter the latest refresh token saved by the local probe and its matching client ID. Use a single process to renew the grant. Leave credential fields empty to keep saved access.",
+        "title": "Edison · Connect or update",
+        "description": "Enter the access token without the Bearer prefix. For renewal, enter both the client ID and the latest refresh token. Saving an access token alone turns automatic renewal off.",
         "data": {
-          "name": "Account name",
-          "start": "History since",
+          "name": "Display name",
+          "start": "Import bills from",
           "token": "Access token",
           "client_id": "OAuth client ID",
           "refresh_token": "Refresh token",
-          "disconnect": "Disconnect and delete credentials, keep supplies and bills",
           "portal_renewal": "Automatic renewal via the Edison portal"
+        },
+        "data_description": {
+          "portal_renewal": "Enable for Edison portal renewal. Use only one device for renewal."
         }
       },
       "edison_select": {
-        "title": "Select supplies",
-        "description": "Only selected supplies will sync. Existing allocations and properties are preserved.",
+        "title": "Edison · Choose supplies",
+        "description": "Select electricity, gas or both. Linked supplies keep their properties and shares. Clearing a supply stops future downloads only.",
         "data": {
           "contracts": "Supplies"
         }
       },
       "edison_map": {
-        "title": "Assign property",
-        "description": "{supply}\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
+        "title": "Edison · Properties and shares",
+        "description": "**{supply}**\n\nFor a 50% reimbursement, choose the paying property, enter 50 and allocate the rest to a different property. For costs only, leave the first property blank, enter 0 and select the properties below. The remaining cost is split equally up to 100%.",
         "data": {
           "property_id": "Reimbursing property",
           "percent": "Reimbursement share (%)",
@@ -242,15 +242,15 @@
         }
       },
       "edison_confirm": {
-        "title": "Confirm sync",
-        "description": "Available PDFs since {start} will be downloaded for these supplies. New bills require approval. Existing Drive rules apply.\n\n{supplies}",
+        "title": "Edison · Review",
+        "description": "**{account}** · From {start}\n\n{access}\n\n{supplies}\n\nSync starts after confirmation. Only approved bills count towards totals.",
         "data": {
           "confirm": "Save and sync"
         }
       },
       "aqp_local": {
         "title": "MyAQP · Check saved PDFs",
-        "description": "Check each selected supply’s latest saved PDF against the contract and bill in the ledger. This read-only check runs locally.",
+        "description": "For each supply, check the most recent PDF against its contract and ledger entry. This does not change data or contact the portal.",
         "data": {
           "supplies": "Local supplies"
         }
@@ -269,6 +269,74 @@
           "supplies": "Supplies to sync",
           "history": "Include selected closed or unknown-status supplies"
         }
+      },
+      "aqp_home": {
+        "title": "MyAQP · Water",
+        "description": "Manage contracts and shares here. To import a water bill, open the Bills card and choose MyAQP → Add PDF. Local checks only read saved documents.",
+        "menu_options": {
+          "aqp_local": "Check saved PDFs",
+          "aqp_edit": "Edit supply and shares",
+          "aqp_add": "Add a water supply",
+          "aqp_account": "Choose portal supplies"
+        }
+      },
+      "aqp_edit": {
+        "title": "Water · Choose supply",
+        "data": {
+          "supply_id": "Supply"
+        }
+      },
+      "aqp_add": {
+        "title": "New water supply",
+        "description": "Use the contract number printed on the bill. Disable automatic matching for closed contracts. Already assigned bills stay unchanged.\n\nFor a 50% reimbursement, choose the paying property, enter 50 and allocate the rest to a different property. For costs only, leave the first property blank, enter 0 and select the properties below. The remaining cost is split equally up to 100%.",
+        "data": {
+          "name": "Supply name",
+          "contract_id": "AQP contract number (6–20 digits)",
+          "percent": "Recoverable share (%)",
+          "active": "Enable automatic matching",
+          "property_id": "Reimbursing property",
+          "assign_history": "Assign historical bills with no property (including removed)",
+          "comment": "Description or note (e.g. communal electricity)",
+          "others": "Properties sharing the remaining cost"
+        }
+      },
+      "aqp_details": {
+        "title": "Water · Contract and shares",
+        "description": "Use the contract number printed on the bill. Disable automatic matching for closed contracts. Already assigned bills stay unchanged.\n\nFor a 50% reimbursement, choose the paying property, enter 50 and allocate the rest to a different property. For costs only, leave the first property blank, enter 0 and select the properties below. The remaining cost is split equally up to 100%.",
+        "data": {
+          "name": "Supply name",
+          "contract_id": "AQP contract number (6–20 digits)",
+          "percent": "Recoverable share (%)",
+          "active": "Enable automatic matching",
+          "property_id": "Reimbursing property",
+          "assign_history": "Assign historical bills with no property (including removed)",
+          "comment": "Description or note (e.g. communal electricity)",
+          "others": "Properties sharing the remaining cost"
+        }
+      },
+      "edison_manage": {
+        "title": "Manage account",
+        "description": "**{account}**\n\nUse saved access to change supplies. To change shares, choose Edit supply in the main menu.",
+        "menu_options": {
+          "edison_settings": "Supplies and import period",
+          "edison_login": "Update credentials",
+          "edison_disconnect": "Disconnect account"
+        }
+      },
+      "edison_disconnect": {
+        "title": "Disconnect Edison?",
+        "description": "**{account}** will stop syncing and its saved credentials will be removed. Bills and supplies stay in the ledger. Leave unchecked to go back.",
+        "data": {
+          "confirm": "Disconnect this account"
+        }
+      },
+      "edison_settings": {
+        "title": "Edison · Import period",
+        "description": "We will use saved access to find your supplies. Choose which ones to sync next. Previously imported bills stay in place.",
+        "data": {
+          "name": "Display name",
+          "start": "Import bills from"
+        }
       }
     },
     "error": {
@@ -283,7 +351,11 @@
       "edison_duplicate": "Check for disabled supplies or supplies connected to another account.",
       "invalid_split": "Complete the 100% split. Use different properties for reimbursement and remaining costs.",
       "aqp_select": "Select at least one supply.",
-      "aqp_changed": "Check your selection and confirm closed or unknown-status supplies. Reopen settings if the data changed."
+      "aqp_changed": "Check your selection and confirm closed or unknown-status supplies. Reopen settings if the data changed.",
+      "edison_range": "Enter a name and a date within the last ten years, up to today.",
+      "edison_pair": "Renewal needs both the client ID and refresh token.",
+      "edison_saved_expired": "Saved access is invalid. Reopen this account and select Update credentials.",
+      "confirm_selection": "Check the box to save and start syncing."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
@@ -291,7 +363,8 @@
       "edison_result": "Connected. Contracts {contratti} · Recently paid bills {bollette}. Ledger unchanged.",
       "aqp_unavailable": "MyAQP access unavailable. No changes made.",
       "aqp_no_supply": "Add an AQP water supply with the matching contract number.",
-      "aqp_checked": "Matched PDFs {matched} · Missing PDFs {missing} · Check manually {review}. Ledger unchanged."
+      "aqp_checked": "**Local check results**\n\n- PDF matches · {matched}\n- Supplies without PDFs · {missing}\n- PDFs to review · {review}\n\nOpen the bill history to check the contract and amount on the original PDF.",
+      "edison_missing": "The account has changed. Reopen settings."
     }
   },
   "selector": {

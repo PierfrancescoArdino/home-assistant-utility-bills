@@ -85,21 +85,58 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason='drive_options')
         if not hasattr(self.config_entry, 'runtime_data'):
             return self.async_abort(reason='not_loaded')
-        options = ['edison_account','edison_test','add_source','folder_source','add_property','add_supply']
-        if any(s.get('kind','imap') == 'imap' for s in self.coordinator.db['sources'].values()):
-            options.insert(0,'choose_source')
-        if self.coordinator.db['properties']:
-            options.insert(2,'choose_property')
-        if self.coordinator.db['supplies']:
-            options.append('choose_supply')
-            if self.coordinator.db['properties']:
-                options.append('link_property')
-        if any(s.get("provider") == "aqp" for s in self.coordinator.db["supplies"].values()):
-            options.append("aqp_local")
-        if any(s.get("provider") == "aqp" and k in self.coordinator.portal_clients
-               for k, s in self.coordinator.db["sources"].items()):
+        db = self.coordinator.db
+        options = ["edison_account", "aqp_home"]
+        if db["supplies"]:
+            options.append("choose_supply")
+            if db["properties"]:
+                options.append("link_property")
+        options.append("add_supply")
+        if db["properties"]:
+            options.append("choose_property")
+        options.append("add_property")
+        if any(s.get("kind", "imap") == "imap" for s in db["sources"].values()):
+            options.append("choose_source")
+        options.extend(["add_source", "folder_source"])
+        return self.async_show_menu(step_id="init", menu_options=options)
+
+    @property
+    def _it(self):
+        return self.hass.config.language.startswith("it")
+
+    async def async_step_aqp_home(self, user_input=None):
+        from .aqp_setup import local_supplies
+
+        c = self.coordinator
+        options = []
+        if any(s.get("provider") == "aqp" and k in c.portal_clients
+               for k, s in c.db["sources"].items()):
             options.append("aqp_account")
-        return self.async_show_menu(step_id='init', menu_options=options)
+        if local_supplies(c.db):
+            options.extend(["aqp_local", "aqp_edit"])
+        options.append("aqp_add")
+        return self.async_show_menu(step_id="aqp_home", menu_options=options)
+
+    async def async_step_aqp_add(self, user_input=None):
+        return await self._supply_form("aqp_add", user_input, None)
+
+    async def async_step_aqp_edit(self, user_input=None):
+        from .aqp_setup import local_supplies
+
+        states = {sid: s["active"] for sid, s in local_supplies(self.coordinator.db).items()}
+        if not states:
+            return self.async_abort(reason="aqp_no_supply")
+        if user_input is not None:
+            self._aqp_supply = user_input["supply_id"]
+            if self._aqp_supply not in states:
+                return self.async_abort(reason="aqp_no_supply")
+            return await self.async_step_aqp_details()
+        return self.async_show_form(step_id="aqp_edit", data_schema=vol.Schema({
+            vol.Required("supply_id"): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=self._aqp_labels(states, local=True), mode=selector.SelectSelectorMode.LIST))}))
+
+    async def async_step_aqp_details(self, user_input=None):
+        return await self._supply_form("aqp_details", user_input, self._aqp_supply)
 
     async def async_step_aqp_local(self, user_input=None):
         from .aqp_setup import check_local, local_supplies
@@ -129,8 +166,12 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         for sid, state in states.items():
             row = self.coordinator.db["supplies"][sid]
             status = labels[2 if state is None else 0 if state else 1]
-            masked = str(row.get("contract_id") or "")[-4:]
-            options.append({"value": sid, "label": f"{row['name']} · …{masked} · {status}"})
+            contract = row.get("contract_id")
+            name = row["name"]
+            if contract:
+                suffix = "…" + contract[-4:]
+                name = name.replace(contract, suffix) if contract in name else f"{name} · {suffix}"
+            options.append({"value": sid, "label": f"{name} · {status}"})
         return options
 
     async def async_step_aqp_account(self, user_input=None):
@@ -193,73 +234,125 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             key = user_input["account"]
             self._eid = "edison_" + uuid4().hex if key == "new" else key
-            self._previous = {} if key == "new" else accounts[key]
-            return await self.async_step_edison_login()
+            self._previous = {} if key == "new" else accounts.get(key, {})
+            if key == "test":
+                return await self.async_step_edison_test()
+            if key == "new":
+                return await self.async_step_edison_login()
+            return await self.async_step_edison_manage()
         italian = self.hass.config.language.startswith("it")
         labels = ({"ok": "Sincronizzato", "auth_required": "Accesso scaduto", "error": "Errore"}
                   if italian else {"ok": "Synced", "auth_required": "Sign in again", "error": "Error"})
         choices = []
         for sid, source in accounts.items():
-            state = self.coordinator.db["source_health"].get(sid, {}).get("state", "…")
+            state = self.coordinator.db.get("source_health", {}).get(sid, {}).get("state", "…")
             label = labels.get(state, "In attesa" if italian else "Pending")
             count = len(source["selected"])
             unit = ("fornitura" if count == 1 else "forniture") if italian else ("supply" if count == 1 else "supplies")
             choices.append({"value": sid, "label": f"{source['name']} · {count} {unit} · {label}"})
         choices.append({"value": "new", "label": "Aggiungi un altro account Edison" if accounts and italian
                         else "Aggiungi account Edison" if italian else "Add Edison account"})
+        choices.append({"value": "test", "label": "Verifica un token senza salvarlo" if italian
+                        else "Test a token without saving it"})
         return self.async_show_form(step_id="edison_account", data_schema=vol.Schema({
             vol.Required("account", default=choices[0]["value"]): selector.SelectSelector(selector.SelectSelectorConfig(options=choices, mode=selector.SelectSelectorMode.LIST))
         }))
 
+    async def async_step_edison_manage(self, user_input=None):
+        if not self._previous:
+            return self.async_abort(reason="edison_missing")
+        return self.async_show_menu(step_id="edison_manage",
+            description_placeholders={"account": self._previous["name"]},
+            menu_options=["edison_settings", "edison_login", "edison_disconnect"])
+
+    async def async_step_edison_disconnect(self, user_input=None):
+        if not self._previous:
+            return self.async_abort(reason="edison_missing")
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                return await self.async_step_edison_manage()
+            if self.coordinator.db["sources"].get(self._eid) != self._previous:
+                return self.async_abort(reason="edison_missing")
+            await self.coordinator.configure_edison(self._eid, None, None, {})
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="edison_disconnect",
+            description_placeholders={"account": self._previous["name"]},
+            data_schema=vol.Schema({vol.Required("confirm", default=False): bool}))
+
+    async def async_step_edison_settings(self, user_input=None):
+        return await self._edison_form("edison_settings", user_input, reuse=True)
+
     async def async_step_edison_login(self, user_input=None):
+        return await self._edison_form("edison_login", user_input, reuse=False)
+
+    async def _edison_form(self, step, user_input, *, reuse):
         from datetime import timedelta
         from .edison_portal import discover_supplies
         from .portals import ReauthenticationRequired
 
         errors = {}
         previous = self._previous
+        if previous and self.coordinator.db["sources"].get(self._eid) != previous:
+            return self.async_abort(reason="edison_missing")
         if user_input is not None:
-            if previous and user_input.get("disconnect"):
-                await self.coordinator.configure_edison(self._eid, None, None, {})
-                return self.async_create_entry(title="", data=dict(self.config_entry.options))
             try:
                 name = user_input["name"].strip()
                 start = date.fromisoformat(user_input["start"])
                 if not 1 <= len(name) <= 64 or not date.today()-timedelta(days=3652) <= start <= date.today():
                     raise ValueError
-                secret = {k: user_input.get(k, "").strip() for k in ("token", "client_id", "refresh_token")}
-                reuse = previous and not any(secret.values())
-                if reuse:
-                    secret = await self.coordinator.edison_store(self._eid).async_load() or {}
-                else:
-                    secret["portal_renewal"] = user_input.get("portal_renewal", False)
-                if (not secret.get("token")
-                        or bool(secret.get("client_id")) != bool(secret.get("refresh_token"))
-                        or (secret.get("portal_renewal") and not secret.get("refresh_token"))):
-                    raise ReauthenticationRequired
-                self._available = await discover_supplies(secret["token"])
-            except ReauthenticationRequired:
-                errors["base"] = "edison_auth"
-            except Exception:
-                errors["base"] = "edison_failed"
-            else:
+            except ValueError:
+                errors["base"] = "edison_range"
+            if not errors:
+                try:
+                    if reuse:
+                        secret = await self.coordinator.edison_store(self._eid).async_load() or {}
+                    else:
+                        secret = {k: user_input.get(k, "").strip()
+                                  for k in ("token", "client_id", "refresh_token")}
+                        secret["portal_renewal"] = user_input.get("portal_renewal", False)
+                    if (bool(secret.get("client_id")) != bool(secret.get("refresh_token"))
+                            or (secret.get("portal_renewal") and not secret.get("refresh_token"))):
+                        errors["base"] = "edison_pair"
+                    elif not secret.get("token"):
+                        raise ReauthenticationRequired
+                    else:
+                        self._available = await discover_supplies(secret["token"])
+                except ReauthenticationRequired:
+                    errors["base"] = "edison_saved_expired" if reuse else "edison_auth"
+                except Exception:
+                    errors["base"] = "edison_failed"
+            if not errors:
                 self._secret = None if reuse else secret
                 self._source = dict(kind="portal", provider="edison", active=True,
                                     name=name, start=start.isoformat())
                 return await self.async_step_edison_select()
-        password = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+        defaults = user_input or previous
         schema = {
-            vol.Required("name", default=previous.get("name", "Edison")): str,
-            vol.Required("start", default=previous.get("start", (date.today()-timedelta(days=90)).isoformat())):
+            vol.Required("name", default=defaults.get("name", "Edison")): str,
+            vol.Required("start", default=defaults.get("start", (date.today()-timedelta(days=90)).isoformat())):
                 selector.DateSelector(),
-            vol.Optional("token"): password,
-            vol.Optional("client_id"): str,
-            vol.Optional("refresh_token"): password,
-            vol.Optional("portal_renewal", default=False): bool,
         }
-        if previous:
-            schema[vol.Optional("disconnect", default=False)] = bool
-        return self.async_show_form(step_id="edison_login", data_schema=vol.Schema(schema), errors=errors)
+        if not reuse:
+            password = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+            schema.update({vol.Required("token"): password,
+                           vol.Optional("client_id"): str,
+                           vol.Optional("refresh_token"): password,
+                           vol.Optional("portal_renewal", default=defaults.get("portal_renewal", False)): bool})
+        return self.async_show_form(step_id=step, data_schema=vol.Schema(schema), errors=errors)
+
+    def _edison_label(self, item):
+        from .supplies import find_supply
+        db = self.coordinator.db
+        sid = find_supply(db["supplies"], dict(provider="edison", utility=item["utility"],
+                                              contract_id=item["point"]))
+        supply = db["supplies"].get(sid, {})
+        label = ("Luce" if self._it else "Electricity") if item["utility"] == "electricity" else "Gas"
+        point = ("POD" if item["utility"] == "electricity" else "PDR") + " …" + item["point"][-6:]
+        state = item.get("label", "").rsplit(" · ", 1)[-1]
+        prop = db["properties"].get(supply.get("property_id"), {}).get("name")
+        hint = prop or (("Già associata" if self._it else "Already linked") if sid
+                        else ("Da associare" if self._it else "Set up"))
+        return " · ".join(x for x in (label, point, state if state != "?" else "", hint) if x)
 
     async def async_step_edison_select(self, user_input=None):
         from .supplies import find_supply
@@ -277,12 +370,12 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                         self._queue.append(item)
                 return await self.async_step_edison_map()
             errors["base"] = "edison_empty"
-        choices = [{"value": k, "label": v["label"]} for k, v in self._available.items()]
+        choices = [{"value": k, "label": self._edison_label(v)} for k, v in self._available.items()]
         defaults = [x["code"] for x in self._previous.get("selected", [])
                     if self._available.get(x["code"], {}).get("point") == x["point"]]
         return self.async_show_form(step_id="edison_select", errors=errors, data_schema=vol.Schema({
             vol.Required("contracts", default=defaults): selector.SelectSelector(
-                selector.SelectSelectorConfig(options=choices, multiple=True))}))
+                selector.SelectSelectorConfig(options=choices, multiple=True, mode=selector.SelectSelectorMode.LIST))}))
 
     async def async_step_edison_map(self, user_input=None):
         errors = {}
@@ -296,11 +389,11 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                     property_id=user_input.get("property_id", ""), percent=percent, shared_properties=links)
         if not self._queue:
             return await self.async_step_edison_confirm()
-        choices = [{"value": "", "label": "—"}] + [
+        choices = [{"value": "", "label": "Nessun rimborso" if self._it else "No reimbursement"}] + [
             {"value": k, "label": v["name"]} for k, v in self.coordinator.db["properties"].items()
             if v.get("active")]
         return self.async_show_form(step_id="edison_map", errors=errors,
-            description_placeholders={"supply": self._queue[0]["label"]}, data_schema=vol.Schema({
+            description_placeholders={"supply": self._edison_label(self._queue[0])}, data_schema=vol.Schema({
                 vol.Optional("property_id", default=(user_input or {}).get("property_id", "")): selector.SelectSelector(
                     selector.SelectSelectorConfig(options=choices)),
                 vol.Required("percent", default=(user_input or {}).get("percent", "0")): str,
@@ -322,6 +415,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_edison_confirm(self, user_input=None):
         errors = {}
+        if user_input is not None and not user_input.get("confirm"):
+            errors["base"] = "confirm_selection"
         if user_input is not None and user_input.get("confirm"):
             try:
                 await self.coordinator.configure_edison(self._eid, self._source, self._secret, self._mapping)
@@ -333,16 +428,27 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         lines = []
         props = self.coordinator.db["properties"]
         for item in self._source["selected"]:
-            lines.append(item["label"])
+            lines.append(self._edison_label(item))
             mapping = self._mapping.get(item["code"])
             if mapping:
                 shares = dict(mapping["shared_properties"])
                 if mapping["property_id"]:
                     shares[mapping["property_id"]] = mapping["percent"]
-                lines.extend(f"- {props[pid]['name']} · {pct}%" for pid, pct in shares.items())
+                for pid, pct in shares.items():
+                    role = ("Rimborso" if self._it else "Reimbursement") if pid == mapping["property_id"] else ("Costo" if self._it else "Expense")
+                    lines.append(f"- {role} · {props[pid]['name']} · {pct}%")
+                if not shares:
+                    lines.append("- Senza immobile" if self._it else "- No property")
+        if self._secret is None:
+            access = "Accesso salvato invariato" if self._it else "Saved access unchanged"
+        elif self._secret.get("refresh_token"):
+            access = "Rinnovo automatico" if self._it else "Automatic renewal"
+        else:
+            access = "Accesso temporaneo senza rinnovo" if self._it else "Temporary access without renewal"
         return self.async_show_form(step_id="edison_confirm", errors=errors,
             description_placeholders={"supplies": "\n".join(lines),
-                                      "start": self._source["start"]},
+                                      "start": date.fromisoformat(self._source["start"]).strftime("%d/%m/%Y") if self._it else self._source["start"],
+                                      "access": access, "account": self._source["name"]},
             data_schema=vol.Schema({vol.Required("confirm", default=False): bool}))
 
     async def async_step_edison_test(self, user_input=None):
@@ -527,10 +633,16 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             self._supply_id = user_input['supply_id']
             return await self.async_step_edit_supply()
-        options = [
-            {'value': sid, 'label': s['name'] + (' · ' + s['contract_id'][-6:] if s['contract_id'] else '') + (' [active]' if s['active'] else ' [inactive]')}
-            for sid, s in supplies.items()
-        ]
+        options = []
+        for sid, supply in supplies.items():
+            name = supply["name"]
+            contract = supply.get("contract_id")
+            if contract:
+                suffix = "…" + contract[-4:]
+                name = name.replace(contract, suffix) if contract in name else f"{name} · {suffix}"
+            if not supply["active"]:
+                name += " · Disattivata" if self._it else " · Disabled"
+            options.append({"value": sid, "label": name})
         return self.async_show_form(step_id='choose_supply', data_schema=vol.Schema({
             vol.Required('supply_id'): selector.SelectSelector(selector.SelectSelectorConfig(options=options)),
         }))
@@ -539,8 +651,15 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         return await self._supply_form('edit_supply', user_input, self._supply_id)
 
     async def _supply_form(self, step, user_input, sid):
-        previous = self.coordinator.db['supplies'].get(sid, {})
+        aqp = step in ("aqp_add", "aqp_details")
+        previous = self.coordinator.db["supplies"].get(sid, {})
+        if aqp and sid and (previous.get("provider") != "aqp" or previous.get("utility") != "water"):
+            return self.async_abort(reason="aqp_no_supply")
+        if aqp and user_input is not None:
+            user_input = dict(user_input, provider="aqp", utility="water")
         defaults = user_input if user_input is not None else dict(previous)
+        if step == "aqp_add" and user_input is None:
+            defaults.update(name="AQP · Acqua" if self._it else "AQP · Water", active=True)
         if step=='new_property_supply' and user_input is None:
             defaults['property_id']=self._new_property_id
         errors = {}
@@ -566,7 +685,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             else:
                 return self.async_create_entry(title='', data=dict(self.config_entry.options))
         properties=[{'value':'','label':'—'}]+[{'value':pid,'label':p['name']+(' [inactive]' if not p['active'] else '')} for pid,p in self.coordinator.db['properties'].items()]
-        schema = vol.Schema({
+        fields = {
             vol.Required('name', default=defaults.get('name','')): str,
             vol.Required('provider', default=defaults.get('provider','')): str,
             vol.Required('utility',default=canonical_utility(defaults.get('utility','electricity'))):selector.SelectSelector(selector.SelectSelectorConfig(options=list(TYPES),custom_value=True,translation_key='utility_type')),
@@ -577,5 +696,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             vol.Optional('assign_history',default=False):bool,
             vol.Required('percent', default=defaults.get('percent','0.00')): str,
             vol.Required('active', default=defaults.get('active',False)): bool,
-        })
-        return self.async_show_form(step_id=step, data_schema=schema, errors=errors)
+        }
+        if aqp:
+            fields = {key: value for key, value in fields.items() if key.schema not in ("provider", "utility")}
+        return self.async_show_form(step_id=step, data_schema=vol.Schema(fields), errors=errors)

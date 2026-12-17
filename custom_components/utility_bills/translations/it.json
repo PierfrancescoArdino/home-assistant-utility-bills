@@ -34,7 +34,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Gestione utenze",
+        "title": "Bollette · Impostazioni",
         "menu_options": {
           "add_supply": "Aggiungi fornitura",
           "choose_supply": "Modifica o disattiva fornitura",
@@ -44,10 +44,8 @@
           "choose_property": "Modifica immobile",
           "link_property": "Collega immobile a una fornitura",
           "folder_source": "Cartella di ingresso PDF",
-          "edison_test": "Edison · Verifica accesso",
-          "edison_account": "Edison · Account e forniture",
-          "aqp_local": "MyAQP · Verifica PDF archiviati",
-          "aqp_account": "MyAQP · Forniture del portale"
+          "edison_account": "Edison · Luce e gas",
+          "aqp_home": "MyAQP · Acqua"
         }
       },
       "choose_supply": {
@@ -206,35 +204,37 @@
         }
       },
       "edison_account": {
-        "title": "Edison · Account e forniture",
-        "description": "Seleziona un account per aggiornare l’accesso o scegliere le forniture. Per cambiare le quote usa Modifica fornitura nel menu precedente.",
+        "title": "Edison · Luce e gas",
+        "description": "Scegli un account per gestire le forniture o aggiornare l’accesso. La verifica di un token è facoltativa e non salva dati.",
         "data": {
           "account": "Account"
         }
       },
       "edison_login": {
-        "title": "Accesso Edison",
-        "description": "Inserisci l’access token senza Bearer. Per il rinnovo via portale Edison, inserisci l’ultimo refresh token ottenuto dal test locale e il client ID corrispondente. Affida il rinnovo a un solo processo. Lascia vuoti i campi delle credenziali per conservare l’accesso già salvato.",
+        "title": "Edison · Collega o aggiorna",
+        "description": "Inserisci il token di accesso senza il prefisso Bearer. Per mantenere il rinnovo inserisci insieme il client ID e il refresh token più recente. Confermando solo il token di accesso, il rinnovo automatico viene disattivato.",
         "data": {
-          "name": "Nome account",
-          "start": "Storico dal",
+          "name": "Nome da mostrare",
+          "start": "Importa le bollette a partire dal",
           "token": "Access token",
           "client_id": "OAuth client ID",
           "refresh_token": "Refresh token",
-          "disconnect": "Scollega ed elimina le credenziali mantenendo forniture e bollette",
           "portal_renewal": "Rinnovo automatico tramite il portale Edison"
+        },
+        "data_description": {
+          "portal_renewal": "Attiva se usi il rinnovo tramite portale Edison. Usa un solo dispositivo per il rinnovo."
         }
       },
       "edison_select": {
-        "title": "Scegli le forniture",
-        "description": "Verranno sincronizzate solo le forniture selezionate. Per quelle già presenti restano valide le quote e gli immobili attuali.",
+        "title": "Edison · Scegli le forniture",
+        "description": "Seleziona luce, gas o entrambe. Per le forniture già associate manteniamo appartamenti e quote. Togliendo la spunta si interrompono solo i nuovi download.",
         "data": {
           "contracts": "Forniture"
         }
       },
       "edison_map": {
-        "title": "Associa immobile",
-        "description": "{supply}\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
+        "title": "Edison · Appartamenti e quote",
+        "description": "**{supply}**\n\nSe il rimborso è del 50%, scegli chi rimborsa, scrivi 50 e assegna il resto a un altro appartamento. Per dividere solo i costi, lascia vuoto il primo appartamento, indica 0 e seleziona gli appartamenti sotto. Il residuo viene diviso in parti uguali fino al 100%.",
         "data": {
           "property_id": "Immobile che rimborsa la quota",
           "percent": "Quota da rimborsare (%)",
@@ -242,15 +242,15 @@
         }
       },
       "edison_confirm": {
-        "title": "Conferma sincronizzazione",
-        "description": "Dal {start} verranno scaricati i PDF disponibili per queste forniture. Le nuove bollette richiedono approvazione. Si applicano le regole Drive configurate.\n\n{supplies}",
+        "title": "Edison · Riepilogo",
+        "description": "**{account}** · Dal {start}\n\n{access}\n\n{supplies}\n\nDopo la conferma inizia la sincronizzazione. Le nuove bollette contano solo dopo l’approvazione.",
         "data": {
           "confirm": "Salva e sincronizza"
         }
       },
       "aqp_local": {
         "title": "MyAQP · Verifica PDF archiviati",
-        "description": "Verifica l’ultimo PDF archiviato per ogni fornitura selezionata confrontando contratto e bolletta con il registro. Il controllo è locale e in sola lettura.",
+        "description": "Per ogni fornitura selezionata confrontiamo il PDF più recente con il contratto e la bolletta nel registro. Non vengono modificati dati né contattato il portale.",
         "data": {
           "supplies": "Forniture locali"
         }
@@ -269,6 +269,74 @@
           "supplies": "Forniture da sincronizzare",
           "history": "Confermo anche le forniture selezionate cessate o con stato ignoto"
         }
+      },
+      "aqp_home": {
+        "title": "MyAQP · Acqua",
+        "description": "Qui gestisci contratti e quote. Per importare una bolletta apri la card Bollette e scegli MyAQP → Aggiungi PDF. La verifica locale legge solo i file già salvati.",
+        "menu_options": {
+          "aqp_local": "Verifica i PDF salvati",
+          "aqp_edit": "Modifica fornitura e quote",
+          "aqp_add": "Aggiungi fornitura acqua",
+          "aqp_account": "Scegli le forniture del portale"
+        }
+      },
+      "aqp_edit": {
+        "title": "Acqua · Scegli la fornitura",
+        "data": {
+          "supply_id": "Fornitura"
+        }
+      },
+      "aqp_add": {
+        "title": "Nuova fornitura acqua",
+        "description": "Usa il numero di contratto sulla bolletta. Disattiva l’associazione automatica per i contratti cessati. Le bollette già assegnate restano invariate.\n\nSe il rimborso è del 50%, scegli chi rimborsa, scrivi 50 e assegna il resto a un altro appartamento. Per dividere solo i costi, lascia vuoto il primo appartamento, indica 0 e seleziona gli appartamenti sotto. Il residuo viene diviso in parti uguali fino al 100%.",
+        "data": {
+          "name": "Nome fornitura",
+          "contract_id": "Numero contratto AQP (da 6 a 20 cifre)",
+          "percent": "Quota da rimborsare (%)",
+          "active": "Attiva associazione automatica",
+          "property_id": "Immobile che rimborsa la quota",
+          "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
+          "comment": "Descrizione o nota (es. condominio)",
+          "others": "Immobili a cui assegnare il costo residuo"
+        }
+      },
+      "aqp_details": {
+        "title": "Acqua · Contratto e quote",
+        "description": "Usa il numero di contratto sulla bolletta. Disattiva l’associazione automatica per i contratti cessati. Le bollette già assegnate restano invariate.\n\nSe il rimborso è del 50%, scegli chi rimborsa, scrivi 50 e assegna il resto a un altro appartamento. Per dividere solo i costi, lascia vuoto il primo appartamento, indica 0 e seleziona gli appartamenti sotto. Il residuo viene diviso in parti uguali fino al 100%.",
+        "data": {
+          "name": "Nome fornitura",
+          "contract_id": "Numero contratto AQP (da 6 a 20 cifre)",
+          "percent": "Quota da rimborsare (%)",
+          "active": "Attiva associazione automatica",
+          "property_id": "Immobile che rimborsa la quota",
+          "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
+          "comment": "Descrizione o nota (es. condominio)",
+          "others": "Immobili a cui assegnare il costo residuo"
+        }
+      },
+      "edison_manage": {
+        "title": "Gestisci account",
+        "description": "**{account}**\n\nPer cambiare le forniture puoi usare l’accesso già salvato. Per le quote scegli Modifica fornitura dal menu principale.",
+        "menu_options": {
+          "edison_settings": "Forniture e periodo di importazione",
+          "edison_login": "Aggiorna le credenziali",
+          "edison_disconnect": "Scollega account"
+        }
+      },
+      "edison_disconnect": {
+        "title": "Scollegare Edison?",
+        "description": "L’account **{account}** smetterà di sincronizzarsi e le sue credenziali verranno eliminate. Le bollette e le forniture restano nel registro. Lascia la casella vuota per tornare indietro.",
+        "data": {
+          "confirm": "Scollega questo account"
+        }
+      },
+      "edison_settings": {
+        "title": "Edison · Periodo di importazione",
+        "description": "Usiamo l’accesso salvato per cercare le forniture. Nel prossimo passaggio scegli quali sincronizzare. Lo storico già importato resta invariato.",
+        "data": {
+          "name": "Nome da mostrare",
+          "start": "Importa le bollette a partire dal"
+        }
       }
     },
     "error": {
@@ -283,7 +351,11 @@
       "edison_duplicate": "Controlla se la fornitura è disattivata o già collegata a un altro account.",
       "invalid_split": "Completa il 100%. Scegli immobili diversi per il rimborso e per il residuo.",
       "aqp_select": "Seleziona almeno una fornitura.",
-      "aqp_changed": "Controlla la selezione e conferma le forniture cessate o con stato ignoto. Se i dati sono cambiati, riapri la configurazione."
+      "aqp_changed": "Controlla la selezione e conferma le forniture cessate o con stato ignoto. Se i dati sono cambiati, riapri la configurazione.",
+      "edison_range": "Inserisci un nome e una data negli ultimi dieci anni, fino a oggi.",
+      "edison_pair": "Per il rinnovo servono sia il client ID sia il refresh token.",
+      "edison_saved_expired": "Accesso salvato non valido. Riapri l’account e scegli Aggiorna le credenziali.",
+      "confirm_selection": "Seleziona la casella per salvare e avviare la sincronizzazione."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",
@@ -291,7 +363,8 @@
       "edison_result": "Accesso riuscito. Contratti rilevati {contratti} · Bollette pagate di recente {bollette}. Nessuna modifica al registro.",
       "aqp_unavailable": "Accesso MyAQP non disponibile. Nessuna modifica.",
       "aqp_no_supply": "Aggiungi una fornitura acqua AQP con il numero di contratto corrispondente.",
-      "aqp_checked": "PDF verificati {matched} · Senza PDF {missing} · Da controllare {review}. Il registro non è stato modificato."
+      "aqp_checked": "**Esito della verifica locale**\n\n- PDF corrispondenti al registro · {matched}\n- Forniture senza PDF · {missing}\n- PDF da controllare · {review}\n\nIn caso di dubbi, apri lo storico e controlla contratto e importo sul PDF originale.",
+      "edison_missing": "L’account è cambiato. Riapri la configurazione."
     }
   },
   "selector": {

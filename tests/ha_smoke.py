@@ -85,7 +85,8 @@ async def smoke():
             assert (await ledger())["sources"] == []
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
-            form = await post(resource, {"next_step_id": "edison_test"})
+            form = await post(resource, {"next_step_id": "edison_account"})
+            form = await post(resource, {"account": "test"})
             assert form["step_id"] == "edison_test"
             form = await post(resource, {"token": "invalid token"})
             assert form["errors"]["base"] == "edison_auth"
@@ -109,9 +110,12 @@ async def smoke():
             ids = [p["id"] for p in (await ledger())["properties"]]
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
-            form = await post(resource, {"next_step_id": "add_supply"})
-            values = {"name": "Acqua comune", "provider": "acqua", "utility": "water",
-                      "contract_id": "DEMO12", "property_id": ids[0], "percent": "50%", "active": True}
+            form = await post(resource, {"next_step_id": "aqp_home"})
+            assert form["step_id"] == "aqp_home"
+            form = await post(resource, {"next_step_id": "aqp_add"})
+            assert not {"provider", "utility"} & {field["name"] for field in form["data_schema"]}
+            values = {"name": "Acqua comune",
+                      "contract_id": "123456", "property_id": ids[0], "percent": "50%", "active": True}
             form = await post(resource, values)
             assert form["errors"]["base"] == "invalid_split"
             form = await post(resource, dict(values, others=[ids[1]]))
@@ -120,6 +124,8 @@ async def smoke():
             assert (await ledger())["supplies"][0]["shared_properties"] == {ids[1]: "50.00"}
             data = await ledger()
             sid = data["supplies"][0]["id"]
+            assert data["supplies"][0]["provider"] == "aqp"
+            assert (await ws("utility_bills/aqp_check", supply_id=sid))["missing"] == "1"
             properties = [p["id"] for p in data["properties"]]
             await ws("utility_bills/rule", supply_id=sid, revision=0, data={"mode": "percent",
                 "effective": "2023-01-01", "members": [{"property_id": p, "weight": w, "recover": 100}
@@ -136,7 +142,7 @@ async def smoke():
             data = await ledger()
             assert len(data["candidates"]) == data["errors"] == 1
             added = await ws("utility_bills/manual", candidate=data["candidates"][0], data={
-                "provider": "acqua", "utility": "water", "supply_id": sid, "number": "TEST-001",
+                "provider": "aqp", "utility": "water", "supply_id": sid, "number": "TEST-001",
                 "issued": "2024-01-01", "due": "2024-02-01", "period_start": "2023-12-01",
                 "period_end": "2023-12-31", "amount": "123.45"})
             key = added["invoice"]
@@ -195,16 +201,21 @@ async def browser_check(token):
               card.setConfig({}); card.hass={language:'it',user:{is_admin:true},callWS};
               document.body.append(card);
             }""", token)
+            water = page.locator('[data-provider="aqp"]')
+            await water.click()
+            await page.get_by_role("button", name="Verifica ultimo PDF").click()
+            await page.locator(".check-result").filter(has_text="Apri lo storico").wait_for()
+            await water.click()
             await page.get_by_role("button", name="Impostazioni").click()
             await page.get_by_role("button", name="Google Drive", exact=True).click()
             await page.get_by_text("Aggiungi nuovamente Utility Bills", exact=False).wait_for()
             await page.get_by_role("button", name="Nuova bolletta").click()
             await page.get_by_role("combobox", name="Scegli fornitura").select_option(label="Acqua comune")
-            await page.get_by_role("button", name="Chiudi").click()
+            await page.locator("form").get_by_role("button", name="Chiudi").click()
             await page.get_by_role("button", name="Storico", exact=True).click()
             await page.get_by_role("button", name="TEST-001", exact=False).click()
             await page.get_by_role("button", name="Approva", exact=True).click()
-            await page.locator("article.invoice .pill").filter(has_text="Approvate").wait_for()
+            await page.locator("article.invoice .pill").filter(has_text="Approvata").wait_for()
             assert not errors, errors
         finally:
             await browser.close()

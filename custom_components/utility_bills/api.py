@@ -11,7 +11,8 @@ from homeassistant.config_entries import ConfigEntryState
 from .management import query
 from .exporter import drive_entry
 from .parsers import parse_pdf
-from .supplies import normalize_contract
+from .supplies import normalize_contract, find_supply
+from .provider_ui import enrich_list
 
 DOMAIN='utility_bills'
 MAX_UPLOAD=5_000_000
@@ -77,6 +78,7 @@ async def ws_list(hass,connection,msg):
         c=_coordinator(hass)
         async with c.lock:
             result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','property_id','offset','limit')})
+            enrich_list(c.db, result, msg["property_id"])
             result["candidates"] = list(c.db.get("candidates", {}))
             result["drive_routes"] = c.db.get("drive_routes", {})
             result["contacts"] = c.db.get("property_contacts", {})
@@ -170,6 +172,7 @@ async def ws_preview(hass, connection, msg):
     try:
         pdf = await hass.async_add_executor_job(_decode_pdf, msg["pdf"])
         row = await hass.async_add_executor_job(parse_pdf, pdf)
+        row["matched_supply"] = find_supply(_coordinator(hass).db["supplies"], row)
         connection.send_result(msg["id"], row)
     except Exception:
         connection.send_error(msg["id"], "unknown_layout", "Enter the fields manually; the PDF can still be attached")
@@ -309,6 +312,24 @@ async def ws_contact(hass, connection, msg):
     connection.send_result(msg["id"], {})
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "utility_bills/aqp_check",
+    vol.Required("supply_id"): str,
+})
+@websocket_api.async_response
+async def ws_aqp_check(hass, connection, msg):
+    from .aqp_setup import check_local
+    c = _coordinator(hass)
+    try:
+        # The coordinator publishes copy-on-write snapshots. Do not lock while reading PDFs.
+        counts = await hass.async_add_executor_job(check_local, c.db, c.directory, [msg["supply_id"]])
+    except (ValueError, KeyError):
+        connection.send_error(msg["id"], "unknown_supply", "Unknown AQP supply")
+        return
+    connection.send_result(msg["id"], counts)
+
+
 def register(hass):
-    for handler in (ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
+    for handler in (ws_aqp_check,ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
         websocket_api.async_register_command(hass,handler)

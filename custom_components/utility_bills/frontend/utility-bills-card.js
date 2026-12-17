@@ -1,6 +1,5 @@
-/* Utility Bills 0.3.2 — only authenticated admin WebSocket calls handle bill data. */
+/* Utility Bills 0.4.3 — only authenticated admin WebSocket calls handle bill data. */
 const TAG = 'utility-bills-card';
-const money = n => new Intl.NumberFormat(undefined,{style:'currency',currency:'EUR'}).format(n/100);
 const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); };
 const cents = v => {const s=String(v).trim().replace(',','.'); if(!/^-?\d+(\.\d{1,2})?$/.test(s)) throw Error('Invalid amount'); const [a,b='']=s.replace('-','').split('.');const n=Number(a)*100+Number(b.padEnd(2,'0'));return s.startsWith('-')?-n:n;};
 const IT={electricity:'Elettricità',gas:'Gas',water:'Acqua',phone:'Telefono',condominium:'Elettricità',cost:'Costo di competenza',costOnly:'Quota di costo, non da rimborsare',sharedEdit:'Per modificare lo stato della bolletta condivisa, usa la vista Tutti gli immobili o quella del rimborso.',shared:'Ripartizione tra immobili',allProperties:'Tutti gli immobili',noProperty:'Senza immobile',sourceErrors:'Errori caselle email',sources:'Sorgenti email',
@@ -24,6 +23,81 @@ const billsStyle = `
 .invoice{border-width:0 0 1px;border-radius:0;padding:14px 4px}
 .compact .invoice,.compact .metric{padding:7px}.compact .wrap{gap:8px}
 .report{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}.report-actions{display:flex;gap:12px;align-items:center}
+ha-card{container-type:inline-size;--ub-bg:var(--card-background-color,#fff);--ub-fg:var(--primary-text-color,#202936);--ub-panel:color-mix(in srgb,var(--ub-fg) 5%,var(--ub-bg));--ub-line:color-mix(in srgb,var(--ub-fg) 15%,var(--ub-bg));--ub-accent:color-mix(in srgb,#0b9483 70%,var(--ub-fg));--ub-tint:color-mix(in srgb,var(--ub-accent) 9%,var(--ub-bg));--ub-orange:color-mix(in srgb,#ed8800 65%,var(--ub-fg));--ub-blue:color-mix(in srgb,#2b98df 70%,var(--ub-fg))}
+.wrap{padding:20px;gap:16px;grid-template-columns:minmax(0,1fr);line-height:1.45;overflow-wrap:anywhere}
+.wrap *{box-sizing:border-box;min-width:0}
+.wrap [hidden]{display:none}
+.toolbar h2{font-size:23px;font-weight:650;line-height:1.25}
+.eyebrow{font-size:13px;font-weight:500;color:var(--secondary-text-color);display:block;letter-spacing:normal;margin-top:3px}
+button,input,select{border-color:var(--ub-line);font-size:14px;min-height:40px;padding:8px 11px}
+input,select,option{background:var(--ub-bg);color:var(--ub-fg)}
+button{font-weight:500;line-height:1.3}
+button.primary{background:#087567;color:white}
+button:hover:not(:disabled,.primary),button:focus-visible:not(.primary){background:var(--ub-tint)}
+button.primary:hover{background:#056156}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--ub-accent);outline-offset:2px}
+ha-icon{--mdc-icon-size:20px;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--mdc-icon-size);height:var(--mdc-icon-size);vertical-align:middle}
+.head-actions button,.manage{display:flex;align-items:center;justify-content:center;gap:6px}
+.head-actions ha-icon,.manage ha-icon{--mdc-icon-size:17px}
+.head-actions .options{width:40px;flex:none}
+.metrics{grid-template-columns:repeat(auto-fit,minmax(134px,1fr));gap:10px}
+.metric{display:flex;flex-direction:column;justify-content:space-between;background:var(--ub-panel);padding:13px 15px}
+.metric.balance{background:#08665d;color:#fff}
+.metric small{font-weight:500;font-size:13px}
+.metric strong{font-size:21px;letter-spacing:-.025em;margin-top:4px;line-height:1.2}
+.provider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+.provider-tile{padding:12px;display:flex;align-items:center;gap:10px;border-radius:12px;text-align:left;background:transparent}
+.provider-tile[aria-expanded=true]{border-color:var(--ub-accent);background:var(--ub-tint)}
+.provider-tile>ha-icon,.invoice-head>ha-icon{color:var(--secondary-text-color);--mdc-icon-size:18px}
+.provider-label{display:grid;gap:3px;flex:1}
+.provider-label strong{font-size:16px}
+.provider-label span{font-size:13px}
+.mark{display:inline-grid;place-items:center;flex:none;width:37px;height:37px;border-radius:12px;color:var(--mark,var(--ub-accent));background:color-mix(in srgb,currentColor 12%,var(--ub-bg))}
+.edison,.electricity{--mark:var(--ub-orange)}.aqp,.water{--mark:var(--ub-blue)}.gas{--mark:color-mix(in srgb,#df6150 68%,var(--ub-fg))}
+.good{color:var(--ub-accent)}.warn,.attention{color:var(--ub-orange)}
+.attention{font-weight:600}
+.provider-panel,.report-box:not(:empty){border-radius:12px;border:1px solid var(--ub-line);display:grid;gap:12px;padding:16px;margin-top:8px}
+.provider-panel>p{font-size:13px}.manage,.report-actions a{font-weight:600;color:var(--ub-accent);text-decoration:none}
+.supply-row,.account{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.supply-row>div:first-child,.account>div:first-child{flex:1 1 190px}
+.supply-row{border-top:1px solid var(--ub-line);padding-top:12px}
+.check-result{flex-basis:100%;padding:10px;background:var(--ub-panel);border-radius:8px}
+.settings{display:grid;gap:10px}.report-actions{flex-wrap:wrap}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--ub-panel);border-radius:12px;align-items:stretch}
+.tabs button{background:transparent;border:none;color:var(--secondary-text-color);font-size:14px;padding:7px;min-height:36px}
+.tabs button.primary,.tabs button.primary:hover{background:var(--ub-bg);color:var(--ub-accent);box-shadow:0 1px 3px #0002;font-weight:650}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px}
+.invoice{padding:13px 0;border-color:var(--ub-line)}
+.list{gap:0}.list .invoice:last-child{border:0}.invoice-head{gap:11px;border-radius:6px}
+.invoice-head .label{flex:1}.right{flex:none;max-width:41%}
+.invoice-head strong{font-size:15px;line-height:1.45}
+.amount{font-size:18px}
+.pill{display:inline-block;font-size:12px;font-weight:500;margin-top:5px;border-radius:8px;padding:3px 7px;background:var(--ub-panel)}
+.pill.approved{color:var(--ub-accent);background:var(--ub-tint)}
+.pill.review{background:color-mix(in srgb,var(--ub-orange) 12%,var(--ub-bg));color:var(--ub-orange)}
+.field label,.fields>label{display:grid;gap:5px;font-size:13px}
+.field input,.field select{font-size:14px}
+.manual,.detail{background:var(--ub-panel);grid-template-columns:minmax(0,1fr);border-color:var(--ub-line)}
+.pdf-state{font-size:13px}.manual .fields{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.pdf-input{padding:12px;border:1px dashed var(--ub-line);background:var(--ub-bg);border-radius:10px}
+.pdf-input input{border:none;padding-inline:0}
+@container(max-width:620px){
+ .wrap{padding:14px;gap:13px}.toolbar h2{font-size:21px}.head-actions{width:100%;gap:6px}.head-actions button{flex:1 1 100px;padding:7px 5px}
+ .metrics{grid-template-columns:1fr 1fr;gap:7px}.metric{padding:11px}.metric strong{font-size:19px}.metric small{font-size:12px}
+ .provider-grid{gap:7px}.provider-tile{padding:10px 8px;gap:6px;align-items:flex-start}.provider-label strong{font-size:15px}.provider-label span{font-size:12px}
+ .provider-tile>ha-icon{--mdc-icon-size:15px;margin-top:2px}
+ .mark{width:29px;height:29px;border-radius:9px}.mark ha-icon{--mdc-icon-size:18px}
+ .provider-panel{padding:12px}.supply-row .actions{width:100%}.supply-row button{flex:1 1 100px}
+ .tabs button{font-size:13px;padding:6px 3px}.filters{grid-template-columns:minmax(0,1fr) 85px}
+ .filters select:not([hidden]):has(~select){grid-column:1/-1}.filters input[type=search]{grid-column:1/-1}
+ .invoice-head{gap:7px}.invoice-head strong{font-size:14px}.amount{font-size:16px}
+ .manual .fields{grid-template-columns:1fr 1fr}.actions .options{flex:none}
+ input,select,.field input,.field select{font-size:16px}
+}
+@container(max-width:380px){
+ .wrap{padding:12px}.provider-tile .mark,.invoice-head .mark,.head-actions button:not(.options) ha-icon{display:none}
+ .tabs button{font-size:12px}.manual .fields{grid-template-columns:1fr}
+}
 `;
 class UtilityBillsCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:'open'});this.offset=0;this.limit=20;this.status='outstanding';this.search='';this.year='';this.supply='';this.propertyId='';this.openKey=null;this.seq=0;}
@@ -33,7 +107,7 @@ class UtilityBillsCard extends HTMLElement {
     this.config=config||{};this.propertyId=this.config.property_id||'';
     if(this.root){
       ++this.seq;
-      this.shadowRoot.replaceChildren();this.root=null;this.offset=0;this.openKey=null;
+      this.shadowRoot.replaceChildren();this.root=null;this.offset=0;this.openKey=null;this.expandedProvider=null;this.supply=this.year=this.search='';this.result=null;
       this.init();if(this._hass.user.is_admin)this.load();
     }
   }
@@ -41,45 +115,193 @@ class UtilityBillsCard extends HTMLElement {
     this._hass=hass;
     if(!this.root && hass?.user){this.init();if(hass.user.is_admin)this.load();}
   }
-  getCardSize(){return 10;}
+  get it(){return (this._hass?.language||'en').startsWith('it');}
+  tr(it,en){return this.it?it:en;}
+  money(value){return new Intl.NumberFormat(this.it?'it-IT':'en-GB',{style:'currency',currency:'EUR'}).format(value/100);}
+  dateLabel(value,clock=false){
+    if(!value)return '—';
+    const date=new Date(clock?value:value+'T12:00:00Z');
+    if(!Number.isFinite(date.getTime()))return '—';
+    const format={day:'numeric',month:'short',year:'numeric',timeZone:'UTC'};
+    if(clock)Object.assign(format,{hour:'2-digit',minute:'2-digit',timeZone:this._hass.config?.time_zone||'Europe/Rome'});
+    return new Intl.DateTimeFormat(this.it?'it-IT':'en-GB',format).format(date);
+  }
+  icon(name){
+    const node=this.el('ha-icon');node.setAttribute('icon','mdi:'+name);node.setAttribute('aria-hidden','true');return node;
+  }
+  visibleSupply(s){
+    const id=this.propertyId;
+    return !id||s.property_id===(id==='unassigned'?'':id)||Object.hasOwn(s.shared_properties||{},id)||
+      (s.rules||[]).some(rule=>Object.hasOwn(rule.members||{},id))||s.bills?.total>0;
+  }
+  viewBills(supply,status){
+    this.supply=supply.id;this.status=this.filter.value=status;
+    this.search=this.searchInput.value=this.year=this.yearInput.value='';
+    this.expandedProvider=null;this.reset();
+    this.tabs.scrollIntoView({block:'nearest'});
+  }
+  sourceState(source){
+    const state=source.active?source.health?.state:'off';
+    return ({ok:this.tr('Sincronizzato','Synced'),not_checked:this.tr('Primo controllo in attesa','First check pending'),
+      off:this.tr('In pausa','Paused'),auth_required:this.tr('Accesso richiesto','Sign in again'),
+      error:this.tr('Controllo non riuscito','Check failed'),stale:this.t('stale'),check_layout:this.t('check_layout')})[state]||this.tr('In attesa','Pending');
+  }
+  providerPanel(){
+    const area=this.providers;
+    area.replaceChildren();
+    if(this.config.show_providers===false)return;
+    const r=this.result, grid=this.el('div','','provider-grid');
+    let open;
+    for(const id of ['edison','aqp']){
+      const rows=r.supplies.filter(s=>s.provider===id&&this.visibleSupply(s));
+      const accounts=(r.sources||[]).filter(s=>s.kind==='portal'&&
+        (s.provider===id||(!s.provider&&s.id?.startsWith(id+'_')))&&
+        (!this.propertyId||!s.supply_ids?.length||s.supply_ids.some(k=>rows.some(row=>row.id===k))));
+      if(!rows.length&&(!accounts.length||this.propertyId))continue;
+      const isWater=id==='aqp', title=isWater?'MyAQP':'Edison';
+      const review=rows.reduce((n,s)=>n+(s.bills?.review||0),0);
+      const failures=accounts.filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health?.state));
+      const state=failures[0]||accounts.find(s=>s.active)||accounts[0];
+      const status=state?this.sourceState(state):this.tr('Solo PDF','PDF only');
+      const expanded=this.expandedProvider===id;
+      const tile=this.button('',()=>{
+        this.expandedProvider=expanded?null:id;this.providerPanel();
+        area.querySelector('[data-provider="'+id+'"]')?.focus({preventScroll:true});
+      },'provider-tile '+id);
+      tile.dataset.provider=id;tile.setAttribute('aria-expanded',String(expanded));
+      const mark=this.el('span','','mark');mark.append(this.icon(isWater?'water-outline':'lightning-bolt-outline'));
+      const label=this.el('span','','provider-label');
+      const caption=this.el('strong',title);
+      const sub=this.el('span',status,failures.length?'warn':state?.active&&state.health?.state==='ok'?'good':'muted');
+      label.append(caption,sub);
+      if(review)label.append(this.el('span',String(review)+this.tr(' da verificare',' to review'),'attention'));
+      tile.append(mark,label,this.icon(expanded?'chevron-up':'chevron-down'));grid.append(tile);
+      if(expanded)open={id,title,rows,accounts,isWater};
+    }
+    if(!grid.children.length)return;
+    area.append(grid);
+    if(!open)return;
+    const {id,title,rows,accounts,isWater}=open;
+    const panel=this.el('section','','provider-panel '+id);area.append(panel);
+    panel.setAttribute('aria-label',title);
+    const heading=this.el('div','','toolbar');
+    heading.append(this.el('h3',isWater?'Acquedotto Pugliese':this.tr('Edison · Luce e gas','Edison · Electricity and gas')));
+    const link=this.el('a',this.tr('Gestisci','Manage'),'manage');
+    link.href='/config/integrations/integration/utility_bills';
+    link.append(this.icon('arrow-top-right'));heading.append(link);panel.append(heading);
+    if(!accounts.length){
+      panel.append(this.el('p',isWater?this.tr('Portale non collegato. Aggiungi un PDF per leggere i dati della bolletta e controllarli prima di salvarla.','Portal not connected. Add a PDF to read the bill details and review them before saving.'):
+        this.tr('Portale non collegato. Apri Gestisci, scegli Configura e poi Edison · Luce e gas.','Portal not connected. Open Manage, choose Configure and select Edison · Electricity and gas.')));
+    }
+    for(const account of accounts){
+      const line=this.el('div','','account'),info=this.el('div');
+      info.append(this.el('strong',account.name+' · '+this.sourceState(account)));
+      const h=account.health||{};
+      if(h.last_success)info.append(this.el('div',this.tr('Ultimo controllo riuscito · ','Last successful check · ')+this.dateLabel(h.last_success,true),'muted'));
+      if(h.last_renewal)info.append(this.el('div',this.tr('Ultimo rinnovo · ','Last renewal · ')+this.dateLabel(h.last_renewal,true),'muted'));
+      if(h.state==='error')info.append(this.el('p',this.tr('Riprova con Controlla ora. Le bollette salvate restano disponibili.','Try Check now again. Your saved bills are still available.'),'warn'));
+      if(h.state==='auth_required')info.append(this.el('p',isWater?this.tr('Accesso scaduto. I PDF salvati restano disponibili.','Access expired. Saved PDFs are still available.'):
+        this.tr('Apri Gestisci → Configura → Edison → account → Aggiorna le credenziali.','Open Manage → Configure → Edison → account → Update credentials.'),'warn'));
+      line.append(info);
+      if(account.active&&h.state!=='auth_required'){
+        const sync=this.button(this.t('sync'),async()=>{
+          if(this.busy)return;
+          this.busy=true;sync.disabled=true;sync.textContent=this.t('loading');
+          try{
+            await this._hass.callService('utility_bills','sync',{source_id:account.id});
+            await this.load();
+          }catch{this.message(this.tr('Controllo non riuscito. Riprova tra poco.','Check failed. Try again shortly.'),true);}
+          finally{this.busy=false;sync.disabled=false;sync.textContent=this.t('sync');this.updatePager();}
+        });
+        line.append(sync);
+      }
+      panel.append(line);
+    }
+    for(const supply of rows){
+      const row=this.el('div','','supply-row'),info=this.el('div');
+      const label=this.supplyName(supply);
+      const synced=accounts.some(a=>a.active&&a.supply_ids?.includes(supply.id));
+      if(!isWater&&accounts.length&&supply.active&&!synced&&accounts.every(a=>a.supply_ids))info.append(this.el('div',this.tr('Fuori sincronizzazione','Not selected for sync'),'warn'));
+      info.append(this.el('strong',label+(supply.active?'':' · '+this.tr('Disattivata','Disabled'))));
+      const stats=supply.bills;
+      const pieces=[];
+      if(supply.property)pieces.push(supply.property);
+      if(!supply.rules?.length&&supply.percent!=null&&Number(supply.percent)>0)pieces.push(this.tr('Rimborso ','Reimbursement ')+Number(supply.percent).toLocaleString(this.it?'it-IT':'en-GB')+'%');
+      if(stats)pieces.push(stats.total+this.tr(stats.total===1?' bolletta':' bollette',stats.total===1?' bill':' bills'),stats.pdf+' PDF');
+      if(pieces.length)info.append(this.el('div',pieces.join(' · '),'muted'));
+      const buttons=this.el('div','','actions');
+      if(stats?.review)buttons.append(this.button(this.tr('Verifica','Review')+' ('+stats.review+')',()=>this.viewBills(supply,'review'),'primary'));
+      buttons.append(this.button(this.t('ledgerHistory'),()=>this.viewBills(supply,'all')));
+      if(isWater&&r.aqp_local_check&&stats?.pdf){
+        const check=this.button(this.tr('Verifica ultimo PDF','Check latest PDF'),async()=>{
+          const out=this.el('p',this.t('loading'),'check-result');out.setAttribute('role','status');
+          row.querySelector('.check-result')?.remove();row.append(out);check.disabled=true;
+          try{
+            const checked=await this.ws('aqp_check',{supply_id:supply.id});
+            out.textContent=Number(checked.matched)?this.tr('Il PDF più recente corrisponde al contratto e alla bolletta nel registro.','Latest PDF matches the contract and ledger entry.'):
+              Number(checked.missing)?this.tr('Nessun PDF salvato.','No saved PDF.'):this.tr('Apri lo storico e controlla contratto e importo sul PDF.','Open history and check the contract and amount in the PDF.');
+          }catch{out.textContent=this.tr('Impossibile verificare il PDF.','Could not check the PDF.');}
+          finally{check.disabled=false;}
+        });
+        buttons.append(check);
+      }
+      if(isWater&&supply.active)buttons.append(this.button(this.tr('Aggiungi PDF','Add PDF'),()=>{
+        if(this.manualBox.childNodes.length){this.manualBox.scrollIntoView({block:'nearest'});return;}
+        this.showManual(null,supply);
+      },'primary'));
+      row.append(info,buttons);panel.append(row);
+    }
+    panel.append(this.el('p',this.tr('Le nuove bollette contano dopo l’approvazione. Il pagamento al fornitore e il rimborso sono separati.','New bills count once approved. Supplier payments and reimbursements are separate.'),'muted'));
+  }
+  getCardSize(){return 12;}
   getGridOptions(){return {columns:12,rows:'auto',min_columns:6,min_rows:3};}
   t(k){return (this._hass?.language||'en').startsWith('it')?(IT[k]||k):(EN[k]||k);}
   typeName(code){return this.t(code==='condominium'?'electricity':code);}
-  supplyName(s){if(!s)return '';const generated=s.name===s.provider.toUpperCase()+' '+s.utility;return (generated?s.provider.toUpperCase()+' · '+this.typeName(s.utility):s.name)+(s.comment?' · '+s.comment:'');}
+  supplyName(s){if(!s)return '';const generated=s.name===s.provider.toUpperCase()+' '+s.utility;const name=generated?s.provider.toUpperCase()+' · '+this.typeName(s.utility):s.name;
+    return name.replace(/\b(IT\d{3}E\w{8,9}|\d{14})\b/gi,m=>'…'+m.slice(-4))+(s.comment?' · '+s.comment:'');}
   el(tag,text='',cls=''){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;}
   button(label,fn,cls=''){const b=this.el('button',label,cls);b.type='button';b.addEventListener('click',fn);return b;}
   field(label,value='',type='text'){const root=this.el('div','','field'),lab=this.el('label',label),input=this.el('input');input.type=type;if(type!=='file')input.value=value;lab.append(input);root.append(lab);return {root,input};}
   select(options,value,fn){const s=this.el('select');for(const [v,label] of options){const o=this.el('option',label);o.value=v;s.append(o);}s.value=value;s.addEventListener('change',()=>fn(s.value));return s;}
   async ws(type,data={}){return this._hass.callWS({type:'utility_bills/'+type,...data});}
   message(text,error=false){this.msg.textContent=text||'';this.msg.className='message'+(error?' error':'');}
-  async run(fn){if(this.busy)return;this.busy=true;this.root.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn();this.message(this.t('saved'));}catch(e){this.message(e?.message||String(e),true);}finally{this.busy=false;this.root.querySelectorAll('button').forEach(b=>b.disabled=false);this.updatePager();}}
+  async run(fn){if(this.busy)return;this.busy=true;const buttons=[...this.root.querySelectorAll('button:enabled')];buttons.forEach(b=>b.disabled=true);try{await fn();this.message(this.t('saved'));}catch(e){this.message(e?.message||String(e),true);}finally{this.busy=false;buttons.forEach(b=>b.disabled=false);this.updatePager();}}
   init(){
     this.root=this.el('ha-card');const style=this.el('style',css + billsStyle),wrap=this.el('div','','wrap');this.shadowRoot.append(style,this.root);this.root.append(wrap);this.root.classList.toggle('compact',Boolean(this.config.compact));
-    const head=this.el('div','','toolbar');head.append(this.el('h2',this.config?.title||this.t('title')));
-    if(this._hass.user.is_admin)head.append(this.button(this.t('report'),()=>this.showReport(),'primary'));
-    this.reportBox=this.el('div');wrap.append(head,this.reportBox);this.msg=this.el('div','','message');this.msg.setAttribute('role','status');
+    const head=this.el('div','','toolbar'),title=this.config.title||this.t('title');
+    const parts=title.split(' · '),heading=this.el('h2',parts.shift());
+    if(parts.length)heading.append(this.el('span',parts.join(' · '),'eyebrow'));
+    head.append(heading);this.reportBox=this.el('div','','report-box');wrap.append(head,this.reportBox);
+    this.msg=this.el('div','','message');this.msg.setAttribute('role','status');
     if(!this._hass.user.is_admin){wrap.append(this.el('p',this.t('denied')));return;}
-    const tools=this.el('div','','actions');
-    tools.append(this.button(this.t('manual'),()=>this.showManual(),'primary'));
+    const tools=this.el('div','','actions head-actions');head.append(tools);
+    const add=this.button(this.t('manual'),()=>this.showManual(),'primary');
+    add.prepend(this.icon('plus'));
+    const report=this.button(this.tr('Resoconto','Statement'),()=>this.showReport());
+    report.prepend(this.icon('whatsapp'));report.title=this.t('report');
+    const settings=this.button('',()=>this.showSettings(),'options');settings.append(this.icon('cog-outline'));
+    settings.title=this.t('preferences');settings.setAttribute('aria-label',settings.title);
+    tools.append(add,report,settings);
+    this.providers=this.el('div','','providers');
     this.metrics=this.el('div','','metrics');const filters=this.el('div','','filters');
-    this.tabs=this.el('div','','actions');
+    this.tabs=this.el('div','','tabs');
     for(const [key,label] of [['review',this.t('review')],['outstanding',this.t('outstanding')],['all',this.t('ledgerHistory')]]){
       const tab=this.button(label,()=>{this.status=key;this.filter.value=key;this.reset();});
       tab.dataset.status=key;this.tabs.append(tab);
     }
     this.filter=this.select(['all','active','review','outstanding','approved','excluded','archive','removed'].map(k=>[k,this.t(k)]),this.status,v=>{this.status=v;this.reset();});
     this.filter.setAttribute('aria-label',this.t('title'));
-    this.propertySelect=this.select([['',this.t('allProperties')],['unassigned',this.t('noProperty')]],this.propertyId,v=>{this.propertyId=v;this.supply='';this.reset();});
+    this.propertySelect=this.select([['',this.t('allProperties')],['unassigned',this.t('noProperty')]],this.propertyId,v=>{this.propertyId=v;this.supply='';this.expandedProvider=null;this.reset();});
     this.propertySelect.setAttribute('aria-label',this.t('property'));
     this.propertySelect.disabled=Boolean(this.config?.property_id);
     this.supplySelect=this.select([['',this.t('supply')]],this.supply,v=>{this.supply=v;this.reset();});
     this.supplySelect.setAttribute('aria-label',this.t('supply'));
     this.yearInput=this.el('input');this.yearInput.placeholder=this.t('year');this.yearInput.inputMode='numeric';this.yearInput.maxLength=4;this.yearInput.setAttribute('aria-label',this.t('year'));this.yearInput.addEventListener('change',()=>{if(!/^(?:\d{4})?$/.test(this.yearInput.value)){this.message('YYYY',true);return;}this.year=this.yearInput.value;this.reset();});
-    this.searchInput=this.el('input');this.searchInput.type='search';this.searchInput.placeholder=this.t('search');this.searchInput.maxLength=150;this.searchInput.addEventListener('change',()=>{this.search=this.searchInput.value;this.reset();});
+    this.searchInput=this.el('input');this.searchInput.type='search';this.searchInput.setAttribute('aria-label',this.t('search'));this.searchInput.placeholder=this.t('search');this.searchInput.maxLength=150;this.searchInput.addEventListener('change',()=>{this.search=this.searchInput.value;this.reset();});
     if(!this.config.property_id)filters.append(this.propertySelect);
-    filters.append(this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.settingsBox=this.el('div');this.candidates=this.el('div');tools.append(this.button(this.t('preferences'),()=>this.showSettings()));this.list=this.el('div','','list');const pager=this.el('div','','pager');
+    filters.append(this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.settingsBox=this.el('div','','settings');this.candidates=this.el('div');this.list=this.el('div','','list');const pager=this.el('div','','pager');
     this.prev=this.button(this.t('previous'),()=>{this.offset=Math.max(0,this.offset-this.limit);this.openKey=null;this.load();});this.pageLabel=this.el('span','','muted');this.next=this.button(this.t('next'),()=>{this.offset+=this.limit;this.openKey=null;this.load();});pager.append(this.prev,this.pageLabel,this.next);
-    wrap.append(tools,...(this.config.show_metrics===false?[]:[this.metrics]),this.tabs,filters,this.settingsBox,this.candidates,this.manualBox,this.msg,this.list,pager);
+    wrap.append(this.settingsBox,this.manualBox,...(this.config.show_metrics===false?[]:[this.metrics]),this.providers,this.tabs,filters,this.candidates,this.msg,this.list,pager);
   }
   async showReport(){
     const pid=this.propertyId;
@@ -110,7 +332,7 @@ class UtilityBillsCard extends HTMLElement {
     }catch(error){this.message(error.message||String(error),true);}
   }
   reset(){this.reportBox?.replaceChildren();this.offset=0;this.openKey=null;this.load();}
-  updatePager(){if(!this.prev)return;const total=this.result?.total||0;this.prev.disabled=this.busy||this.offset===0;this.next.disabled=this.busy||this.offset+this.limit>=total;this.pageLabel.textContent=total?String(this.offset+1)+'–'+Math.min(total,this.offset+this.limit)+' / '+total:'0';}
+  updatePager(){if(!this.prev)return;const total=this.result?.total||0;this.prev.parentNode.hidden=total<=this.limit;this.prev.disabled=this.busy||this.offset===0;this.next.disabled=this.busy||this.offset+this.limit>=total;this.pageLabel.textContent=total?String(this.offset+1)+'–'+Math.min(total,this.offset+this.limit)+' / '+total:'0';}
   async load(){
     if(!this.list)return;const seq=++this.seq;this.message(this.t('loading'));
     try{const result=await this.ws('list',{status:this.status,property_id:this.propertyId,supply:this.supply,year:this.year,search:this.search,offset:this.offset,limit:this.limit});
@@ -121,7 +343,7 @@ class UtilityBillsCard extends HTMLElement {
   }
   render(){
     const r=this.result;this.metrics.replaceChildren();
-    for(const [label,value] of [['cost',money(r.totals.cost_cents??0)],...(!this.propertyId?[['managedCost',money(r.totals.managed_cost??0)]]:[]),['outstanding',money(r.totals.outstanding)],['pending',money(r.totals.pending_cost??r.totals.review)],['reimbursed',money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
+    for(const [label,value] of [['cost',this.money(r.totals.cost_cents??0)],...(!this.propertyId?[['managedCost',this.money(r.totals.managed_cost??0)]]:[]),['outstanding',this.money(r.totals.outstanding)],['pending',this.money(r.totals.pending_cost??r.totals.review)],['reimbursed',this.money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
       if((label==='errors'||label==='sourceErrors')&&Number(value)===0)continue;
       const m=this.el('div','','metric');m.classList.toggle('balance',label==='outstanding');m.append(this.el('small',this.t(label)),this.el('strong',value));this.metrics.append(m);
     }
@@ -130,13 +352,13 @@ class UtilityBillsCard extends HTMLElement {
       const selected=tab.dataset.status===this.status;
       tab.classList.toggle('primary',selected);tab.setAttribute('aria-pressed',String(selected));
     }
-    this.renderCandidates();
+    this.providerPanel();this.renderCandidates();
     this.propertySelect.replaceChildren();
     for(const [v,label] of [['',this.t('allProperties')],['unassigned',this.t('noProperty')],...(r.properties||[]).map(p=>[p.id,p.name+(p.active?'':' (inactive)')])]){const o=this.el('option',label);o.value=v;this.propertySelect.append(o);}
     this.propertySelect.value=this.propertyId;
     this.propertySelect.disabled=Boolean(this.config?.property_id);
     const selected=this.supply;this.supplySelect.replaceChildren();
-    for(const [v,label] of [['',this.t('supply')],...r.supplies.filter(s=>!this.propertyId||(s.property_id===(this.propertyId==='unassigned'?'':this.propertyId)||Object.hasOwn(s.shared_properties||{},this.propertyId)||(s.rules||[]).some(rule=>Object.hasOwn(rule.members,this.propertyId)))).map(s=>[s.id,this.supplyName(s)+(s.property?' · '+s.property:'')])]){const o=this.el('option',label);o.value=v;this.supplySelect.append(o);}this.supplySelect.value=selected;
+    for(const [v,label] of [['',this.t('supply')],...r.supplies.filter(s=>this.visibleSupply(s)).map(s=>[s.id,this.supplyName(s)+(s.property?' · '+s.property:'')])]){const o=this.el('option',label);o.value=v;this.supplySelect.append(o);}this.supplySelect.value=selected;
     this.list.replaceChildren();if(!r.items.length)this.list.append(this.el('p',this.t('empty'),'muted'));
     for(const invoice of r.items)this.list.append(this.invoice(invoice));
     this.updatePager();
@@ -144,9 +366,13 @@ class UtilityBillsCard extends HTMLElement {
   invoice(inv){
     const box=this.el('article','','invoice'),head=this.el('button','','invoice-head'),left=this.el('div'),right=this.el('div','','right');
     const supply=this.result.supplies.find(s=>s.id===inv.supply_id);const property=this.result.properties?.find(p=>p.id===(inv.view_cost_only?this.propertyId:inv.property_id));
-    left.append(this.el('strong',(supply?this.supplyName(supply):inv.provider.toUpperCase()+' · '+this.typeName(inv.utility))),this.el('div',inv.issued+' · '+inv.number+(property?' · '+property.name:''),'muted'),this.el('div',this.t(this.status==='removed'?'removed':inv.archived?'archive':inv.status),'pill'));
-    right.append(this.el('div',inv.allocations?money(inv.view_cost_cents):inv.view_cost_only?money(inv.view_cost_cents):inv.percent==null?'—':money(inv.share_cents),'amount'),this.el('div',inv.allocations?this.t('split'):inv.view_cost_only?inv.view_percent+'% · '+this.t('costOnly'):inv.percent==null?this.t('unassigned'):inv.percent+'% · '+money(inv.amount_cents),'muted'));
-    head.type='button';head.append(left,right);head.setAttribute('aria-expanded',String(this.openKey===inv.key));
+    const tag=inv.archived?'archive':this.status==='removed'?'removed':inv.status;
+    const label=({approved:this.tr('Approvata','Approved'),excluded:this.tr('Esclusa','Excluded'),archive:this.tr('Archiviata','Archived'),removed:this.tr('Rimossa','Removed')})[tag]||this.t(tag);
+    const mark=this.el('span','','mark '+inv.utility);
+    mark.append(this.icon(({water:'water-outline',gas:'fire',electricity:'lightning-bolt-outline',phone:'phone-outline'})[inv.utility]||'file-document-outline'));
+    left.className='label';left.append(this.el('strong',(supply?this.supplyName(supply):inv.provider.toUpperCase()+' · '+this.typeName(inv.utility))),this.el('div',this.dateLabel(inv.issued)+' · '+inv.number+(property&&!this.propertyId?' · '+property.name:''),'muted'),this.el('div',label,'pill '+tag));
+    right.append(this.el('div',inv.allocations?this.money(inv.view_cost_cents):inv.view_cost_only?this.money(inv.view_cost_cents):inv.percent==null?'—':this.money(inv.share_cents),'amount'),this.el('div',inv.allocations?this.t('split'):inv.view_cost_only?Number(inv.view_percent).toLocaleString(this.it?'it-IT':'en-GB')+'% · '+this.t('costOnly'):inv.percent==null?this.t('unassigned'):Number(inv.percent).toLocaleString(this.it?'it-IT':'en-GB')+'% · '+this.money(inv.amount_cents),'muted'));
+    head.type='button';head.append(mark,left,right,this.icon(this.openKey===inv.key?'chevron-up':'chevron-down'));head.setAttribute('aria-expanded',String(this.openKey===inv.key));
     head.addEventListener('click',()=>{this.openKey=this.openKey===inv.key?null:inv.key;this.render();});box.append(head);
     if(this.openKey===inv.key)box.append(this.details(inv));return box;
   }
@@ -156,11 +382,11 @@ class UtilityBillsCard extends HTMLElement {
   }
   details(inv){
     const box=this.el('div','','detail'),facts=this.el('div','','fields');
-    for(const [label,value] of [['period',inv.period_start+' – '+inv.period_end],['due',inv.due],['amount',money(inv.amount_cents)],['share',inv.percent==null?'—':money(inv.share_cents)],['paid',money(inv.reimbursed_cents)]]){
+    for(const [label,value] of [['period',this.dateLabel(inv.period_start)+' – '+this.dateLabel(inv.period_end)],['due',this.dateLabel(inv.due)],['amount',this.money(inv.amount_cents)],['share',inv.percent==null?'—':this.money(inv.share_cents)],['paid',this.money(inv.reimbursed_cents)]]){
       const f=this.el('div');f.append(this.el('div',this.t(label),'muted'),this.el('strong',value));facts.append(f);
     }box.append(facts);
     const a=this.el('div','','actions');if(inv.has_pdf)a.append(this.button(this.t('pdf'),()=>this.download(inv)));
-    const shared=Object.entries(inv.shared_costs||{});if(shared.length){const breakdown=this.el('div','','fields');for(const [pid,c] of shared){const prop=this.result.properties.find(p=>p.id===pid);const x=this.el('div');x.append(this.el('div',prop?.name||pid,'muted'),this.el('strong',c.percent+'% · '+money(c.cost_cents)));breakdown.append(x);}box.append(this.el('h3',this.t('shared')),breakdown);}
+    const shared=Object.entries(inv.shared_costs||{});if(shared.length){const breakdown=this.el('div','','fields');for(const [pid,c] of shared){const prop=this.result.properties.find(p=>p.id===pid);const x=this.el('div');x.append(this.el('div',prop?.name||pid,'muted'),this.el('strong',c.percent+'% · '+this.money(c.cost_cents)));breakdown.append(x);}box.append(this.el('h3',this.t('shared')),breakdown);}
     this.financialDetails(box,inv);
     if(inv.view_cost_only && !inv.allocations){box.append(a,this.el('p',this.t('sharedEdit'),'muted'));this.history(box,inv);return box;}
     if(this.status==='removed'){a.append(this.button(this.t('restore'),()=>this.change(inv,'restore'), 'primary'));box.append(a);this.history(box,inv);return box;}
@@ -182,7 +408,7 @@ class UtilityBillsCard extends HTMLElement {
     if(!inv.reimbursed_cents&&!inv.supplier_paid_cents)a.append(this.button(this.t('remove'),()=>this.change(inv,'remove',{confirm:true},this.t('confirmRemove')),'danger'));
     box.append(a);this.history(box,inv);return box;
   }
-  history(box,inv){const h=this.el('details');h.append(this.el('summary',this.t('history')));const out=this.el('div','','history');h.append(out);box.append(h);h.addEventListener('toggle',async()=>{if(!h.open)return;out.textContent=this.t('loading');try{const r=await this.ws('detail',{invoice:inv.key});out.replaceChildren();for(const p of [...(r.payments||[]),...(r.supplier_payments||[]).map(x=>({...x,note:this.t('supplierPay')+' '+(x.note||'')}))])out.append(this.el('div',(p.date||'—')+' · '+money(p.delta_cents)+' · '+(p.note||p.kind)));for(const e of (r.audit||[]).slice().reverse())out.append(this.el('div',e.at.slice(0,16).replace('T',' ')+' · '+e.operation));if(!out.childNodes.length)out.textContent=this.t('noHistory');}catch(e){out.textContent=e.message||String(e);}});}
+  history(box,inv){const h=this.el('details');h.append(this.el('summary',this.t('history')));const out=this.el('div','','history');h.append(out);box.append(h);h.addEventListener('toggle',async()=>{if(!h.open)return;out.textContent=this.t('loading');try{const r=await this.ws('detail',{invoice:inv.key});out.replaceChildren();for(const p of [...(r.payments||[]),...(r.supplier_payments||[]).map(x=>({...x,note:this.t('supplierPay')+' '+(x.note||'')}))])out.append(this.el('div',(p.date||'—')+' · '+this.money(p.delta_cents)+' · '+(p.note||p.kind)));for(const e of (r.audit||[]).slice().reverse())out.append(this.el('div',e.at.slice(0,16).replace('T',' ')+' · '+e.operation));if(!out.childNodes.length)out.textContent=this.t('noHistory');}catch(e){out.textContent=e.message||String(e);}});}
   async download(inv){await this.run(async()=>{const r=await this.ws('pdf',{invoice:inv.key});const raw=atob(r.base64);const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=this.el('a');a.href=url;a.download=(inv.provider+'_'+inv.number).replace(/[^a-zA-Z0-9._-]/g,'_')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);});}
   async encodePdf(file) {
     if(file.size>5000000) throw Error('PDF max 5 MB');
@@ -234,7 +460,7 @@ class UtilityBillsCard extends HTMLElement {
       body.append(selector,editor);render(selector.value);
     };
     tabs.append(this.button(this.t('rules'),rules),this.button('Google Drive',()=>this.driveSettings(body,supplies)));
-    tabs.append(this.button(this.t('sync'),()=>this.run(async()=>{await this._hass.callService('utility_bills','sync',{});await this.load();})),
+    tabs.append(this.button(this.tr('Controlla tutte le fonti','Check all sources'),()=>this.run(async()=>{await this._hass.callService('utility_bills','sync',{});await this.load();})),
       this.button(this.t('retry'),()=>this.run(async()=>{await this._hass.callService('utility_bills','retry_failed',{});await this.load();})));
     const contact=()=>{
       body.replaceChildren();
@@ -251,7 +477,7 @@ class UtilityBillsCard extends HTMLElement {
       body.append(selector,editor);draw(selector.value);
     };
     tabs.prepend(this.button(this.t('contact'),contact));
-    panel.append(tabs,body);contact();
+    panel.append(tabs,body,this.button(this.t('close'),()=>panel.replaceChildren()));contact();
   }
   splitEditor(box,supply,invoice){
     const rules=supply?.rules||[];
@@ -310,9 +536,9 @@ class UtilityBillsCard extends HTMLElement {
       const breakdown=this.el('div','','fields');
       for(const [pid,line] of Object.entries(inv.allocations)){
         const prop=this.result.properties.find(p=>p.id===pid);
-        breakdown.append(this.el('div',(prop?.name||pid)+' · '+money(line.cost_cents)+' · '+this.t('share')+' '+money(line.recoverable_cents)+' · '+this.t('viewReceipt')+' '+money(line.received_cents)));
+        breakdown.append(this.el('div',(prop?.name||pid)+' · '+this.money(line.cost_cents)+' · '+this.t('share')+' '+this.money(line.recoverable_cents)+' · '+this.t('viewReceipt')+' '+this.money(line.received_cents)));
       }
-      if(inv.external_cents)breakdown.append(this.el('div',this.t('externalAmount')+' · '+money(inv.external_cents)));
+      if(inv.external_cents)breakdown.append(this.el('div',this.t('externalAmount')+' · '+this.money(inv.external_cents)));
       box.append(breakdown);
     }
     if(canEdit && !inv.has_pdf){
@@ -325,6 +551,7 @@ class UtilityBillsCard extends HTMLElement {
       const split=this.el('details');split.append(this.el('summary',this.t('split')));
       this.splitEditor(split,supply,inv);box.append(split);
     }
+    if(inv.status==='review')box.append(this.el('p',this.tr('Verifica importo e quota. Approva per includere la bolletta nei totali. Il pagamento al fornitore resta separato dal rimborso.','Review the amount and share. Approve to include this bill in totals. Supplier payment is separate from reimbursement.'),'muted'));
     if(!canEdit || inv.status==='excluded')return;
     const makePayment=(label,operation,maximum,received,pid)=>{
       const section=this.el('details');section.append(this.el('summary',label));
@@ -337,7 +564,7 @@ class UtilityBillsCard extends HTMLElement {
         this.change(inv,operation,data);
       }catch(e){this.message(e.message,true);}};
       fields.append(amount.root,day.root,note.root,this.button(this.t('save'),()=>save(false)),
-        this.button(this.t('settle')+' · '+money(maximum),()=>save(true)));
+        this.button(this.t(operation==='supplier_payment'?'settle':'fullPayment')+' · '+this.money(maximum),()=>save(true)));
       section.append(fields);box.append(section);
     };
     const due=inv.due_cents??inv.amount_cents;
@@ -414,9 +641,10 @@ class UtilityBillsCard extends HTMLElement {
     const scope=this.select([['*',this.t('globalRoute')],...propertyScopes,...supplies],initial,draw);
     body.append(scope,editor);draw(initial);
   }
-  showManual(candidate=null){
+  showManual(candidate=null,target=null){
     if(this.manualBox.childNodes.length){this.manualBox.replaceChildren();return;}
-    const form=this.el('form','','manual');form.append(this.el('h3',this.t('manual')),this.el('p',this.t('manualHint'),'muted'));const fields=this.el('div','','fields'),inputs={};
+    const form=this.el('form','','manual');form.append(this.el('h3',target?'MyAQP · '+this.t('manual'):this.t('manual')),
+      this.el('p',target?this.tr('Scegli il PDF dell’acqua. Controlla numero, periodo e importi prima di salvare. La quota segue le regole della fornitura.','Choose the water bill PDF. Check its number, period and amounts before saving. Supply rules determine the share.'):this.t('manualHint'),'muted'));const fields=this.el('div','','fields'),inputs={};
     for(const [name,label,type,value] of [['provider','provider','text',''],['utility','customType','text','electricity'],['number','number','text',''],['contract_id','contract','text',''],['issued','issued','date',today()],['due','due','date',''],['period_start','start','date',''],['period_end','end','date',''],['amount','amount','text',''],['due_amount','dueAmount','text',''],['percent','optionalShare','text','']]){
       const f=this.field(this.t(label),value,type);if(!['contract_id','percent','due_amount'].includes(name))f.input.required=true;fields.append(f.root);inputs[name]=f.input;
     }
@@ -424,29 +652,50 @@ class UtilityBillsCard extends HTMLElement {
     const supplyField=this.el('label',this.t('choose'));
     const supplyInput=this.select([['','—'],...supplies.map(s=>[s.id,this.supplyName(s)])],'',sid=>{
       const supply=supplies.find(s=>s.id===sid);
-      if(supply){inputs.provider.value=supply.provider;inputs.utility.value=supply.utility;inputs.contract_id.value='';}
+      if(supply){inputs.provider.value=supply.provider;inputs.utility.value=supply.utility;}
+      for(const field of ['provider','utility'])inputs[field].closest('.field').hidden=Boolean(supply);
       inputs.provider.readOnly=inputs.utility.readOnly=Boolean(supply);
     });
     supplyField.append(supplyInput);fields.prepend(supplyField);inputs.supply_id=supplyInput;
     const propertyField=this.el('div','','field');propertyField.append(this.el('label',this.t('property')));const propertyInput=this.select([['',this.t('noProperty')],...(this.result?.properties||[]).filter(p=>p.active).map(p=>[p.id,p.name])],this.propertyId==='unassigned'?'':this.propertyId,()=>{});propertyField.append(propertyInput);fields.append(propertyField);inputs.property_id=propertyInput;
-    const file=this.field(this.t('file'),'','file');file.input.accept='application/pdf,.pdf';fields.append(file.root);
+    if(target){supplyInput.value=target.id;supplyInput.dispatchEvent(new Event('change'));}
+    const file=this.field(this.t('file'),'','file');file.input.accept='application/pdf,.pdf';file.root.classList.add('pdf-input');
+    const note=this.el('div','','pdf-state');note.setAttribute('role','status');
+    if(!candidate)form.append(file.root,note);
+    let version=0;
     if(candidate){file.input.disabled=true;fields.append(this.button(this.t('pdf'),()=>this.downloadCandidate(candidate)));}
     else file.input.addEventListener('change',async()=>{
-      const f=file.input.files[0];if(!f)return;
+      const attempt=++version,f=file.input.files[0];
+      if(attempt>1){
+        for(const key of ['contract_id','number','issued','due','period_start','period_end','amount','due_amount'])inputs[key].value='';
+      }
+      note.textContent='';save.disabled=false;
+      if(!f)return;
+      if(f.size>5000000){note.textContent='PDF max 5 MB';save.disabled=true;return;}
+      save.disabled=true;note.textContent=this.t('loading');
       try {
         const pdf=await this.encodePdf(f);
         const row=await this.ws('preview_pdf',{pdf});
-        if(supplyInput.value){supplyInput.value='';inputs.provider.readOnly=inputs.utility.readOnly=false;}
+        if(attempt!==version)return;
+        const mismatch=supplyInput.value&&(row.provider!==inputs.provider.value||row.utility!==inputs.utility.value||
+          (row.contract_id&&'matched_supply' in row&&row.matched_supply!==supplyInput.value));
+        if(mismatch){
+          supplyInput.value='';supplyInput.dispatchEvent(new Event('change'));
+        }
+        if(!mismatch&&row.matched_supply&&supplies.some(s=>s.id===row.matched_supply)){
+          supplyInput.value=row.matched_supply;supplyInput.dispatchEvent(new Event('change'));
+        }
         for(const [k,v] of Object.entries(row))if(inputs[k] && v!=null)inputs[k].value=v;
         inputs.amount.value=(row.amount_cents/100).toFixed(2);
         if(row.due_cents!=null)inputs.due_amount.value=(row.due_cents/100).toFixed(2);
-        this.message('');
-      } catch(e){this.message(this.t('pdfUnknown'));}
+        note.textContent=mismatch?this.tr('Il contratto è diverso. Ho tolto la selezione. Controlla fornitura e appartamento prima di salvare.','Different contract. Supply cleared. Review the supply and property before saving.'):this.tr('PDF letto. Verifica i dati prima di salvare.','PDF read. Check the fields before saving.');
+      }catch{if(attempt===version)note.textContent=this.t('pdfUnknown');}
+      finally{if(attempt===version)save.disabled=false;}
     });
     const save=this.el('button',this.t('save'),'primary');save.type='submit';form.append(fields,save,this.button(this.t('close'),()=>this.manualBox.replaceChildren()));
-    form.addEventListener('submit',e=>{e.preventDefault();this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);}
+    form.addEventListener('submit',e=>{e.preventDefault();if(save.disabled)return;this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);}
       await this.ws('manual',request);this.manualBox.replaceChildren();this.status='active';this.filter.value='active';this.supply='';this.year='';this.yearInput.value='';this.search='';this.searchInput.value='';this.offset=0;await this.load();});});
-    this.manualBox.append(form);
+    this.settingsBox.replaceChildren();this.manualBox.append(form);this.manualBox.scrollIntoView({block:'start'});
   }
 }
 class UtilityBillsEditor extends HTMLElement {
@@ -479,6 +728,7 @@ class UtilityBillsEditor extends HTMLElement {
       for(const p of data.properties)property.add(new Option(p.name,p.id));
       property.value=this.config.property_id||'';property.disabled=false;
     }).catch(()=>{property.title=it?'Accesso amministratore richiesto':'Administrator access required';});
+    field('show_providers',it?'Mostra Edison e MyAQP':'Show Edison and MyAQP','checkbox',true);
     field('show_metrics',it?'Mostra riepilogo importi':'Show balance summary','checkbox',true);
     field('compact',it?'Vista compatta':'Compact layout','checkbox',false);
     field('notify_service',it?'Azione notify (es. mobile_app_iphone_di_pier)':'Notify action (e.g. mobile_app_phone)','text');
