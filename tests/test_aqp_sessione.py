@@ -167,3 +167,36 @@ class Integration(IsolatedAsyncioTestCase):
         del retry[1][2]["response"][0]["T_EC_ITEMS"][1:]
         events = iter(retry)
         self.assertEqual([row async for row in pull(client, {records[0][0]})], [])
+
+
+class Restart(TestCase):
+    def test_password_field_only_on_official_site(self):
+        page = Mock(url="https://example.org")
+        self.assertFalse(session.login_visible([page]))
+        page.locator.assert_not_called()
+        page.url = session.PORTAL
+        page.locator.return_value.count.return_value = 1
+        self.assertTrue(session.login_visible([page]))
+
+    def test_session_outcomes(self):
+        first, again = session.Check(), session.Check()
+        send(first, data()[:1])
+        self.assertEqual(session.session_result(first, again), "inconcludente")
+        again.report["modulo_login_visibile"] = True
+        self.assertEqual(session.session_result(first, again), "modulo_login_visibile")
+        send(again, data()[:1])
+        self.assertEqual(session.session_result(first, again), "stesse_forniture")
+        again.schema.records.popitem()
+        self.assertEqual(session.session_result(first, again), "forniture_diverse")
+        again.report["http"]["loginUser"] = 200
+        self.assertEqual(session.session_result(first, again), "nuovo_login_osservato")
+
+    @patch("builtins.print")
+    @patch.object(session, "visit")
+    def test_visible_success_does_not_imply_automatic_access(self, visit, output):
+        first = session.Check()
+        send(first, data()[:1])
+        visit.side_effect = [first, first, session.Check()]
+        self.assertEqual(session.session_test(None, None, None), 2)
+        self.assertEqual([call.kwargs["mode"] for call in visit.call_args_list],
+                         ["prima", "visibile", "automatica"])

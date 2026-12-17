@@ -229,7 +229,45 @@ def offline(path, indices):
     return check
 
 
-def visit(pw, profile, restart=False, executable=None):
+def login_visible(pages):
+    return any(official(page.url) and page.locator("input[type=password]:visible").count()
+               for page in pages)
+
+
+def session_result(first, again):
+    if "loginUser" in again.report["http"]:
+        return "nuovo_login_osservato"
+    if again.schema and first.schema:
+        return ("stesse_forniture" if again.schema.records == first.schema.records
+                else "forniture_diverse")
+    if again.report.get("modulo_login_visibile"):
+        return "modulo_login_visibile"
+    return "inconcludente"
+
+
+def session_test(pw, profile, executable):
+    print("Prima finestra. Accedi se necessario e apri le forniture. Non scaricare PDF.", flush=True)
+    first = visit(pw, profile, executable=executable, mode="prima")
+    print(json.dumps({"prima": first.report}, indent=2), flush=True)
+    if not first.schema:
+        return 1
+    print("Seconda finestra. Non inserire credenziali. Se sei già dentro, apri le forniture. "
+          "Se vedi il login attendi la chiusura automatica.", flush=True)
+    visible = visit(pw, profile, executable=executable, mode="visibile")
+    result = session_result(first, visible)
+    print(json.dumps({"riapertura_visibile": result, "eventi_visibile": visible.report}, indent=2),
+          flush=True)
+    if result in ("nuovo_login_osservato", "forniture_diverse"):
+        return 2
+    print("Verifica senza finestra in corso…", flush=True)
+    hidden = visit(pw, profile, True, executable, mode="automatica")
+    automatic = session_result(first, hidden)
+    print(json.dumps({"riapertura_automatica": automatic, "eventi_automatici": hidden.report},
+                     indent=2), flush=True)
+    return 0 if automatic == "stesse_forniture" else 2
+
+
+def visit(pw, profile, restart=False, executable=None, *, mode=None):
     check = Check()
     if not executable and not Path(pw.chromium.executable_path).is_file():
         executable = shutil.which("chromium") or shutil.which("google-chrome")
@@ -246,11 +284,22 @@ def visit(pw, profile, restart=False, executable=None):
         context.on("page", watch)
         page = context.pages[0] if context.pages else context.new_page()
         page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
-        deadline = time.monotonic() + (35 if restart else 300)
+        deadline = time.monotonic() + (35 if restart else 90 if mode == "visibile" else 300)
+        login_since = ready_since = None
         next_update = time.monotonic() + 5
         while time.monotonic() < deadline and context.pages:
             check.drain()
-            if (restart and check.schema) or check.pdf or time.monotonic() >= check.stop_at:
+            if mode:
+                now = time.monotonic()
+                visible = login_visible(context.pages)
+                check.report["modulo_login_visibile"] = visible
+                login_since = (login_since or now) if visible else None
+                ready_since = (ready_since or now) if check.schema else None
+                if ready_since and now - ready_since >= 3:
+                    break
+                if mode != "prima" and login_since and not check.schema and now - login_since >= 10:
+                    break
+            elif (restart and check.schema) or check.pdf or time.monotonic() >= check.stop_at:
                 break
             if not restart and time.monotonic() >= next_update:
                 print(json.dumps({"progresso": check.report}), flush=True)
@@ -287,6 +336,8 @@ def profile_report(profile, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test-sessione", action="store_true",
+                        help="Confronta riapertura visibile e automatica senza scaricare documenti")
     parser.add_argument("--har", type=Path)
     parser.add_argument("--indici", type=int, nargs=3, default=[109, 116, 143])
     parser.add_argument("--profile", type=profile_path, default="~/myaqp-private")
@@ -297,6 +348,8 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     os.umask(0o077)
+    if args.test_sessione and (args.har or args.inbox or args.controlla_profilo):
+        parser.error("Usa --test-sessione separatamente da HAR, inbox e controllo del profilo.")
     if args.inbox and (args.har or args.inbox.name != "myaqp" or not args.inbox.is_dir()
                        or args.inbox.is_symlink()):
         parser.error("Usa una cartella myaqp esistente e montata, solo in modalità live.")
@@ -312,6 +365,9 @@ def main():
     args.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.profile.is_symlink() or args.profile.stat().st_mode & 0o077:
         parser.error("Usa una directory privata con permessi 700.")
+    if args.test_sessione:
+        with sync_playwright() as pw:
+            return session_test(pw, args.profile, args.chromium)
     print("Accedi su MyAQP, apri lo storico e scarica una fattura entro 5 minuti. "
           "Dopo il download attendi 10 secondi. Premi Invio nel terminale per terminare prima.", flush=True)
     with sync_playwright() as pw:
