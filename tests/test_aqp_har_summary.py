@@ -2,7 +2,7 @@ from base64 import b64encode
 import json
 from unittest import TestCase
 
-from tools.aqp_har_riepilogo import access_summary, compare_documents, summarize
+from tools.aqp_har_riepilogo import access_summary, compare_documents, login_events, summarize
 
 
 PORTAL = "https://my.aqp.it"
@@ -216,3 +216,31 @@ class TestAqpHarSummary(TestCase):
 
     def test_missing_login_is_not_success(self):
         self.assertEqual(access_summary([], []), [{"accesso": "non_identificato"}])
+
+    def test_login_timeline_redacts_values_and_preserves_positions(self):
+        def event(method, value):
+            return {"request": {"method": "POST", "url": PORTAL + "/webruntime/api/apex/execute?private",
+                                "postData": {"text": json.dumps({"method": method, "params": {"private": "private"}})}},
+                    "response": {"status": 200, "content": {"encoding": "base64",
+                        "text": b64encode(json.dumps({"returnValue": value}).encode()).decode()}}}
+
+        report = login_events([event("isloggedin", False), {}, event("verifyRecaptcha", "private"),
+                               event("loginUser", {"redirectUrl": "private"}), event("isLoggedIn", True)])
+        self.assertEqual(report["conteggi"], {"isLoggedIn": 2, "verifyRecaptcha": 1, "loginUser": 1})
+        self.assertEqual([r["ordine"] for r in report["eventi"]], [1, 3, 4, 5])
+        self.assertEqual([r["fase"] for r in report["eventi"]], ["prima", "prima", "login", "dopo"])
+        self.assertEqual([r["returnValue"] for r in report["eventi"]],
+                         ["booleano", "stringa", "oggetto", "booleano"])
+        self.assertNotIn("private", json.dumps(report))
+
+    def test_timeline_missing_bodies_and_multiple_logins(self):
+        def entry(name):
+            return {"request": {"url": PORTAL + "/webruntime/api/apex/execute", "method": "POST",
+                                "postData": {"text": json.dumps({"method": name})}}}
+        check = entry("isLoggedIn")
+        login = entry("loginUser")
+        missing = login_events([check, entry(None)])
+        self.assertEqual(missing["post_apex_non_classificabili"], 1)
+        self.assertEqual(missing["eventi"][0]["fase"], "login_non_osservato")
+        self.assertEqual(missing["eventi"][0]["returnValue"], "non_disponibile")
+        self.assertEqual(login_events([login, check, login])["eventi"][1]["fase"], "tra_login")
