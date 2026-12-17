@@ -170,5 +170,21 @@ class TestAqpHarSummary(TestCase):
         for raw in ("private", "1234567", "shared", pdf):
             self.assertNotIn(raw, str(output))
 
+        from unittest.mock import patch
+        with patch("tools.aqp_har_riepilogo.pdf_labels", return_value=("1234567", "7654321", "testo AQP")):
+            preview = compare_documents(entries, summarize(entries), preview=True)
+        self.assertEqual(len(preview), 3)
+        self.assertIn("R1=1 R2=2", preview[2])
+        self.assertIn("numero 1 · stessa riga 1", preview[2])
+        self.assertIn("contratto 1 · stessa riga 0", preview[2])
+        for raw in ("private", "1234567", "shared", "7654321", pdf):
+            self.assertNotIn(raw, str(preview))
+
+    def test_preview_does_not_expose_parse_errors(self):
+        from tools.aqp_har_riepilogo import pdf_labels
+        number, contract, state = pdf_labels({"text": "PRIVATE"})
+        self.assertEqual((number, contract), ("", ""))
+        self.assertNotIn("PRIVATE", state)
+
     def test_no_verified_download(self):
         self.assertEqual(compare_documents([], []), ["Nessun PDF JSON verificato"])
