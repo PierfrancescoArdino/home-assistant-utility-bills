@@ -485,18 +485,81 @@ def compare_documents(entries, rows, number="", *, preview=False):
     return report
 
 
+def access_summary(entries, rows):
+    """Report observed events only. No cookie values, URLs or response text in output."""
+    candidates = [row for row in rows if row["metodo"] == "POST"
+                  and "accesso" in row.get("fasi_possibili", [])
+                  and row["rotta"].startswith("my.aqp.it/")]
+    if not candidates:
+        return [{"accesso": "non_identificato"}]
+    reports = []
+    for index, row in enumerate(candidates):
+        start = row["ordine"]
+        end = candidates[index + 1]["ordine"] if index + 1 < len(candidates) else len(entries) + 1
+        response = entries[start - 1]["response"]
+        content = response.get("content", {})
+        result = "non_determinato"
+        raw = content.get("text")
+        if isinstance(raw, str) and len(raw) <= 2_000_000:
+            try:
+                if content.get("encoding") == "base64":
+                    raw = base64.b64decode(raw, validate=True).decode()
+                obj = unpack_json(raw)
+                if isinstance(obj, dict):
+                    flag = obj.get("success")
+                    if type(flag) is bool:
+                        result = "true" if flag else "false"
+            except ValueError:
+                pass
+        observed = set()
+        for entry in entries[start - 1:end - 1]:
+            request = entry.get("request", {})
+            route = public_route(request.get("url", ""))
+            if not route or not route.startswith("my.aqp.it/"):
+                continue
+            reply = entry.get("response", {})
+            if reply.get("cookies") or any(
+                h.get("name", "").lower() == "set-cookie" for h in reply.get("headers", [])
+            ):
+                observed.add("cookie_risposta")
+            if request.get("cookies") or any(
+                h.get("name", "").lower() == "cookie" for h in request.get("headers", [])
+            ):
+                observed.add("cookie_richiesta")
+            if any(h.get("name", "").lower() == "authorization" for h in request.get("headers", [])):
+                observed.add("header_autorizzazione")
+        following = [r for r in rows if start < r["ordine"] < end
+                     and r["rotta"].startswith("my.aqp.it/")]
+        for item in following:
+            if item.get("http") in (401, 403):
+                observed.add("accesso_negato")
+            if item["http"] == 200 and item.get("indizio_pdf") == "pdf_base64_verificato":
+                observed.add("pdf_successivo")
+            if item["http"] == 200 and "forniture" in item.get("fasi_possibili", []):
+                observed.add("possibili_forniture")
+        if any(r.get("campo_scadenza_sessione") for r in [row, *following]):
+            observed.add("campo_scadenza_sessione")
+        reports.append({"ordine": start, "http": row["http"], "success_json": result,
+                        "osservati": sorted(observed), "rinnovo": "non_verificato"})
+    return reports
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("har", type=Path)
     parser.add_argument("--sintesi", action="store_true", help="Mostra solo gli indizi aggregati")
     parser.add_argument("--confronta", action="store_true", help="Confronta le liste con l'ultimo PDF verificato")
     parser.add_argument("--anteprima", action="store_true", help="Confronto locale con numero e contratto del PDF")
+    parser.add_argument("--accesso", action="store_true", help="Solo eventi aggregati della sessione MyAQP")
     args = parser.parse_args()
     try:
         entries = json.loads(args.har.read_text(encoding="utf-8-sig"))["log"]["entries"]
         if not isinstance(entries, list):
             raise ValueError
         rows = summarize(entries)
+        if args.accesso:
+            print(json.dumps(access_summary(entries, rows), ensure_ascii=False))
+            return
         if args.anteprima:
             for line in compare_documents(entries, rows, preview=True):
                 print(line)
@@ -527,7 +590,7 @@ def main():
             if phases:
                 print(row["ordine"], *sorted(phases))
         return
-    print(json.dumps({"versione": 6, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
+    print(json.dumps({"versione": 7, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
