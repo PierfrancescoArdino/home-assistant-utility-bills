@@ -47,6 +47,34 @@ def allowed_energy_url(url, paths):
     return parts.scheme == "https" and parts.netloc == ENERGY and parts.path in paths and not parts.fragment
 
 
+def classify_gateway_redirect(location):
+    """Report only fixed labels, without copying any part of Location."""
+    if not location:
+        return "location_missing"
+    if len(location) > 8192 or any(ord(char) < 33 for char in location):
+        return "invalid_location"
+    try:
+        target = urljoin(GATEWAY, location)
+        parts = urlsplit(target)
+    except ValueError:
+        return "invalid_location"
+    if parts.scheme != "https":
+        return "non_https_destination"
+    if not parts.netloc:
+        return "invalid_location"
+    if allowed_energy_url(target, {SSO_PATH}):
+        return "energy_sso"
+    if parts.netloc == ENERGY:
+        return "energy_other"
+    if parts.netloc in {"ac.windtre.it", "oa.windtre.it"}:
+        if "/login" in parts.path.lower():
+            return "windtre_login"
+        return "windtre_account"
+    if parts.netloc == "apigw.windtre.it":
+        return "windtre_gateway"
+    return "other_destination"
+
+
 def start_session(gateway, access_token, account_id, contract_id, energy_account_id):
     body = json.dumps({"contractId": contract_id, "customerId": energy_account_id},
                       separators=(",", ":")).encode("utf-8")
@@ -58,6 +86,8 @@ def start_session(gateway, access_token, account_id, contract_id, energy_account
     })
     with request_once(gateway, request) as response:
         result = {"gateway_http": response.code}
+        if response.code in REDIRECTS:
+            result["gateway_redirect"] = classify_gateway_redirect(response.headers.get("Location"))
         if response.code != 200:
             return result, None
         raw = response.read(MAX_JSON + 1)

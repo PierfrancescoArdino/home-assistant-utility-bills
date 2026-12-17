@@ -93,3 +93,24 @@ class TestWindtreHttpProbe(TestCase):
         gateway = FixtureOpener([Response(200, b'{"data":{}}')])
         with patch.object(windtre, "build_opener", return_value=gateway):
             self.assertEqual(windtre.probe(*INPUT)["error"], "redirect_url_missing")
+
+    def test_gateway_redirects_are_reported_but_not_followed(self):
+        for location, label in [
+            (SSO, "energy_sso"),
+            ("https://ac.windtre.it/oa/auth/login/fw?code=private-value", "windtre_login"),
+            ("/temporary-path?token=private-value", "windtre_gateway"),
+            ("https://unknown.example/private-path?code=private-value", "other_destination"),
+            ("http://my.windtrelucegas.it/ac/bollette.sso", "non_https_destination"),
+            (None, "location_missing"),
+        ]:
+            with self.subTest(label=label):
+                headers = {"Location": location} if location else None
+                gateway = FixtureOpener([Response(302, headers=headers)])
+                with patch.object(windtre, "build_opener", return_value=gateway) as opener:
+                    result = windtre.probe(*INPUT)
+                self.assertEqual(result, {"state": "stopped", "gateway_http": 302,
+                                          "gateway_redirect": label})
+                self.assertNotIn("private", json.dumps(result))
+                self.assertNotIn("fixture", json.dumps(result))
+                self.assertEqual(len(gateway.requests), 1)
+                opener.assert_called_once()
