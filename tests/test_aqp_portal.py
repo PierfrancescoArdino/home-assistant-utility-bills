@@ -172,3 +172,35 @@ class TestPortal(IsolatedAsyncioTestCase):
             initial.close.assert_awaited_once()
             if status == 401:
                 replacement.close.assert_awaited_once()
+
+    async def test_check_selected_supply_only(self):
+        portal, session, _ = client(Response({"success": True}))
+        report = await portal.check_access()
+        self.assertEqual(report, {"state": "supply_access_verified", "supplies": 2,
+                                  "selected": 1, "selected_active": 1,
+                                  "selected_closed": 0, "selected_unknown": 0})
+        session.post.assert_called_once()
+        portal.schema.bills_request.assert_not_called()
+        portal.schema.document_request.assert_not_called()
+
+    async def test_check_requires_explicit_matching_selection(self):
+        portal, _, authorize = client(selected=())
+        self.assertEqual(await portal.check_access(), {"state": "selection_required"})
+        authorize.assert_not_awaited()
+        portal, _, _ = client(Response([]), selected=("444444",))
+        self.assertEqual(await portal.check_access(), {"state": "selection_mismatch"})
+
+    async def test_check_rejects_nested_errors_and_handoffs(self):
+        for result, state in (({"success": False}, "invalid_response"),
+                              ({"success": True, "redirectUrl": "private"}, "auth_required")):
+            for body in (result, json.dumps(result)):
+                portal, _, _ = client(Response(body))
+                self.assertEqual(await portal.check_access(), {"state": state})
+                portal.schema.supplies.assert_not_called()
+
+    async def test_no_false_success_on_auth_denial_or_ambiguous_status(self):
+        portal, _, _ = client(Response(status=401))
+        self.assertEqual(await portal.check_access(), {"state": "auth_required"})
+        portal, _, _ = client(Response([]))
+        portal.schema.supplies.return_value = [aqp.Supply("123456", "false")]
+        self.assertEqual(await portal.check_access(), {"state": "invalid_response"})
