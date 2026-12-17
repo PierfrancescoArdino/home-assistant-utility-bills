@@ -244,3 +244,57 @@ class TestAqpReconciliation(IsolatedAsyncioTestCase):
         key, match = invoice_identity(self.db, dict(self.record, contract_id="654321"))
         self.assertIsNone(match)
         self.assertNotEqual(key, "legacy")
+
+
+class TestAqpSetup(IsolatedAsyncioTestCase):
+    def setUp(self):
+        from _aqp_test import aqp_setup
+        self.setup = aqp_setup
+        self.db = {"supplies": {
+            sid: dict(contract_id=contract, active=True, provider="aqp", utility="water")
+            for sid, contract in [("home", "123456"), ("previous", "654321")]},
+            "invoices": {}}
+        self.remote = [aqp.Supply("123456", True), aqp.Supply("654321", False)]
+        self.choices = self.setup.available(self.db, self.remote)
+
+    def test_exact_and_rechecked_selection(self):
+        select = self.setup.selected_contracts
+        self.assertEqual(select(self.db, self.choices, ["home"]), {"123456"})
+        with self.assertRaises(ValueError):
+            select(self.db, self.choices, ["previous"])
+        self.assertEqual(select(self.db, self.choices, ["previous"], True), {"654321"})
+        self.db["supplies"]["home"]["active"] = False
+        with self.assertRaises(ValueError):
+            select(self.db, self.choices, ["home"], True)
+        self.assertEqual(set(self.setup.available(self.db, self.remote)), {"previous"})
+
+    def test_unknown_status_and_ambiguous_mappings(self):
+        choices = self.setup.available(self.db, [aqp.Supply("123456", None)])
+        with self.assertRaises(ValueError):
+            self.setup.selected_contracts(self.db, choices, ["home"])
+        self.db["supplies"]["duplicate"] = self.db["supplies"]["home"].copy()
+        self.assertNotIn("home", self.setup.available(self.db, self.remote))
+
+    async def test_unconfirmed_closure_stops_download(self):
+        portal, _, _ = client(Response([]))
+        portal.confirmed_history = frozenset()
+        portal.schema.supplies.return_value = [aqp.Supply("123456", False)]
+        with self.assertRaises(aqp.ParseError):
+            await anext(portal.bills())
+        portal.schema.bills_request.assert_not_called()
+
+    def test_local_check_no_writes(self):
+        from copy import deepcopy
+        row = dict(number="123456", utility="water", provider="aqp", contract_id="123456",
+                   amount_cents=500, supply_id="home", document="test.pdf", status="approved")
+        self.db["invoices"]["row"] = row
+        before = deepcopy(self.db)
+        with patch.object(self.setup, "read_original", return_value=PDF), patch.object(
+                self.setup, "parse_pdf", return_value=row.copy()):
+            counts = self.setup.check_local(self.db, None, ["home", "previous"])
+        self.assertEqual(counts, {"matched": "1", "missing": "1", "review": "0"})
+        self.assertEqual(self.db, before)
+        with patch.object(self.setup, "read_original", return_value=PDF), patch.object(
+                self.setup, "parse_pdf", return_value=dict(row, contract_id="654321")):
+            self.assertEqual(self.setup.check_local(self.db, None, ["home"])["review"], "1")
+        self.assertEqual(self.db, before)
