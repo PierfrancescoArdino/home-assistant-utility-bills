@@ -204,3 +204,43 @@ class TestPortal(IsolatedAsyncioTestCase):
         portal, _, _ = client(Response([]))
         portal.schema.supplies.return_value = [aqp.Supply("123456", "false")]
         self.assertEqual(await portal.check_access(), {"state": "invalid_response"})
+
+
+class TestAqpReconciliation(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.record = dict(provider="aqp", utility="water", number="000126",
+                           contract_id="123456", amount_cents=6400, issued="2026-11-02",
+                           due="2026-11-30", period_start="2026-09-01", period_end="2026-10-31")
+        self.existing = dict(self.record, number="126", document="existing.pdf",
+                             supply_id="water", property_id="rental", status="approved",
+                             percent=50, share_cents=3200, reimbursed_cents=1000)
+        self.db = {"invoices": {"legacy": self.existing}}
+        self.write = Mock(side_effect=AssertionError("Existing document must not be overwritten"))
+
+    async def test_repeat_pull_keeps_approval_document_and_reimbursement(self):
+        portal, _, _ = client(Response([]), Response([]), Response(CONTENT))
+        with patch.object(portals, "parse_pdf", return_value=self.record.copy()):
+            items = [item async for item in portals.pull(portal, set())]
+        self.assertEqual(len(items), 1)
+        before = self.existing.copy()
+        for _ in range(2):
+            key = portals.store_bill(self.db, "aqp_account", items[0], self.write)
+            self.assertEqual(key, "legacy")
+        self.assertEqual(list(self.db["invoices"]), ["legacy"])
+        self.assertEqual(self.existing, dict(before, source_refs=[
+            {"source_id": "aqp_account", "uid": items[0][0]}]))
+        self.write.assert_not_called()
+
+    def test_conflicting_total_requires_review_without_changes(self):
+        before = self.existing.copy()
+        with self.assertRaises(ValueError):
+            portals.store_bill(self.db, "aqp_account", ("uid", dict(self.record, amount_cents=6500), PDF),
+                               self.write)
+        self.assertEqual(self.existing, before)
+        self.write.assert_not_called()
+
+    def test_same_number_on_old_contract_does_not_match(self):
+        from _aqp_test.registry import invoice_identity
+        key, match = invoice_identity(self.db, dict(self.record, contract_id="654321"))
+        self.assertIsNone(match)
+        self.assertNotEqual(key, "legacy")
