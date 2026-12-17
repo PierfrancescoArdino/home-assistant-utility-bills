@@ -150,6 +150,83 @@ def response_shape(response, *, inspect_json=True):
     return mime, json_fields(text), hint
 
 
+# Fixed categories only. Never emit operation names, raw fields or field values.
+PHASES = {
+    "accesso": ("login", "signin", "authenticate", "autenticazione", "accedi"),
+    "dashboard": ("dashboard", "homepage", "panoramica", "riepilogo"),
+    "forniture": ("contracts", "contratti", "utenze", "forniture", "supplies"),
+    "bollette": ("invoices", "bills", "fatture", "bollette", "invoicelist", "billlist"),
+    "download": ("download", "scarica", "getpdf", "stampa"),
+}
+SESSION_FIELDS = {
+    "sessionexpiresat", "sessionexpiration", "sessionexpiry", "sessiontimeout",
+    "sessionexpiresin", "sessiontimeoutseconds", "sessiontimeoutminutes",
+}
+
+
+def phase_hints(request, content, row):
+    """Classify local evidence without exporting identifiers or session data."""
+    phases = set()
+    expiry = False
+
+    def inspect(value, depth=0):
+        nonlocal expiry
+        if depth > 8:
+            return
+        if isinstance(value, list):
+            for item in value[:10]:
+                inspect(item, depth + 1)
+        elif isinstance(value, dict):
+            keys = {key.lower().replace("_", "") for key in value}
+            if keys & SESSION_FIELDS:
+                expiry = True
+            if keys & {"email", "username", "useremail"} and keys & {"password", "pwd"}:
+                phases.add("accesso")
+            for key, child in value.items():
+                name = key.lower().replace("_", "")
+                if name in {"method", "methodname", "action", "actionname", "operationname"}:
+                    if isinstance(child, str) and re.fullmatch(r"[a-zA-Z0-9_.:$-]{1,160}", child):
+                        for phase, words in PHASES.items():
+                            if any(word in child.lower() for word in words):
+                                phases.add(phase)
+                if isinstance(child, (dict, list)):
+                    for phase, words in PHASES.items():
+                        if name in words:
+                            phases.add(phase)
+                    inspect(child, depth + 1)
+                elif name in {"returnvalue", "params", "data", "result", "message"}:
+                    parse(child, depth + 1)
+
+    def parse(raw, depth=0):
+        if not isinstance(raw, str) or len(raw) > 2_000_000 or depth > 8:
+            return
+        if not raw.lstrip().startswith(("{", "[")):
+            return
+        try:
+            inspect(json.loads(raw), depth)
+        except (ValueError, RecursionError):
+            return
+
+    parse(request.get("postData", {}).get("text"))
+    raw = content.get("text")
+    if content.get("encoding") == "base64" and isinstance(raw, str) and len(raw) <= 2_000_000:
+        try:
+            raw = base64.b64decode(raw, validate=True).decode("utf-8")
+        except (ValueError, UnicodeError):
+            raw = None
+    if row["risposta"] == "json":
+        parse(raw)
+    if row["risposta"] == "html":
+        phases.add("pagina_html")
+    if row.get("indizio_pdf") in {"pdf_base64_verificato", "corpo_pdf", "tipo_mime_pdf",
+                                 "nome_allegato_pdf", "base64_pdf_nel_json"}:
+        phases.add("download")
+    if expiry:
+        row["campo_scadenza_sessione"] = True
+    if phases:
+        row["fasi_possibili"] = sorted(phases)
+
+
 def summarize(entries):
     rows = []
     for order, entry in enumerate(entries, start=1):
@@ -188,6 +265,7 @@ def summarize(entries):
         }
         if hint:
             row["indizio_pdf"] = hint
+        phase_hints(request, content, row)
         redirect = public_route(response.get("redirectURL", ""))
         if redirect:
             row["redirect"] = redirect
@@ -208,7 +286,7 @@ def main():
         parser.exit(1, "Impossibile leggere il file HAR.\n")
     if not rows:
         parser.exit(1, "Nessuna richiesta MyAQP riconosciuta nel file.\n")
-    print(json.dumps({"richieste_myaqp": rows}, ensure_ascii=False, indent=2))
+    print(json.dumps({"versione": 3, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
