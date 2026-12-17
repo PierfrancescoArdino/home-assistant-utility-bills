@@ -184,10 +184,33 @@ class BillsCoordinator(DataUpdateCoordinator):
                              or previous.get("provider") != client.provider):
                 raise ValueError("Source ID already in use")
             updated = deepcopy(self.db)
+            if client.provider == "aqp":
+                # Binding alone cannot enable polling or restore an unverified selection.
+                source["active"] = False
+                client.selected = frozenset()
             updated["sources"][sid] = source
             updated["source_health"].pop(sid, None)
             await self.commit(updated)
             self.portal_clients[sid] = client
+
+    async def select_aqp(self, sid, client, choices, selected, history):
+        from .aqp_setup import selected_contracts
+
+        async with self.sync_lock, self.lock:
+            source = self.db["sources"].get(sid, {})
+            if (source.get("provider") != "aqp" or source.get("kind") != "portal"
+                    or self.portal_clients.get(sid) is not client or client is None):
+                raise ValueError("Account changed")
+            contracts = (selected_contracts(self.db, choices, selected, history)
+                         if selected else frozenset())
+            updated = deepcopy(self.db)
+            updated["sources"][sid].update(active=bool(contracts), selected=list(selected))
+            updated["source_health"].pop(sid, None)
+            await self.commit(updated)
+            client.selected = contracts
+            client.confirmed_history = frozenset(choices[k].contract for k in selected
+                                                 if choices[k].active is not True)
+
 
     def edison_store(self, sid):
         return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
@@ -266,6 +289,13 @@ class BillsCoordinator(DataUpdateCoordinator):
             else:
                 try:
                     async with asyncio.timeout(120):
+                        if source.get("provider") == "aqp":
+                            from .supplies import find_supply
+                            linked = {find_supply(self.db["supplies"], dict(
+                                provider="aqp", utility="water", contract_id=contract))
+                                for contract in client.selected}
+                            if not linked or None in linked or linked != set(source.get("selected", [])):
+                                raise ValueError("MyAQP selection changed")
                         async for uid, record, pdf in portals.pull(
                                 client, get_seen(self.db, sid), isolate_invalid=True):
                             await self._receive(sid, source, uid, record, pdf)
