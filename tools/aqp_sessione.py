@@ -14,11 +14,11 @@ from urllib.parse import urlsplit
 if __package__:
     from .aqp_test_locale import portal, response_body
     from .aqp_har_riepilogo import LOGIN_METHODS, body_object
-    from .myaqp import PORTAL, save_pdf
+    from .myaqp import PORTAL, save_pdf, profile_path
 else:
     from aqp_test_locale import portal, response_body
     from aqp_har_riepilogo import LOGIN_METHODS, body_object
-    from myaqp import PORTAL, save_pdf
+    from myaqp import PORTAL, save_pdf, profile_path
 
 from _aqp_local.aqp_schema import BillingSchema, SUPPLIES, HISTORY, PDF
 from _aqp_local.portals import validate_document
@@ -270,11 +270,28 @@ def visit(pw, profile, restart=False, executable=None):
     return check
 
 
+def profile_report(profile, root):
+    def state(directory):
+        if (directory / "browser" / "Default" / "Preferences").is_file():
+            return "inizializzato"
+        if (directory / "browser").is_dir():
+            return "browser_presente"
+        return "cartella_presente" if directory.is_dir() else "assente"
+
+    legacy = root / "~" / "myaqp-private"
+    return {"profilo_scelto": state(profile),
+            "profilo_home": state(Path.home() / "myaqp-private"),
+            "tilde_nel_repository": state(legacy),
+            "usa_tilde_nel_repository": profile.resolve() == legacy.resolve()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--har", type=Path)
     parser.add_argument("--indici", type=int, nargs=3, default=[109, 116, 143])
-    parser.add_argument("--profile", type=Path, default=Path.home() / "myaqp-private")
+    parser.add_argument("--profile", type=profile_path, default="~/myaqp-private")
+    parser.add_argument("--controlla-profilo", action="store_true",
+                        help="Controlla le directory senza avviare il browser o creare file")
     parser.add_argument("--inbox", type=Path, help="Cartella myaqp già montata, solo per la prova dal vivo")
     parser.add_argument("--chromium", help="Percorso del binario Chromium di sistema")
     args = parser.parse_args()
@@ -287,6 +304,10 @@ def main():
         check = offline(args.har, args.indici)
         print(json.dumps({"offline": check.report}, indent=2))
         return int(not check.pdf)
+    info = profile_report(args.profile, Path(__file__).resolve().parents[1])
+    print(json.dumps({"profilo": info}, indent=2), flush=True)
+    if args.controlla_profilo:
+        return 0
     from playwright.sync_api import sync_playwright
     args.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.profile.is_symlink() or args.profile.stat().st_mode & 0o077:

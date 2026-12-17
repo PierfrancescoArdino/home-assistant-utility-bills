@@ -5,3 +5,5 @@ __pycache__/
 *.eml
 .env
 *.zip
+# Private MyAQP browser profiles, including legacy literal tilde paths
+myaqp-private/

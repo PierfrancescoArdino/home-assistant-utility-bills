@@ -1,5 +1,7 @@
 """No network or real customer data."""
 import base64
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import json
 from unittest import TestCase, IsolatedAsyncioTestCase
 from unittest.mock import patch, Mock
@@ -35,6 +37,27 @@ def send(check, items, url=session.portal.ENDPOINT):
         check.requested(req)
         check.response(req.response.return_value)
     check.drain()
+
+
+class Profiles(TestCase):
+    def test_literal_tilde_is_separate_and_check_is_read_only(self):
+        with TemporaryDirectory() as tmp, patch.dict("os.environ", {"HOME": tmp}):
+            root = Path(tmp) / "repo"
+            old = root / "~" / "myaqp-private" / "browser" / "Default"
+            old.mkdir(parents=True)
+            (old / "Preferences").touch()
+            selected = session.profile_path("~/myaqp-private")
+            self.assertEqual(selected, Path(tmp) / "myaqp-private")
+            report = session.profile_report(selected, root)
+            self.assertEqual(report["tilde_nel_repository"], "inizializzato")
+            self.assertFalse(report["usa_tilde_nel_repository"])
+            self.assertEqual(report["profilo_scelto"], "assente")
+            self.assertFalse(selected.exists())
+            self.assertNotIn(tmp, json.dumps(report))
+
+    def test_explicit_absolute_profile_stays_unchanged(self):
+        path = Path("/tmp/repo/~/myaqp-private")
+        self.assertEqual(session.profile_path(path), path)
 
 
 class Session(TestCase):

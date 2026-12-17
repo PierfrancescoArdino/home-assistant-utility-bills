@@ -13,6 +13,14 @@ PORTAL = "https://my.aqp.it/"
 DOWNLOAD = re.compile(r"^(?:scarica|download|visualizza)(?:\s+(?:il|la|in|copia|pdf|della))*\s+(?:fattura|bolletta)(?:\s+pdf)?$", re.I)
 
 
+def profile_path(value):
+    """Expand a quoted tilde before Playwright resolves relative paths."""
+    path = Path(value).expanduser()
+    if not path.is_absolute() and Path(value).parts[:1] == ("~",):
+        raise argparse.ArgumentTypeError("HOME non assoluta. Specifica un percorso assoluto.")
+    return path.absolute()
+
+
 def on_portal(url):
     parsed = urlparse(url)
     return parsed.scheme == "https" and parsed.hostname in {"my.aqp.it", "www.my.aqp.it"} and not parsed.username and parsed.port in (None, 443)
@@ -139,7 +147,7 @@ def capture(page, directory, known=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["setup","sync"])
-    parser.add_argument("--profile", required=True, type=Path)
+    parser.add_argument("--profile", required=True, type=profile_path)
     parser.add_argument("--inbox", required=True, type=Path)
     parser.add_argument("--interval", type=int, default=0, help="Minutes between checks (0 runs once)")
     args=parser.parse_args()
