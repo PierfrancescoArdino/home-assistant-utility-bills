@@ -38,10 +38,20 @@ class Schema(Protocol):
     def document_request(self, bill: RemoteBill) -> dict: ...
 
 
+class _Expired(Exception):
+    """Only an HTTP 401 may trigger a single provider-authorized renewal."""
+
+
+SessionFactory = Callable[[], Awaitable[aiohttp.ClientSession]]
+
+
 class Access:
     """One dedicated session per account, owned and closed by this client."""
 
-    def __init__(self, authorize: Callable[[], Awaitable[aiohttp.ClientSession]]):
+    def __init__(self, authorize: SessionFactory, *, renew: SessionFactory | None = None):
+        # The provider must explicitly support renewal and supply a fresh session.
+        self._renew = renew
+        self.renewed = False
         self._authorize = authorize
         self._session = None
         self._blocked = False
@@ -70,25 +80,42 @@ class Access:
                 async with asyncio.timeout(30):
                     if self._session is None or self._session.closed:
                         self._session = await self._authorize()
-                    async with self._session.post(
-                        ENDPOINT, json=request, allow_redirects=False
-                    ) as response:
-                        if response.status in (401, 403) or 300 <= response.status < 400:
-                            raise ReauthenticationRequired()
-                        if response.status != 200 or response.content_type != "application/json":
-                            raise ParseError("Unexpected MyAQP response")
-                        raw = bytearray()
-                        async for part in response.content.iter_chunked(65536):
-                            if len(raw) + len(part) > limit:
-                                raise ParseError("MyAQP response too large")
-                            raw.extend(part)
-                        return await asyncio.to_thread(_result, raw)
+                    try:
+                        return await self._read_once(request, limit)
+                    except _Expired:
+                        if self._renew is None:
+                            raise ReauthenticationRequired() from None
+                    await self._close()
+                    self._session = await self._renew()
+                    try:
+                        result = await self._read_once(request, limit)
+                    except _Expired:
+                        raise ReauthenticationRequired() from None
+                    self.renewed = True
+                    return result
             except ReauthenticationRequired:
                 self._blocked = True
                 await self._close()
                 raise ReauthenticationRequired() from None
             except (aiohttp.ClientError, OSError, TimeoutError):
                 raise RuntimeError("MyAQP unavailable") from None
+
+    async def _read_once(self, request, limit):
+        async with self._session.post(
+            ENDPOINT, json=request, allow_redirects=False
+        ) as response:
+            if response.status == 401:
+                raise _Expired()
+            if response.status == 403 or 300 <= response.status < 400:
+                raise ReauthenticationRequired()
+            if response.status != 200 or response.content_type != "application/json":
+                raise ParseError("Unexpected MyAQP response")
+            raw = bytearray()
+            async for part in response.content.iter_chunked(65536):
+                if len(raw) + len(part) > limit:
+                    raise ParseError("MyAQP response too large")
+                raw.extend(part)
+            return await asyncio.to_thread(_result, raw)
 
 
 def _result(raw):
