@@ -1,5 +1,6 @@
+from contextlib import redirect_stderr
 from email.message import Message
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 from unittest import TestCase
 from unittest.mock import patch
@@ -114,3 +115,21 @@ class TestWindtreHttpProbe(TestCase):
                 self.assertNotIn("fixture", json.dumps(result))
                 self.assertEqual(len(gateway.requests), 1)
                 opener.assert_called_once()
+
+    def test_external_host_is_shown_only_on_explicit_opt_in(self):
+        for show_host in (False, True):
+            with self.subTest(show_host=show_host):
+                gateway = FixtureOpener([Response(302, headers={
+                    "Location": "https://auth.example.test/private-path?token=private-value",
+                })])
+                stderr = StringIO()
+                with patch.object(windtre, "build_opener", return_value=gateway), redirect_stderr(stderr):
+                    result = windtre.probe(*INPUT, show_host=show_host)
+                self.assertEqual(result["gateway_redirect"], "other_destination")
+                self.assertNotIn("auth.example.test", json.dumps(result))
+                if show_host:
+                    self.assertEqual(stderr.getvalue().strip(),
+                                     "Dominio del redirect (solo locale): auth.example.test")
+                else:
+                    self.assertEqual(stderr.getvalue(), "")
+                self.assertEqual(len(gateway.requests), 1)

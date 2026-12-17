@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Diagnostic for a caller-authorized WINDTRE account, through HTTP only."""
 
+import argparse
 from getpass import GetPassWarning, getpass
 from http.cookiejar import CookieJar
 import json
@@ -47,8 +48,8 @@ def allowed_energy_url(url, paths):
     return parts.scheme == "https" and parts.netloc == ENERGY and parts.path in paths and not parts.fragment
 
 
-def classify_gateway_redirect(location):
-    """Report only fixed labels, without copying any part of Location."""
+def classify_gateway_redirect(location, *, show_host=False):
+    """Return fixed labels and optionally display a hostname locally on stderr."""
     if not location:
         return "location_missing"
     if len(location) > 8192 or any(ord(char) < 33 for char in location):
@@ -72,10 +73,14 @@ def classify_gateway_redirect(location):
         return "windtre_account"
     if parts.netloc == "apigw.windtre.it":
         return "windtre_gateway"
+    if show_host and parts.hostname and not (parts.username or parts.password):
+        host = parts.hostname
+        if len(host) <= 253 and re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host):
+            print("Dominio del redirect (solo locale): " + host, file=sys.stderr)
     return "other_destination"
 
 
-def start_session(gateway, access_token, account_id, contract_id, energy_account_id):
+def start_session(gateway, access_token, account_id, contract_id, energy_account_id, *, show_host=False):
     body = json.dumps({"contractId": contract_id, "customerId": energy_account_id},
                       separators=(",", ":")).encode("utf-8")
     request = Request(GATEWAY, data=body, method="POST", headers={
@@ -87,7 +92,8 @@ def start_session(gateway, access_token, account_id, contract_id, energy_account
     with request_once(gateway, request) as response:
         result = {"gateway_http": response.code}
         if response.code in REDIRECTS:
-            result["gateway_redirect"] = classify_gateway_redirect(response.headers.get("Location"))
+            result["gateway_redirect"] = classify_gateway_redirect(
+                response.headers.get("Location"), show_host=show_host)
         if response.code != 200:
             return result, None
         raw = response.read(MAX_JSON + 1)
@@ -128,7 +134,7 @@ def follow_energy(opener, url):
     return {"energy_http": statuses, "error": "energy_redirect_limit"}
 
 
-def probe(access_token, account_id, contract_id, energy_account_id):
+def probe(access_token, account_id, contract_id, energy_account_id, *, show_host=False):
     if (len(access_token) > 16384 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", access_token)
             or not all(re.fullmatch(r"[0-9]{1,32}", value)
                        for value in (account_id, contract_id, energy_account_id))):
@@ -136,7 +142,7 @@ def probe(access_token, account_id, contract_id, energy_account_id):
     details = {}
     try:
         details, sso = start_session(build_opener(NoRedirect()), access_token,
-                                     account_id, contract_id, energy_account_id)
+                                     account_id, contract_id, energy_account_id, show_host=show_host)
         if not sso:
             return {"state": "stopped", **details}
         cookies = CookieJar()
@@ -151,6 +157,10 @@ def probe(access_token, account_id, contract_id, energy_account_id):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--show-redirect-host", action="store_true",
+                        help="Mostra solo il dominio inatteso sul terminale, fuori dal JSON")
+    args = parser.parse_args()
     if not sys.stdin.isatty():
         print('{"state":"stopped","error":"interactive_terminal_required"}')
         return 1
@@ -161,7 +171,8 @@ def main():
             account_id = getpass("Customer-Id dell’Area Clienti: ").strip()
             contract_id = getpass("contractId del tuo contratto WINDTRE: ").strip()
             energy_account_id = getpass("customerId della tua fornitura Energia: ").strip()
-        result = probe(access_token, account_id, contract_id, energy_account_id)
+        result = probe(access_token, account_id, contract_id, energy_account_id,
+                       show_host=args.show_redirect_host)
     except (GetPassWarning, EOFError, KeyboardInterrupt):
         result = {"state": "interrupted"}
     print(json.dumps(result, indent=2))
