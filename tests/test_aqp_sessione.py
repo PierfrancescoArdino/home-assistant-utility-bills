@@ -24,9 +24,9 @@ def data():
              {"file": base64.b64encode(RAW).decode()})]
 
 
-def send(check, items):
+def send(check, items, url=session.portal.ENDPOINT):
     for method, params, result in items:
-        req = Mock(method="POST", url=session.portal.ENDPOINT)
+        req = Mock(method="POST", url=url)
         req.post_data = json.dumps(dict(method=method, params=params, classname="@udd/test",
                                         isContinuation=method == PDF))
         req.response.return_value.status = 200
@@ -71,6 +71,40 @@ class Session(TestCase):
         with patch.object(session.time, "monotonic", return_value=15):
             check.downloaded(None)
             self.assertEqual(check.stop_at, 25)
+
+    @patch("_aqp_local.portals.parse_pdf", return_value=RECORD)
+    def test_other_path_on_official_site(self, parse):
+        check = session.Check()
+        send(check, data(), "https://my.aqp.it/private/api/apex/execute?private")
+        self.assertEqual(check.counts["endpoint"], 0)
+        self.assertEqual(check.routes["metodi_fuori_percorso"], 3)
+        self.assertEqual(check.pdf, RAW)
+        self.assertNotIn("private", json.dumps(check.report))
+
+    def test_foreign_requests_are_excluded(self):
+        check = session.Check()
+        for url in ("https://my.aqp.it.invalid/", "https://my.aqp.it@other.invalid/",
+                    "http://my.aqp.it/", "https://my.aqp.it:444/"):
+            send(check, data(), url)
+        self.assertEqual(check.routes["esterno"], 12)
+        self.assertEqual(check.counts["risposte"], 0)
+        self.assertFalse(check.schema)
+
+    @patch("_aqp_local.parsers.parse_pdf", return_value=RECORD)
+    @patch("_aqp_local.portals.parse_pdf", return_value=RECORD)
+    def test_file_alone_never_enables_import(self, validate, parse):
+        check = session.Check()
+        download = Mock()
+        download.page.url = "https://my.aqp.it/"
+        download.path.return_value.stat.return_value.st_size = len(RAW)
+        download.path.return_value.read_bytes.return_value = RAW
+        check.downloaded(download)
+        check.inspect_download()
+        self.assertEqual(check.report["file_browser"], "pdf_aqp_letto")
+        send(check, data()[:2])
+        check.inspect_download()
+        self.assertEqual(check.report["file_browser"], "corrisponde_allo_storico")
+        self.assertIsNone(check.pdf)
 
     def test_invalid_join(self):
         for index, key in [(1, "codiceCA"), (1, "codiceBP"), (2, "recordId"),

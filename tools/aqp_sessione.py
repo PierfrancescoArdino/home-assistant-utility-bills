@@ -25,11 +25,14 @@ from _aqp_local.portals import validate_document
 from _aqp_local.supplies import normalize_contract
 
 
-def endpoint(url):
+def official(url):
     parts = urlsplit(url)
     return (parts.scheme == "https" and parts.hostname in {"my.aqp.it", "www.my.aqp.it"}
-            and parts.username is None and parts.port in (None, 443)
-            and parts.path.rstrip("/") == urlsplit(portal.ENDPOINT).path)
+            and parts.username is None and parts.port in (None, 443))
+
+
+def endpoint(url):
+    return official(url) and urlsplit(url).path.rstrip("/") == urlsplit(portal.ENDPOINT).path
 
 
 def enter_pressed():
@@ -45,6 +48,9 @@ class Check:
     def __init__(self):
         self.report = {"http": {}, "forniture": 0, "righe": 0, "pdf_verificati": 0}
         self.pending = deque()
+        self.download = None
+        self.routes = self.report["post_percorso"] = dict(standard=0, apex=0, aura=0,
+            altro_myaqp=0, esterno=0, metodi_fuori_percorso=0)
         self.counts = self.report["eventi"] = dict(richieste=0, post=0, endpoint=0,
             risposte=0, json_assente=0, altri_metodi=0, download=0, fallite=0)
         self.stop_at = float("inf")
@@ -118,8 +124,19 @@ class Check:
         self.counts["richieste"] += 1
         if request.method == "POST":
             self.counts["post"] += 1
+            if not official(request.url):
+                self.routes["esterno"] += 1
+                return
+            parts = urlsplit(request.url).path.lower().split("/")
             if endpoint(request.url):
                 self.counts["endpoint"] += 1
+                self.routes["standard"] += 1
+            elif "apex" in parts:
+                self.routes["apex"] += 1
+            elif "aura" in parts:
+                self.routes["aura"] += 1
+            else:
+                self.routes["altro_myaqp"] += 1
 
     def failed(self, request):
         if request.method == "POST" and endpoint(request.url):
@@ -128,10 +145,41 @@ class Check:
     def downloaded(self, download):
         self.counts["download"] += 1
         self.stop_at = time.monotonic() + 10
+        self.download = download
+
+    def inspect_download(self):
+        # A browser download alone is never sufficient for import.
+        if self.download is None or self.pdf or self.counts["download"] != 1:
+            return
+        self.report["file_browser"] = "non_verificato"
+        try:
+            if not official(self.download.page.url):
+                return
+            path = self.download.path()
+            if not path or not 0 < path.stat().st_size <= portal.MAX_PDF:
+                return
+            raw = path.read_bytes()
+            if not raw.startswith(b"%PDF-") or not raw.rstrip().endswith(b"%%EOF"):
+                return
+            from _aqp_local.parsers import parse_pdf
+            record = parse_pdf(raw)
+            if (record.get("provider") != "aqp" or record.get("utility") != "water"
+                    or not record.get("contract_id") or not record.get("number")):
+                return
+            self.report["file_browser"] = "pdf_aqp_letto"
+            contract = normalize_contract(record["contract_id"])
+            number = str(record["number"])
+            matches = [bill for (key, n), bill in self.bills.items()
+                       if key == contract and number.isdigit() and n.lstrip("0") == number.lstrip("0")]
+            if len(matches) == 1:
+                validate_document("aqp", matches[0], raw)
+                self.report["file_browser"] = "corrisponde_allo_storico"
+        except Exception:
+            return
 
     def response(self, response):
         request = response.request
-        if request.method != "POST" or not endpoint(request.url):
+        if request.method != "POST" or not official(request.url):
             return
         self.counts["risposte"] += 1
         try:
@@ -140,6 +188,11 @@ class Check:
                 self.counts["json_assente"] += 1
                 return
             method = body.get("method")
+            if not endpoint(request.url):
+                if method not in (*LOGIN_METHODS, SUPPLIES, HISTORY, PDF):
+                    self.counts["altri_metodi"] += 1
+                    return
+                self.routes["metodi_fuori_percorso"] += 1
             if method in LOGIN_METHODS:
                 self.report["http"][method] = response.status
             elif method in (SUPPLIES, HISTORY, PDF):
@@ -165,7 +218,7 @@ def offline(path, indices):
     if not 1 <= indices[0] < indices[1] < indices[2] <= len(entries):
         raise ValueError()
     check = Check()
-    del check.report["eventi"]
+    del check.report["eventi"], check.report["post_percorso"]
     for i, entry in enumerate(entries, 1):
         req = entry["request"]
         if req["method"] != "POST" or not endpoint(req["url"]):
@@ -211,6 +264,7 @@ def visit(pw, profile, restart=False, executable=None):
                     raise
                 break
         check.drain()
+        check.inspect_download()
     finally:
         context.close()
     return check
@@ -242,15 +296,17 @@ def main():
     with sync_playwright() as pw:
         check = visit(pw, args.profile, executable=args.chromium)
         print(json.dumps({"live": check.report}, indent=2), flush=True)
-        if not check.pdf:
+        if not check.schema:
             return 1
-        if args.inbox:
+        if args.inbox and check.pdf:
             saved = save_pdf(args.inbox, check.pdf)
             print("PDF depositato" if saved else "PDF già presente")
         again = visit(pw, args.profile, True, args.chromium)
         same = bool(again.schema and again.schema.records == check.schema.records)
         verified = same and "loginUser" not in again.report["http"]
         print(json.dumps({"riapertura": again.report, "accesso_senza_login_verificato": verified}, indent=2))
+        if not check.pdf:
+            return 1
         return 0 if verified else 2
 
 
