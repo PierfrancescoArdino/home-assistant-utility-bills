@@ -126,3 +126,49 @@ class TestPortal(IsolatedAsyncioTestCase):
         portal.schema.page.return_value = ([], "same")
         with self.assertRaises(aqp.ParseError):
             await anext(portal.bills())
+
+    async def test_real_http_session_replacement_is_serialized(self):
+        import asyncio
+        import aiohttp
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+
+        calls = []
+
+        async def handler(request):
+            calls.append(request.headers["X-Test-Generation"])
+            if calls[-1] == "old":
+                return web.Response(status=401)
+            return web.json_response({"returnValue": [1]})
+
+        app = web.Application()
+        app.router.add_post("/read", handler)
+        async with TestServer(app) as server:
+            async def session(generation):
+                return aiohttp.ClientSession(headers={"X-Test-Generation": generation})
+            renew = AsyncMock(side_effect=lambda: None)
+            async def replace():
+                await renew()
+                return await session("new")
+            async with aqp.Access(lambda: session("old"), renew=replace) as access:
+                with patch.object(aqp, "ENDPOINT", str(server.make_url("/read"))):
+                    results = await asyncio.gather(access.read({}, 128), access.read({}, 128))
+                self.assertEqual(results, [[1], [1]])
+                self.assertTrue(access.renewed)
+                renew.assert_awaited_once()
+                self.assertEqual(calls, ["old", "new", "new"])
+
+    async def test_failed_renewal_never_loops(self):
+        for status in (401, 403, 302):
+            initial = Mock(closed=False, close=AsyncMock(), post=Mock(return_value=Response(status=status)))
+            replacement = Mock(closed=False, close=AsyncMock(), post=Mock(return_value=Response(status=401)))
+            renew = AsyncMock(return_value=replacement)
+            access = aqp.Access(AsyncMock(return_value=initial), renew=renew)
+            for _ in range(2):
+                with self.assertRaises(portals.ReauthenticationRequired):
+                    await access.read({}, 128)
+            self.assertFalse(access.renewed)
+            self.assertEqual(renew.await_count, int(status == 401))
+            initial.close.assert_awaited_once()
+            if status == 401:
+                replacement.close.assert_awaited_once()
