@@ -4,6 +4,7 @@
 import argparse
 import base64
 import binascii
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -312,16 +313,125 @@ def summarize(entries):
     return rows
 
 
+def unpack_json(value):
+    """Unwrap stringified JSON without returning any raw data to the report."""
+    if isinstance(value, str) and len(value) <= 4_000_000 and value.lstrip().startswith(("{", "[")):
+        try:
+            return json.loads(value)
+        except (ValueError, RecursionError):
+            pass
+    return value
+
+
+def children(value):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not re.search(r"token|password|secret|cookie|session|authorization|captcha|email", key, re.I):
+                yield child
+    elif isinstance(value, list):
+        yield from value
+
+
+def record_lists(value, depth=0):
+    if depth > 10:
+        return
+    value = unpack_json(value)
+    if isinstance(value, list) and value and isinstance(value[0], dict):
+        yield value
+    for child in children(value):
+        yield from record_lists(child, depth + 1)
+
+
+def references(value, depth=0):
+    if depth > 10:
+        return
+    value = unpack_json(value)
+    if type(value) in (str, int):
+        ref = str(value).strip()
+        if re.fullmatch(r"[a-zA-Z0-9._/-]{5,100}", ref) and re.search(r"\d", ref):
+            yield ref
+    for child in children(value):
+        yield from references(child, depth + 1)
+
+
+def compare_documents(entries, rows, number=""):
+    """Match only verified PDF requests against earlier JSON lists on the same host."""
+    downloads = [row for row in rows if row.get("indizio_pdf") == "pdf_base64_verificato"
+                 and row["metodo"] == "POST" and row["http"] == 200]
+    if not downloads:
+        return ["Nessun PDF JSON verificato"]
+    pdf = downloads[-1]
+    post = entries[pdf["ordine"] - 1]["request"].get("postData", {})
+    body = unpack_json(post.get("text"))
+    params = body.get("params", {}) if isinstance(body, dict) else {}
+    refs = set(references(params))
+    report = [f"PDF {pdf['ordine']} · riferimenti confrontabili {len(refs)}"]
+    seen = {}
+    for row in rows:
+        order = row["ordine"]
+        if order >= pdf["ordine"]:
+            break
+        if (row["risposta"] != "json" or row["http"] != 200
+                or row["rotta"].split("/")[0] != pdf["rotta"].split("/")[0]
+                or "accesso" in row.get("fasi_possibili", [])):
+            continue
+        content = entries[order - 1]["response"].get("content", {})
+        raw = content.get("text")
+        if not isinstance(raw, str) or len(raw) > 4_000_000:
+            continue
+        if content.get("encoding") == "base64":
+            try:
+                raw = base64.b64decode(raw, validate=True).decode()
+            except ValueError:
+                continue
+        for items in record_lists(raw):
+            hits = {}
+            matches = set()
+            for index, item in enumerate(items):
+                values = set(references(item))
+                if number and number in values:
+                    matches.add(index)
+                for ref in values & refs:
+                    hits.setdefault(ref, set()).add(index)
+            if len(items) < 2 and not hits and not matches:
+                continue
+            unique = set().union(*(ids for ids in hits.values() if len(items) > 1 and len(ids) == 1))
+            msg = f"{order} · righe {len(items)} · righe con riferimento univoco {len(unique)}"
+            if hits and len(items) > 1:
+                msg += f" · riferimenti condivisi {sum(len(ids) > 1 for ids in hits.values())}"
+            if number:
+                msg += f" · numero bolletta {len(matches)} · coincidenze {len(unique & matches)}"
+            fingerprint = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).digest()
+            if fingerprint in seen:
+                msg += f" · lista identica a {seen[fingerprint]}"
+            else:
+                seen[fingerprint] = order
+            report.append(msg)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("har", type=Path)
     parser.add_argument("--sintesi", action="store_true", help="Mostra solo gli indizi aggregati")
+    parser.add_argument("--confronta", action="store_true", help="Confronta le liste con l'ultimo PDF verificato")
     args = parser.parse_args()
     try:
         entries = json.loads(args.har.read_text(encoding="utf-8-sig"))["log"]["entries"]
         if not isinstance(entries, list):
             raise ValueError
         rows = summarize(entries)
+        if args.confronta:
+            import getpass
+            import sys
+            number = ""
+            if sys.stdin.isatty():
+                number = getpass.getpass("Numero della bolletta scaricata (facoltativo, Invio per saltare): ").strip()
+                if number and number not in set(references(number)):
+                    parser.exit(1, "Formato non supportato. Riprovare lasciando il numero vuoto.\n")
+            for line in compare_documents(entries, rows, number):
+                print(line)
+            return
     except (AttributeError, KeyError, OSError, TypeError, ValueError, RecursionError):
         parser.exit(1, "Impossibile leggere il file HAR.\n")
     if not rows:
@@ -337,7 +447,7 @@ def main():
             if phases:
                 print(row["ordine"], *sorted(phases))
         return
-    print(json.dumps({"versione": 4, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
+    print(json.dumps({"versione": 5, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
