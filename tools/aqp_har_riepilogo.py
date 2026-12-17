@@ -354,7 +354,58 @@ def references(value, depth=0):
         yield from references(child, depth + 1)
 
 
-def compare_documents(entries, rows, number=""):
+def pdf_labels(content):
+    """Read identifiers locally. Never include PDF text or parser errors in output."""
+    import io
+    import logging
+    import warnings
+
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return "", "", "pypdf assente"
+
+    def documents(value, depth=0):
+        if depth > 12:
+            return
+        if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+            yield from documents(json.loads(value), depth + 1)
+            return
+        if isinstance(value, str) and valid_embedded_pdf(value):
+            yield base64.b64decode(value.strip().removeprefix("data:application/pdf;base64,"),
+                                   validate=True)
+        for child in children(value):
+            yield from documents(child, depth + 1)
+
+    previous = logging.root.manager.disable
+    try:
+        logging.disable(logging.CRITICAL)
+        raw = content["text"]
+        if content.get("encoding") == "base64":
+            raw = base64.b64decode(raw, validate=True).decode()
+        iterator = documents(json.loads(raw))
+        pdf = next(iterator)
+        if next(iterator, None) is not None:
+            return "", "", "PDF multipli"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            reader = PdfReader(io.BytesIO(pdf))
+            text = "\n".join(page.extract_text(extraction_mode="layout") or ""
+                             for page in reader.pages[:3])
+        if not re.search(r"Acquedotto\s+Pugliese", text, re.I):
+            return "", "", "emittente non riconosciuto"
+        def single(pattern):
+            found = set(re.findall(pattern, text, re.I))
+            return found.pop() if len(found) == 1 else ""
+        return (single(r"\bFattura\s+n\.\s*(\d{5,24})\b"),
+                single(r"\bContratto[ \t]+(\d{6,20})\b"), "testo AQP")
+    except Exception:
+        return "", "", "PDF non leggibile"
+    finally:
+        logging.disable(previous)
+
+
+def compare_documents(entries, rows, number="", *, preview=False):
     """Match only verified PDF requests against earlier JSON lists on the same host."""
     downloads = [row for row in rows if row.get("indizio_pdf") == "pdf_base64_verificato"
                  and row["metodo"] == "POST" and row["http"] == 200]
@@ -366,6 +417,11 @@ def compare_documents(entries, rows, number=""):
     params = body.get("params", {}) if isinstance(body, dict) else {}
     refs = set(references(params))
     report = [f"PDF {pdf['ordine']} · riferimenti confrontabili {len(refs)}"]
+    contract = ""
+    if preview:
+        number, contract, state = pdf_labels(entries[pdf["ordine"] - 1]["response"]["content"])
+        report.append(f"{state} · numero riconosciuto {int(bool(number))} · contratto riconosciuto {int(bool(contract))}")
+        labels = {ref: f"R{i}" for i, ref in enumerate(sorted(refs), 1)}
     seen = {}
     for row in rows:
         order = row["ordine"]
@@ -387,12 +443,31 @@ def compare_documents(entries, rows, number=""):
         for items in record_lists(raw):
             hits = {}
             matches = set()
+            contracts = set()
             for index, item in enumerate(items):
                 values = set(references(item))
+                if contract and contract in values:
+                    contracts.add(index)
                 if number and number in values:
                     matches.add(index)
                 for ref in values & refs:
                     hits.setdefault(ref, set()).add(index)
+            if preview:
+                if len(items) < 2 or not (hits or matches or contracts):
+                    continue
+                signature = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).digest()
+                if signature in seen:
+                    continue
+                seen[signature] = order
+                counts = " ".join(f"{labels[ref]}={len(ids)}" for ref, ids in sorted(hits.items()))
+                unique_hits = set().union(*(ids for ids in hits.values() if len(ids) == 1))
+                msg = f"{order} · righe {len(items)} · {counts}"
+                if number:
+                    msg += f" · numero {len(matches)} · stessa riga {len(unique_hits & matches)}"
+                if contract:
+                    msg += f" · contratto {len(contracts)} · stessa riga {len(unique_hits & contracts)}"
+                report.append(msg)
+                continue
             if len(items) < 2 and not hits and not matches:
                 continue
             unique = set().union(*(ids for ids in hits.values() if len(items) > 1 and len(ids) == 1))
@@ -415,12 +490,17 @@ def main():
     parser.add_argument("har", type=Path)
     parser.add_argument("--sintesi", action="store_true", help="Mostra solo gli indizi aggregati")
     parser.add_argument("--confronta", action="store_true", help="Confronta le liste con l'ultimo PDF verificato")
+    parser.add_argument("--anteprima", action="store_true", help="Confronto locale con numero e contratto del PDF")
     args = parser.parse_args()
     try:
         entries = json.loads(args.har.read_text(encoding="utf-8-sig"))["log"]["entries"]
         if not isinstance(entries, list):
             raise ValueError
         rows = summarize(entries)
+        if args.anteprima:
+            for line in compare_documents(entries, rows, preview=True):
+                print(line)
+            return
         if args.confronta:
             import getpass
             import sys
@@ -447,7 +527,7 @@ def main():
             if phases:
                 print(row["ordine"], *sorted(phases))
         return
-    print(json.dumps({"versione": 5, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
+    print(json.dumps({"versione": 6, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
