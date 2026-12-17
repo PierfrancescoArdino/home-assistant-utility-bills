@@ -183,6 +183,7 @@ class MyAQP:
         self.access = access
         self.schema = schema
         self.selected = frozenset(normalize_contract(c) for c in selected)
+        self.confirmed_history = self.selected
         if "" in self.selected:
             raise ValueError("Invalid MyAQP selection")
 
@@ -224,7 +225,8 @@ class MyAQP:
     async def bills(self) -> AsyncIterator[RemoteBill]:
         if not self.selected:
             return
-        known = {s.contract for s in await self.discover()}
+        known = {s.contract for s in await self.discover()
+                 if s.active is True or s.contract in self.confirmed_history}
         if not self.selected <= known:
             raise ParseError("Selected MyAQP contract unavailable")
         for contract in sorted(self.selected):
