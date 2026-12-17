@@ -65,3 +65,20 @@ class Mapping(TestCase):
         for indices in ([1, 2, 3], [0, 2, 3], [1, 3, 2]):
             with self.assertRaises(ValueError):
                 mapping.analyze(data, indices)
+
+    def test_nested_statement_uses_only_invoice_rows(self):
+        data = capture()
+        rows = [{"XBLNR": str(600000 + n)} for n in range(37)]
+        data[1] = operation("getEstrattoConto", {}, {"response": [{"T_EC_ITEMS": rows}]})
+        data[2] = operation("getDocument", {"contratto": "123456", "fattura": "600000"},
+                            {"pdf": base64.b64encode(b"%PDF-1.6\n%%EOF").decode()})
+        result = mapping.analyze(data, [1, 2, 3])
+        self.assertEqual(result["esito"], "contratto_e_numero_pdf_verificati")
+        self.assertEqual([(m["lista"], m["righe"]) for m in result["storico"]],
+                         [("$.response[].T_EC_ITEMS", 37)])
+        self.assertEqual(result["origine_pdf"]["$.fattura"], ["bolletta.XBLNR"])
+
+        # A duplicate in the inner list must not match via its single parent.
+        rows[1]["XBLNR"] = rows[0]["XBLNR"]
+        data[1] = operation("getEstrattoConto", {}, {"response": [{"T_EC_ITEMS": rows}]})
+        self.assertEqual(mapping.analyze(data, [1, 2, 3])["esito"], "associazione_non_univoca")
