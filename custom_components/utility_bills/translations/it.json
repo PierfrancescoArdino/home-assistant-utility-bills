@@ -45,7 +45,9 @@
           "link_property": "Collega immobile a una fornitura",
           "folder_source": "Cartella di ingresso PDF",
           "edison_test": "Edison · Verifica accesso",
-          "edison_account": "Edison · Account e forniture"
+          "edison_account": "Edison · Account e forniture",
+          "aqp_local": "MyAQP · Verifica PDF archiviati",
+          "aqp_account": "MyAQP · Forniture del portale"
         }
       },
       "choose_supply": {
@@ -193,7 +195,7 @@
         "description": "Copia i PDF qui: {path}.",
         "data": {
           "active": "Attiva",
-          "myaqp": "Attiva la sorgente MyAQP"
+          "myaqp": "Importa i PDF dalla sottocartella myaqp"
         }
       },
       "edison_test": {
@@ -245,6 +247,28 @@
         "data": {
           "confirm": "Salva e sincronizza"
         }
+      },
+      "aqp_local": {
+        "title": "MyAQP · Verifica PDF archiviati",
+        "description": "Verifica l’ultimo PDF archiviato per ogni fornitura selezionata confrontando contratto e bolletta con il registro. Il controllo è locale e in sola lettura.",
+        "data": {
+          "supplies": "Forniture locali"
+        }
+      },
+      "aqp_account": {
+        "title": "MyAQP · Forniture del portale",
+        "description": "Scegli un account per leggere l’elenco delle forniture.",
+        "data": {
+          "account": "Account collegato"
+        }
+      },
+      "aqp_select": {
+        "title": "Seleziona forniture MyAQP",
+        "description": "Deseleziona tutto per sospendere la sincronizzazione. {missing} forniture non hanno una corrispondenza locale attiva. Per includerle aggiungi o attiva la fornitura acqua corrispondente.",
+        "data": {
+          "supplies": "Forniture da sincronizzare",
+          "history": "Confermo anche le forniture selezionate cessate o con stato ignoto"
+        }
       }
     },
     "error": {
@@ -257,12 +281,17 @@
       "edison_failed": "Servizio Edison non disponibile.",
       "edison_empty": "Seleziona almeno una fornitura.",
       "edison_duplicate": "Controlla se la fornitura è disattivata o già collegata a un altro account.",
-      "invalid_split": "Completa il 100%. Scegli immobili diversi per il rimborso e per il residuo."
+      "invalid_split": "Completa il 100%. Scegli immobili diversi per il rimborso e per il residuo.",
+      "aqp_select": "Seleziona almeno una fornitura.",
+      "aqp_changed": "Controlla la selezione e conferma le forniture cessate o con stato ignoto. Se i dati sono cambiati, riapri la configurazione."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",
       "drive_options": "Usa la card per configurare Drive.",
-      "edison_result": "Accesso riuscito. Contratti rilevati {contratti} · Bollette pagate di recente {bollette}. Nessuna modifica al registro."
+      "edison_result": "Accesso riuscito. Contratti rilevati {contratti} · Bollette pagate di recente {bollette}. Nessuna modifica al registro.",
+      "aqp_unavailable": "Accesso MyAQP non disponibile. Nessuna modifica.",
+      "aqp_no_supply": "Aggiungi una fornitura acqua AQP con il numero di contratto corrispondente.",
+      "aqp_checked": "PDF verificati {matched} · Senza PDF {missing} · Da controllare {review}. Il registro non è stato modificato."
     }
   },
   "selector": {
