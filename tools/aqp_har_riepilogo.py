@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 
@@ -14,15 +15,17 @@ PATH_WORDS = {
     "api", "apexrest", "aura", "billing", "bill", "bills", "bolletta", "bollette",
     "contract", "contracts", "contratti", "detail", "document", "documents",
     "download", "fattura", "fatture", "invoice", "invoices", "o", "pdf",
-    "rest", "s", "services", "sfsites", "utenze", "v1", "v2",
+    "rest", "s", "services", "sfsites", "utenze", "v1", "v2", "webruntime", "lwr",
 }
 FIELD_WORDS = {
     "account", "action", "actions", "bill", "billnumber", "bills", "bollette",
     "contract", "contractid", "contracts", "contratti", "data", "document",
     "documents", "download", "filename", "fatture", "invoice", "invoices",
     "message", "params", "payload", "pdf", "result", "returndata", "returnvalue",
-    "success", "url",
+    "success", "url", "downloadurl", "pdfbase64", "documentid", "invoicenumber",
+    "issuedate", "duedate", "totalamount", "amount", "invoicelist", "listafatture",
 }
+PDF_BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])JVBERi0[A-Za-z0-9+/=_-]{20}")
 METHODS = {"GET", "POST", "HEAD", "OPTIONS"}
 MEDIA = {
     "application/json": "json", "application/pdf": "pdf",
@@ -75,20 +78,40 @@ def json_fields(text):
         return []
 
 
-def response_shape(content):
+def pdf_disposition(response):
+    for header in response.get("headers", []):
+        if header.get("name", "").lower() == "content-disposition":
+            value = header.get("value", "")
+            if isinstance(value, str) and re.search(r"\.pdf(?=[\"';\s]|$)", value, re.I):
+                return True
+    return False
+
+
+def response_shape(response, *, inspect_json=True):
+    content = response.get("content", {})
     mime = media_label(content)
     text = content.get("text")
     encoded = content.get("encoding") == "base64"
     if isinstance(text, str) and text.startswith("JVBERi0" if encoded else "%PDF-"):
-        mime = "pdf"
-    if mime != "json":
-        return mime, []
-    if encoded and isinstance(text, str) and len(text) <= 1_000_000:
+        return "pdf", [], "corpo_pdf"
+    if mime == "pdf":
+        return mime, [], "tipo_mime_pdf"
+    if pdf_disposition(response):
+        return mime, [], "nome_allegato_pdf"
+    if mime != "json" or not inspect_json:
+        return mime, [], None
+
+    if encoded and isinstance(text, str):
+        if len(text) > 24_000_000:
+            return mime, [], "json_non_ispezionato_per_dimensione"
         try:
             text = base64.b64decode(text, validate=True).decode("utf-8")
         except (binascii.Error, UnicodeError):
             text = None
-    return mime, json_fields(text)
+    if isinstance(text, str) and len(text) > 24_000_000:
+        return mime, [], "json_non_ispezionato_per_dimensione"
+    hint = "base64_pdf_nel_json" if isinstance(text, str) and PDF_BASE64.search(text) else None
+    return mime, json_fields(text), hint
 
 
 def summarize(entries):
@@ -97,30 +120,38 @@ def summarize(entries):
         request = entry.get("request", {})
         response = entry.get("response", {})
         route = public_route(request.get("url", ""))
-        if route is None:
-            continue
         method = request.get("method")
         if method not in METHODS:
             continue
         content = response.get("content", {})
-        mime, keys = response_shape(content)
+        mime, keys, hint = response_shape(response, inspect_json=route is not None)
+        code = response.get("status")
+        status = code if type(code) is int and 0 <= code <= 599 else None
+        if route is None:
+            if hint in {"corpo_pdf", "tipo_mime_pdf", "nome_allegato_pdf"}:
+                rows.append({
+                    "ordine": order, "metodo": method, "rotta": "esterno",
+                    "http": status, "risposta": mime, "indizio_pdf": hint,
+                })
+            continue
         request_type = entry.get("_resourceType")
         if (mime not in {"pdf", "json", "binary"}
                 and request_type not in {"xhr", "fetch", "document"}
                 and method != "POST"):
             continue
         payload = request.get("postData", {})
-        status = response.get("status")
         row = {
             "ordine": order,
             "metodo": method,
             "rotta": route,
-            "http": status if type(status) is int and 0 <= status <= 599 else None,
+            "http": status,
             "risposta": mime,
             "corpo_registrato": bool(content.get("text")),
             "campi_richiesta": json_fields(payload.get("text")),
             "campi_risposta": keys,
         }
+        if hint:
+            row["indizio_pdf"] = hint
         redirect = public_route(response.get("redirectURL", ""))
         if redirect:
             row["redirect"] = redirect

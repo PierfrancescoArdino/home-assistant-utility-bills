@@ -66,3 +66,23 @@ class TestAqpHarSummary(TestCase):
         self.assertEqual(rows[1]["ordine"], 2)
         self.assertFalse(rows[1]["corpo_registrato"])
         self.assertNotIn("sensitive", json.dumps(rows))
+
+    def test_detects_json_wrapped_pdfs_and_redacts_external_download(self):
+        pdf = b64encode(b"%PDF-1.7 " + b"private-document-text"*10).decode()
+        rows = summarize([
+            {"request": {"method": "POST", "url": PORTAL + "/api/documents"},
+             "response": {"status": 200, "content": {
+                "mimeType": "application/json",
+                "text": json.dumps({"returnValue": {"pdf": pdf, "invoiceNumber": "secret-number"}}),
+             }}},
+            {"request": {"method": "GET", "url": "https://private-host.test/my-file?token=secret"},
+             "response": {"status": 200, "headers": [
+                {"name": "Content-Disposition", "value": 'attachment; filename="private-doc.pdf"'}
+             ], "content": {"mimeType": "application/octet-stream"}}},
+        ])
+        self.assertEqual(rows[0]["indizio_pdf"], "base64_pdf_nel_json")
+        self.assertEqual(rows[0]["campi_risposta"], ["invoicenumber", "pdf", "returnvalue"])
+        self.assertEqual(rows[1]["rotta"], "esterno")
+        self.assertEqual(rows[1]["indizio_pdf"], "nome_allegato_pdf")
+        for value in (pdf, "private", "secret"):
+            self.assertNotIn(value, json.dumps(rows))
