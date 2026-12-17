@@ -124,3 +124,25 @@ class TestAqpHarSummary(TestCase):
         self.assertNotIn("campo_scadenza_sessione", rows[2])
         self.assertEqual(rows[3]["fasi_possibili"], ["download"])
         self.assertNotIn("private", json.dumps(rows).lower())
+
+    def test_bill_list_in_wrapped_response(self):
+        items = [{"Importo__c": "private", "Data_Scadenza__c": "private", "NumeroFattura": 123}]
+        rows = summarize([{
+            "request": {"method": "POST", "url": PORTAL + "/api"},
+            "response": {"status": 200, "content": {"mimeType": "application/json",
+                         "text": json.dumps({"returnValue": {"wrapper": json.dumps(items)}})}},
+        }])
+        self.assertEqual(rows[0]["lista"], {"righe": 1, "indizi": ["documento", "importo", "scadenza"]})
+        self.assertIn("bollette", rows[0]["fasi_possibili"])
+        self.assertNotIn("private", json.dumps(rows))
+
+    def test_does_not_merge_fields_or_report_request_lists(self):
+        items = [{"amount": 1}, {"dueDate": "private"}]
+        rows = summarize([{
+            "request": {"method": "POST", "url": PORTAL + "/api",
+                        "postData": {"text": '[{"amount":1,"dueDate":"private"}]'}},
+            "response": {"status": 200, "content": {"mimeType": "application/json",
+                         "text": json.dumps(items)}},
+        }])
+        self.assertEqual(rows[0]["lista"], {"righe": 2, "indizi": ["importo"]})
+        self.assertNotIn("bollette", rows[0].get("fasi_possibili", []))
