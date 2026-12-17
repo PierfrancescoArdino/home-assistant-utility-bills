@@ -1,0 +1,128 @@
+"""Offline portal tests. Load the package without Home Assistant startup."""
+import base64
+import json
+from pathlib import Path
+import sys
+import types
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock, patch
+
+package = types.ModuleType("_aqp_test")
+package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components/utility_bills")]
+sys.modules[package.__name__] = package
+from _aqp_test import aqp_portal as aqp, portals
+
+PDF = b"%PDF-1.7\nSynthetic\n%%EOF"
+CONTENT = base64.b64encode(PDF).decode()
+BILL = portals.RemoteBill("123456", "water", "000126", "doc1", supplier_paid=True)
+
+
+class Response:
+    content_type = "application/json"
+
+    def __init__(self, value=None, status=200):
+        self.status = status
+        self.content = self
+        self.raw = json.dumps({"returnValue": value}).encode()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        pass
+
+    async def iter_chunked(self, size):
+        yield self.raw[:5]
+        yield self.raw[5:]
+
+
+def client(*responses, selected=("123456",)):
+    session = Mock(closed=False, close=AsyncMock())
+    session.post.side_effect = responses
+    authorize = AsyncMock(return_value=session)
+    schema = Mock()
+    schema.supplies.return_value = [aqp.Supply("123456", True), aqp.Supply("654321", False)]
+    schema.page.return_value = ([BILL], None)
+    return aqp.MyAQP(aqp.Access(authorize), schema, selected), session, authorize
+
+
+class TestPortal(IsolatedAsyncioTestCase):
+    async def test_pull_and_validate(self):
+        portal, session, authorize = client(Response([]), Response([]),
+                                             Response(json.dumps({"data": CONTENT})), Response([]))
+        portal.schema.page.side_effect = [([BILL], "second"), ([BILL], None)]
+        parsed = dict(provider="aqp", utility="water", contract_id="123456", number="126")
+        with patch.object(portals, "parse_pdf", return_value=parsed):
+            items = [item async for item in portals.pull(portal, set())]
+        self.assertEqual(len(items), 1)
+        uid, record, pdf = items[0]
+        self.assertEqual(pdf, PDF)
+        self.assertTrue(record["portal_paid_at_import"])
+        self.assertNotIn("reimbursed", record)
+        portal.schema.bills_request.assert_called_with("123456", "second")
+        self.assertEqual(session.post.call_count, 4)
+        authorize.assert_awaited_once()
+        for call in session.post.call_args_list:
+            self.assertEqual(call.args, (aqp.ENDPOINT,))
+            self.assertFalse(call.kwargs["allow_redirects"])
+        await portal.access.close()
+        session.close.assert_awaited_once()
+        again, session, _ = client(Response([]), Response([]))
+        self.assertEqual([x async for x in portals.pull(again, {uid})], [])
+        self.assertEqual(session.post.call_count, 2)
+
+    async def test_no_selection(self):
+        portal, _, authorize = client(selected=())
+        self.assertEqual([item async for item in portal.bills()], [])
+        authorize.assert_not_awaited()
+
+    async def test_explicit_closed_supply(self):
+        portal, _, _ = client(Response([]), Response([]), selected=("654321",))
+        portal.schema.page.return_value = ([], None)
+        self.assertEqual([item async for item in portal.bills()], [])
+        portal.schema.bills_request.assert_called_once_with("654321", None)
+        with self.assertRaises(aqp.ParseError):
+            await portal.download(BILL, max_bytes=100)
+
+    async def test_other_supply_stops_before_download(self):
+        portal, session, _ = client(Response([]), Response([]), selected=("654321",))
+        with self.assertRaises(aqp.ParseError):
+            await anext(portal.bills())
+        self.assertEqual(session.post.call_count, 2)
+
+    async def test_expiry_blocks_further_calls(self):
+        for status in (302, 401, 403):
+            portal, session, _ = client(Response(status=status))
+            for _ in range(2):
+                with self.assertRaises(portals.ReauthenticationRequired):
+                    await portal.discover()
+            session.close.assert_awaited_once()
+            session.post.assert_called_once()
+
+    async def test_transient_error_does_not_invalidate(self):
+        portal, _, _ = client(Response(status=503), Response([]))
+        with self.assertRaises(aqp.ParseError):
+            await portal.discover()
+        self.assertEqual(len(await portal.discover()), 2)
+
+    async def test_limits_and_response_shape(self):
+        portal, _, _ = client(Response("a" * 100))
+        with self.assertRaises(aqp.ParseError):
+            await portal.access.read({}, 10)
+        for raw in (b'{"success":false,"returnValue":[]}', b'{}', b'not-json'):
+            with self.assertRaises(aqp.ParseError):
+                aqp._result(raw)
+
+    def test_pdf_limits(self):
+        for value in ([], [CONTENT, CONTENT], "JVBERi0!", CONTENT[:-4]):
+            with self.assertRaises(aqp.ParseError):
+                aqp._document(value, 200)
+        with self.assertRaises(aqp.ParseError):
+            aqp._document(CONTENT, len(PDF) - 1)
+        self.assertEqual(aqp._document("data:application/pdf;base64," + CONTENT, len(PDF)), PDF)
+
+    async def test_pagination_loop(self):
+        portal, _, _ = client(Response([]), Response([]), Response([]))
+        portal.schema.page.return_value = ([], "same")
+        with self.assertRaises(aqp.ParseError):
+            await anext(portal.bills())
