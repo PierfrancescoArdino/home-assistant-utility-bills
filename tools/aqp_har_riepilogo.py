@@ -164,16 +164,49 @@ SESSION_FIELDS = {
 }
 
 
+# Match normalized field names, including Salesforce custom field suffixes.
+BILL_FIELDS = {
+    "importo": ("importo", "amount", "totaledocumento", "totaleapagare", "saldo", "totale"),
+    "scadenza": ("scadenz", "duedate", "expirydate", "scadfatt"),
+    "emissione": ("emission", "issuedate", "invoicedate", "billdate", "datafatt", "datadoc"),
+    "documento": ("fattur", "bollett", "invoice", "billnumber", "billid", "document", "numdoc"),
+    "pagamento": ("pagat", "pagament", "payment", "paid"),
+}
+
+
+def bill_list_hint(items):
+    """Report only the strongest single record shape, never combine unrelated rows."""
+    best = set()
+    for item in items[:10]:
+        if not isinstance(item, dict):
+            continue
+        fields = set()
+        for key in item:
+            name = re.sub("[^a-z]", "", key.lower())
+            for label, words in BILL_FIELDS.items():
+                if any(word in name for word in words):
+                    fields.add(label)
+                    break
+        if len(fields) > len(best):
+            best = fields
+    return sorted(best)
+
+
 def phase_hints(request, content, row):
     """Classify local evidence without exporting identifiers or session data."""
     phases = set()
     expiry = False
+    response_mode = False
+    lists = []
 
     def inspect(value, depth=0):
         nonlocal expiry
         if depth > 8:
             return
         if isinstance(value, list):
+            if response_mode and value and isinstance(value[0], dict):
+                fields = bill_list_hint(value)
+                lists.append((len(fields), len(value), fields))
             for item in value[:10]:
                 inspect(item, depth + 1)
         elif isinstance(value, dict):
@@ -194,7 +227,7 @@ def phase_hints(request, content, row):
                         if name in words:
                             phases.add(phase)
                     inspect(child, depth + 1)
-                elif name in {"returnvalue", "params", "data", "result", "message"}:
+                elif response_mode or name in {"returnvalue", "params", "data", "result", "message"}:
                     parse(child, depth + 1)
 
     def parse(raw, depth=0):
@@ -215,7 +248,13 @@ def phase_hints(request, content, row):
         except (ValueError, UnicodeError):
             raw = None
     if row["risposta"] == "json":
+        response_mode = True
         parse(raw)
+    if lists:
+        _, count, fields = max(lists)
+        row["lista"] = {"righe": count, "indizi": fields}
+        if len(fields) >= 2 and {"importo", "scadenza"} & set(fields):
+            phases.add("bollette")
     if row["risposta"] == "html":
         phases.add("pagina_html")
     if row.get("indizio_pdf") in {"pdf_base64_verificato", "corpo_pdf", "tipo_mime_pdf",
@@ -276,6 +315,7 @@ def summarize(entries):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("har", type=Path)
+    parser.add_argument("--sintesi", action="store_true", help="Mostra solo gli indizi aggregati")
     args = parser.parse_args()
     try:
         entries = json.loads(args.har.read_text(encoding="utf-8-sig"))["log"]["entries"]
@@ -286,7 +326,18 @@ def main():
         parser.exit(1, "Impossibile leggere il file HAR.\n")
     if not rows:
         parser.exit(1, "Nessuna richiesta MyAQP riconosciuta nel file.\n")
-    print(json.dumps({"versione": 3, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
+    if args.sintesi:
+        for row in rows:
+            phases = set(row.get("fasi_possibili", [])) - {"pagina_html"}
+            if row.get("campo_scadenza_sessione"):
+                phases.add("campo_scadenza_sessione")
+            if "lista" in row:
+                info = row["lista"]
+                phases.add(f"lista({info['righe']})=" + ",".join(info["indizi"]))
+            if phases:
+                print(row["ordine"], *sorted(phases))
+        return
+    print(json.dumps({"versione": 4, "richieste_myaqp": rows}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
