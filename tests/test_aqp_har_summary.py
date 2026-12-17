@@ -2,7 +2,7 @@ from base64 import b64encode
 import json
 from unittest import TestCase
 
-from tools.aqp_har_riepilogo import compare_documents, summarize
+from tools.aqp_har_riepilogo import access_summary, compare_documents, summarize
 
 
 PORTAL = "https://my.aqp.it"
@@ -188,3 +188,31 @@ class TestAqpHarSummary(TestCase):
 
     def test_no_verified_download(self):
         self.assertEqual(compare_documents([], []), ["Nessun PDF JSON verificato"])
+
+    def test_access_diagnostics_scope_and_privacy(self):
+        def login(ok):
+            return {"request": {"method": "POST", "url": PORTAL + "/api?secret",
+                                "postData": {"text": '{"params":{"username":"secret","password":"secret"}}'}},
+                    "response": {"status": 200, "content": {"mimeType": "application/json",
+                                 "text": json.dumps({"success": ok, "returnValue": "secret"})}}}
+        entries = [login(False),
+                   {"request": {"url": "https://example.test/", "method": "GET"},
+                    "response": {"cookies": [{"value": "secret"}]}},
+                   login(True),
+                   {"request": {"url": PORTAL + "/", "method": "GET"},
+                    "response": {"headers": [{"name": "Set-Cookie", "value": "secret"}]}},
+                   {"request": {"url": PORTAL + "/api", "method": "GET",
+                                "headers": [{"name": "Cookie", "value": "secret"}]},
+                    "response": {"status": 200, "content": {"mimeType": "application/json",
+                                 "text": '{"sessionTimeout":123,"contracts":[]}'}}}]
+        first, second = access_summary(entries, summarize(entries))
+        self.assertEqual(first["success_json"], "false")
+        self.assertEqual(first["osservati"], [])
+        self.assertEqual(second["success_json"], "true")
+        self.assertEqual(second["osservati"], ["campo_scadenza_sessione", "cookie_richiesta",
+                                               "cookie_risposta", "possibili_forniture"])
+        self.assertNotIn("secret", json.dumps([first, second]))
+        self.assertEqual(second["rinnovo"], "non_verificato")
+
+    def test_missing_login_is_not_success(self):
+        self.assertEqual(access_summary([], []), [{"accesso": "non_identificato"}])
