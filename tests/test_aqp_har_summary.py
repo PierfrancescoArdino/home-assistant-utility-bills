@@ -99,3 +99,28 @@ class TestAqpHarSummary(TestCase):
         self.assertEqual(rows[0]["indizio_pdf"], "pdf_base64_verificato")
         self.assertEqual(rows[0]["rotta"], "my.aqp.it/webruntime/api/apex/execute")
         self.assertNotIn(pdf, json.dumps(rows))
+
+    def test_phase_hints_are_fixed_labels_only(self):
+        def entry(payload, result):
+            return {
+                "request": {"method": "POST", "url": PORTAL + "/webruntime/api/apex/execute",
+                            "postData": {"text": json.dumps(payload)}},
+                "response": {"status": 200, "content": {
+                    "mimeType": "application/json", "text": json.dumps(result)}},
+            }
+
+        rows = summarize([
+            entry({"params": {"email": "private", "password": "private"}},
+                  {"returnValue": {"sessionTimeout": "private"}}),
+            entry({"methodName": "getDashboardPrivate"},
+                  {"returnValue": json.dumps({"contratti": [], "bollette": []})}),
+            entry({"params": {"note": "login"}}, {"success": True, "expiresIn": 100}),
+            entry({"method": "downloadPrivate"}, {}),
+        ])
+        self.assertEqual(rows[0]["fasi_possibili"], ["accesso"])
+        self.assertTrue(rows[0]["campo_scadenza_sessione"])
+        self.assertEqual(rows[1]["fasi_possibili"], ["bollette", "dashboard", "forniture"])
+        self.assertNotIn("fasi_possibili", rows[2])
+        self.assertNotIn("campo_scadenza_sessione", rows[2])
+        self.assertEqual(rows[3]["fasi_possibili"], ["download"])
+        self.assertNotIn("private", json.dumps(rows).lower())
