@@ -45,7 +45,9 @@
           "link_property": "Link property to a supply",
           "folder_source": "PDF inbox folder",
           "edison_test": "Edison · Test access",
-          "edison_account": "Edison · Accounts and supplies"
+          "edison_account": "Edison · Accounts and supplies",
+          "aqp_local": "MyAQP · Check saved PDFs",
+          "aqp_account": "MyAQP · Portal supplies"
         }
       },
       "choose_supply": {
@@ -193,7 +195,7 @@
         "description": "Copy PDFs here: {path}.",
         "data": {
           "active": "Enabled",
-          "myaqp": "Enable the MyAQP source"
+          "myaqp": "Import PDFs from the myaqp subfolder"
         }
       },
       "edison_test": {
@@ -245,6 +247,28 @@
         "data": {
           "confirm": "Save and sync"
         }
+      },
+      "aqp_local": {
+        "title": "MyAQP · Check saved PDFs",
+        "description": "Check each selected supply’s latest saved PDF against the contract and bill in the ledger. This read-only check runs locally.",
+        "data": {
+          "supplies": "Local supplies"
+        }
+      },
+      "aqp_account": {
+        "title": "MyAQP · Portal supplies",
+        "description": "Select an account to read its supplies.",
+        "data": {
+          "account": "Linked account"
+        }
+      },
+      "aqp_select": {
+        "title": "Select MyAQP supplies",
+        "description": "Clear all selections to pause syncing. {missing} supplies have no active local match. Add or enable the matching water supply to include them.",
+        "data": {
+          "supplies": "Supplies to sync",
+          "history": "Include selected closed or unknown-status supplies"
+        }
       }
     },
     "error": {
@@ -257,12 +281,17 @@
       "edison_failed": "Edison service unavailable.",
       "edison_empty": "Choose at least one supply.",
       "edison_duplicate": "Check for disabled supplies or supplies connected to another account.",
-      "invalid_split": "Complete the 100% split. Use different properties for reimbursement and remaining costs."
+      "invalid_split": "Complete the 100% split. Use different properties for reimbursement and remaining costs.",
+      "aqp_select": "Select at least one supply.",
+      "aqp_changed": "Check your selection and confirm closed or unknown-status supplies. Reopen settings if the data changed."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
       "drive_options": "Use the card to configure Drive.",
-      "edison_result": "Connected. Contracts {contratti} · Recently paid bills {bollette}. Ledger unchanged."
+      "edison_result": "Connected. Contracts {contratti} · Recently paid bills {bollette}. Ledger unchanged.",
+      "aqp_unavailable": "MyAQP access unavailable. No changes made.",
+      "aqp_no_supply": "Add an AQP water supply with the matching contract number.",
+      "aqp_checked": "Matched PDFs {matched} · Missing PDFs {missing} · Check manually {review}. Ledger unchanged."
     }
   },
   "selector": {
