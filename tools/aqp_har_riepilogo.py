@@ -544,6 +544,69 @@ def access_summary(entries, rows):
     return reports
 
 
+LOGIN_METHODS = ("isLoggedIn", "verifyRecaptcha", "loginUser")
+
+
+def body_object(container):
+    raw = container.get("text")
+    if not isinstance(raw, str) or not raw or len(raw) > 2_000_000:
+        return None
+    try:
+        if container.get("encoding") == "base64":
+            raw = base64.b64decode(raw, validate=True).decode("utf-8")
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def login_events(entries):
+    """Report only fixed method labels, positions, status codes and response types."""
+    counts = dict.fromkeys(LOGIN_METHODS, 0)
+    events = []
+    skipped = 0
+    types = {bool: "booleano", str: "stringa", dict: "oggetto", list: "lista",
+             int: "numero", float: "numero", type(None): "nullo"}
+    for index, entry in enumerate(entries, 1):
+        req = entry.get("request", {})
+        if req.get("method") != "POST" or public_route(req.get("url", "")) != (
+                "my.aqp.it/webruntime/api/apex/execute"):
+            continue
+        body = body_object(req.get("postData") or {})
+        method = (body or {}).get("method")
+        if not isinstance(method, str):
+            skipped += 1
+            continue
+        label = next((name for name in LOGIN_METHODS if name.lower() == method.lower()), None)
+        if label is None:
+            continue
+        counts[label] += 1
+        response = entry.get("response") or {}
+        status = response.get("status")
+        data = body_object(response.get("content") or {})
+        shape = "non_disponibile"
+        if data is not None and "returnValue" in data:
+            shape = types.get(type(data["returnValue"]), "altro")
+        events.append({"ordine": index, "metodo": label,
+                       "http": status if type(status) is int and 100 <= status <= 599 else None,
+                       "returnValue": shape})
+    logins = [event["ordine"] for event in events if event["metodo"] == "loginUser"]
+    for event in events:
+        pos = event["ordine"]
+        if event["metodo"] == "loginUser":
+            phase = "login"
+        elif not logins:
+            phase = "login_non_osservato"
+        elif pos < logins[0]:
+            phase = "prima"
+        elif pos > logins[-1]:
+            phase = "dopo"
+        else:
+            phase = "tra_login"
+        event["fase"] = phase
+    return {"conteggi": counts, "eventi": events, "post_apex_non_classificabili": skipped}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("har", type=Path)
@@ -551,11 +614,15 @@ def main():
     parser.add_argument("--confronta", action="store_true", help="Confronta le liste con l'ultimo PDF verificato")
     parser.add_argument("--anteprima", action="store_true", help="Confronto locale con numero e contratto del PDF")
     parser.add_argument("--accesso", action="store_true", help="Solo eventi aggregati della sessione MyAQP")
+    parser.add_argument("--sequenza", action="store_true", help="Ordine e tipi di risposta delle chiamate di accesso")
     args = parser.parse_args()
     try:
         entries = json.loads(args.har.read_text(encoding="utf-8-sig"))["log"]["entries"]
         if not isinstance(entries, list):
             raise ValueError
+        if args.sequenza:
+            print(json.dumps(login_events(entries), ensure_ascii=False))
+            return
         rows = summarize(entries)
         if args.accesso:
             print(json.dumps(access_summary(entries, rows), ensure_ascii=False))
