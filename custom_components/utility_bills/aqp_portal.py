@@ -1,0 +1,190 @@
+"""Read-only MyAQP transport and Portal adapter. No browser/session export.
+
+The account-specific authorized session factory and schema are injected.
+Do not register an account until both have been validated against MyAQP.
+"""
+import asyncio
+import base64
+import binascii
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from dataclasses import dataclass
+from typing import Protocol
+
+import aiohttp
+
+from .intake import MAX_PDF
+from .parsers import ParseError
+from .portals import ReauthenticationRequired, RemoteBill
+from .supplies import normalize_contract
+
+ENDPOINT = "https://my.aqp.it/webruntime/api/apex/execute"
+LIST_LIMIT = 4_000_000
+
+
+@dataclass(frozen=True)
+class Supply:
+    contract: str
+    active: bool | None
+
+
+class Schema(Protocol):
+    """Provider mapping only. A page cursor is opaque and must remain in memory."""
+
+    def supplies_request(self) -> dict: ...
+    def supplies(self, result: object) -> Iterable[Supply]: ...
+    def bills_request(self, contract: str, cursor: str | None) -> dict: ...
+    def page(self, result: object) -> tuple[Iterable[RemoteBill], str | None]: ...
+    def document_request(self, bill: RemoteBill) -> dict: ...
+
+
+class Access:
+    """One dedicated session per account, owned and closed by this client."""
+
+    def __init__(self, authorize: Callable[[], Awaitable[aiohttp.ClientSession]]):
+        self._authorize = authorize
+        self._session = None
+        self._blocked = False
+        self._lock = asyncio.Lock()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.close()
+
+    async def close(self):
+        async with self._lock:
+            await self._close()
+
+    async def _close(self):
+        session, self._session = self._session, None
+        if session is not None:
+            await session.close()
+
+    async def read(self, request: dict, limit: int):
+        async with self._lock:
+            if self._blocked:
+                raise ReauthenticationRequired()
+            try:
+                async with asyncio.timeout(30):
+                    if self._session is None or self._session.closed:
+                        self._session = await self._authorize()
+                    async with self._session.post(
+                        ENDPOINT, json=request, allow_redirects=False
+                    ) as response:
+                        if response.status in (401, 403) or 300 <= response.status < 400:
+                            raise ReauthenticationRequired()
+                        if response.status != 200 or response.content_type != "application/json":
+                            raise ParseError("Unexpected MyAQP response")
+                        raw = bytearray()
+                        async for part in response.content.iter_chunked(65536):
+                            if len(raw) + len(part) > limit:
+                                raise ParseError("MyAQP response too large")
+                            raw.extend(part)
+                        return await asyncio.to_thread(_result, raw)
+            except ReauthenticationRequired:
+                self._blocked = True
+                await self._close()
+                raise ReauthenticationRequired() from None
+            except (aiohttp.ClientError, OSError, TimeoutError):
+                raise RuntimeError("MyAQP unavailable") from None
+
+
+def _result(raw):
+    try:
+        obj = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ParseError("Invalid MyAQP JSON") from None
+    if (not isinstance(obj, dict) or obj.get("success", True) is not True
+            or obj.get("returnValue") is None):
+        raise ParseError("Unexpected MyAQP envelope")
+    return obj["returnValue"]
+
+
+def _document(result, limit):
+    """Accept one PDF only, including JSON serialized inside returnValue."""
+    found = None
+    pending = [(result, 0)]
+    while pending:
+        value, depth = pending.pop()
+        if depth > 12:
+            raise ParseError("MyAQP response too deep")
+        if isinstance(value, dict):
+            value = list(value.values())
+        if isinstance(value, list):
+            pending.extend((child, depth + 1) for child in value)
+        elif isinstance(value, str):
+            text = value.strip()
+            if text.startswith(("{", "[")):
+                try:
+                    pending.append((json.loads(text), depth + 1))
+                except (ValueError, RecursionError):
+                    raise ParseError("Invalid MyAQP document wrapper") from None
+                continue
+            encoded = text.removeprefix("data:application/pdf;base64,")
+            if not encoded.startswith("JVBERi0"):
+                continue
+            if found is not None or len(encoded) > 4 * ((limit + 2) // 3):
+                raise ParseError("Ambiguous or oversized MyAQP document")
+            try:
+                found = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                raise ParseError("Invalid MyAQP document encoding") from None
+    if (not found or len(found) > limit or not found.startswith(b"%PDF-")
+            or not found.rstrip().endswith(b"%%EOF")):
+        raise ParseError("Missing or incomplete MyAQP PDF")
+    return found
+
+
+class MyAQP:
+    provider = "aqp"
+
+    def __init__(self, access: Access, schema: Schema, selected: Iterable[str]):
+        self.access = access
+        self.schema = schema
+        self.selected = frozenset(normalize_contract(c) for c in selected)
+        if "" in self.selected:
+            raise ValueError("Invalid MyAQP selection")
+
+    async def discover(self):
+        result = await self.access.read(self.schema.supplies_request(), LIST_LIMIT)
+        supplies = {}
+        for item in self.schema.supplies(result):
+            key = normalize_contract(item.contract)
+            if not key or key in supplies:
+                raise ParseError("Ambiguous MyAQP contract")
+            supplies[key] = Supply(key, item.active)
+        return list(supplies.values())
+
+    async def bills(self) -> AsyncIterator[RemoteBill]:
+        if not self.selected:
+            return
+        known = {s.contract for s in await self.discover()}
+        if not self.selected <= known:
+            raise ParseError("Selected MyAQP contract unavailable")
+        for contract in sorted(self.selected):
+            cursor = None
+            visited = set()
+            while True:
+                result = await self.access.read(self.schema.bills_request(contract, cursor), LIST_LIMIT)
+                bills, cursor = self.schema.page(result)
+                for bill in bills:
+                    if bill.contract != contract or bill.utility != "water":
+                        raise ParseError("Unexpected MyAQP supply")
+                    yield bill
+                if cursor is None:
+                    break
+                if not isinstance(cursor, str) or not cursor or cursor in visited or len(visited) >= 99:
+                    raise ParseError("Invalid MyAQP pagination")
+                visited.add(cursor)
+
+    async def download(self, bill: RemoteBill, *, max_bytes: int) -> bytes:
+        if bill.contract not in self.selected or bill.utility != "water":
+            raise ParseError("Unselected MyAQP supply")
+        limit = min(MAX_PDF, max_bytes)
+        if limit <= 0:
+            raise ValueError("Invalid PDF size limit")
+        result = await self.access.read(self.schema.document_request(bill),
+                                        4 * ((limit + 2) // 3) + 1_000_000)
+        return await asyncio.to_thread(_document, result, limit)
