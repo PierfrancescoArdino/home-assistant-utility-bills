@@ -31,7 +31,10 @@ def send(check, items):
                                         isContinuation=method == PDF))
         req.response.return_value.status = 200
         req.response.return_value.body.return_value = json.dumps({"returnValue": result}).encode()
-        check.finished(req)
+        req.response.return_value.request = req
+        check.requested(req)
+        check.response(req.response.return_value)
+    check.drain()
 
 
 class Session(TestCase):
@@ -47,6 +50,27 @@ class Session(TestCase):
         self.assertEqual(check.report["righe"], 37)
         for value in ("00123", "private", "partner", "parent", "600000"):
             self.assertNotIn(value, json.dumps(check.report))
+
+    def test_diagnostics_and_download_stop(self):
+        check = session.Check()
+        req = Mock(method="POST", url="https://other.invalid/private")
+        check.requested(req)
+        req.url = session.portal.ENDPOINT + "/?private"
+        check.requested(req)
+        response = Mock(request=req, status=200)
+        for payload in (None, '{"method":"private"}', '{"method":"loginUser"}'):
+            req.post_data = payload
+            check.response(response)
+        check.drain()
+        response.body.assert_not_called()
+        self.assertEqual(check.counts["endpoint"], 1)
+        self.assertEqual(check.counts["json_assente"], 1)
+        self.assertEqual(check.counts["altri_metodi"], 1)
+        self.assertEqual(check.report["http"], {"loginUser": 200})
+        self.assertNotIn("private", json.dumps(check.report))
+        with patch.object(session.time, "monotonic", return_value=15):
+            check.downloaded(None)
+            self.assertEqual(check.stop_at, 25)
 
     def test_invalid_join(self):
         for index, key in [(1, "codiceCA"), (1, "codiceBP"), (2, "recordId"),

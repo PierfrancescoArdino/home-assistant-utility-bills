@@ -1,5 +1,8 @@
 """Verifica MyAQP nel browser locale o su un HAR. Non ripete richieste registrate."""
 import argparse
+from collections import deque
+import select
+import sys
 import json
 import logging
 import os
@@ -23,12 +26,28 @@ from _aqp_local.supplies import normalize_contract
 
 
 def endpoint(url):
-    return urlsplit(url)._replace(query="", fragment="").geturl() == portal.ENDPOINT
+    parts = urlsplit(url)
+    return (parts.scheme == "https" and parts.hostname in {"my.aqp.it", "www.my.aqp.it"}
+            and parts.username is None and parts.port in (None, 443)
+            and parts.path.rstrip("/") == urlsplit(portal.ENDPOINT).path)
+
+
+def enter_pressed():
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return bool(select.select([sys.stdin], [], [], 0)[0] and sys.stdin.readline())
+    except (OSError, ValueError):
+        return False
 
 
 class Check:
     def __init__(self):
         self.report = {"http": {}, "forniture": 0, "righe": 0, "pdf_verificati": 0}
+        self.pending = deque()
+        self.counts = self.report["eventi"] = dict(richieste=0, post=0, endpoint=0,
+            risposte=0, json_assente=0, altri_metodi=0, download=0, fallite=0)
+        self.stop_at = float("inf")
         self.schema = None
         self.bills = {}
         self.pdf = None
@@ -95,15 +114,48 @@ class Check:
             self.report["pdf_verificati"] += 1
             self.report["esito"] = "contratto_e_numero_pdf_verificati"
 
-    def finished(self, request):
+    def requested(self, request):
+        self.counts["richieste"] += 1
+        if request.method == "POST":
+            self.counts["post"] += 1
+            if endpoint(request.url):
+                self.counts["endpoint"] += 1
+
+    def failed(self, request):
+        if request.method == "POST" and endpoint(request.url):
+            self.counts["fallite"] += 1
+
+    def downloaded(self, download):
+        self.counts["download"] += 1
+        self.stop_at = time.monotonic() + 10
+
+    def response(self, response):
+        request = response.request
         if request.method != "POST" or not endpoint(request.url):
             return
+        self.counts["risposte"] += 1
         try:
             body = body_object({"text": request.post_data})
-            response = request.response()
-            self.observe(body, response.status, response.body)
+            if not body:
+                self.counts["json_assente"] += 1
+                return
+            method = body.get("method")
+            if method in LOGIN_METHODS:
+                self.report["http"][method] = response.status
+            elif method in (SUPPLIES, HISTORY, PDF):
+                # Drain in arrival order outside the Playwright callback.
+                self.pending.append((body, response))
+            else:
+                self.counts["altri_metodi"] += 1
         except Exception:
             self.report["lettura_incompleta"] = True
+
+    def drain(self):
+        while self.pending and not self.pdf:
+            body, response = self.pending.popleft()
+            self.observe(body, response.status, response.body)
+            if body["method"] == PDF:
+                self.stop_at = min(self.stop_at, time.monotonic() + 3)
 
 
 def offline(path, indices):
@@ -113,6 +165,7 @@ def offline(path, indices):
     if not 1 <= indices[0] < indices[1] < indices[2] <= len(entries):
         raise ValueError()
     check = Check()
+    del check.report["eventi"]
     for i, entry in enumerate(entries, 1):
         req = entry["request"]
         if req["method"] != "POST" or not endpoint(req["url"]):
@@ -130,14 +183,34 @@ def visit(pw, profile, restart=False, executable=None):
     context = pw.chromium.launch_persistent_context(profile / "browser", headless=restart,
                                                    executable_path=executable)
     try:
-        context.on("requestfinished", check.finished)
+        context.on("request", check.requested)
+        context.on("response", check.response)
+        context.on("requestfailed", check.failed)
+        def watch(tab):
+            tab.on("download", check.downloaded)
+        for tab in context.pages:
+            watch(tab)
+        context.on("page", watch)
         page = context.pages[0] if context.pages else context.new_page()
         page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
         deadline = time.monotonic() + (35 if restart else 300)
+        next_update = time.monotonic() + 5
         while time.monotonic() < deadline and context.pages:
-            if (restart and check.schema) or check.pdf:
+            check.drain()
+            if (restart and check.schema) or check.pdf or time.monotonic() >= check.stop_at:
                 break
-            context.pages[0].wait_for_timeout(250)
+            if not restart and time.monotonic() >= next_update:
+                print(json.dumps({"progresso": check.report}), flush=True)
+                next_update = time.monotonic() + 15
+            if not restart and enter_pressed():
+                break
+            try:
+                context.pages[0].wait_for_timeout(250)
+            except Exception:
+                if context.pages:
+                    raise
+                break
+        check.drain()
     finally:
         context.close()
     return check
@@ -165,7 +238,7 @@ def main():
     if args.profile.is_symlink() or args.profile.stat().st_mode & 0o077:
         parser.error("Usa una directory privata con permessi 700.")
     print("Accedi su MyAQP, apri lo storico e scarica una fattura entro 5 minuti. "
-          "Lascia che il programma chiuda il browser.", flush=True)
+          "Dopo il download attendi 10 secondi. Premi Invio nel terminale per terminare prima.", flush=True)
     with sync_playwright() as pw:
         check = visit(pw, args.profile, executable=args.chromium)
         print(json.dumps({"live": check.report}, indent=2), flush=True)
