@@ -94,7 +94,96 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             options.append('choose_supply')
             if self.coordinator.db['properties']:
                 options.append('link_property')
+        if any(s.get("provider") == "aqp" for s in self.coordinator.db["supplies"].values()):
+            options.append("aqp_local")
+        if any(s.get("provider") == "aqp" and k in self.coordinator.portal_clients
+               for k, s in self.coordinator.db["sources"].items()):
+            options.append("aqp_account")
         return self.async_show_menu(step_id='init', menu_options=options)
+
+    async def async_step_aqp_local(self, user_input=None):
+        from .aqp_setup import check_local, local_supplies
+
+        db = self.coordinator.db
+        supplies = local_supplies(db)
+        if not supplies:
+            return self.async_abort(reason="aqp_no_supply")
+        if user_input is not None:
+            selected = user_input.get("supplies", [])
+            if selected and set(selected) <= supplies.keys():
+                counts = await self.hass.async_add_executor_job(
+                    check_local, db, self.coordinator.directory, selected)
+                return self.async_abort(reason="aqp_checked", description_placeholders=counts)
+        choices = self._aqp_labels({k: s["active"] for k, s in supplies.items()}, local=True)
+        return self.async_show_form(step_id="aqp_local", data_schema=vol.Schema({
+            vol.Required("supplies", default=[k for k, s in supplies.items() if s["active"]]):
+                selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=choices, multiple=True, mode=selector.SelectSelectorMode.LIST))
+        }), errors={"base": "aqp_select"} if user_input is not None else {})
+
+    def _aqp_labels(self, states, *, local=False):
+        it = self.hass.config.language.startswith("it")
+        labels = (("Attiva", "Disattivata" if local else "Cessata", "Stato ignoto") if it else
+                  ("Active", "Disabled" if local else "Closed", "Unknown status"))
+        options = []
+        for sid, state in states.items():
+            row = self.coordinator.db["supplies"][sid]
+            status = labels[2 if state is None else 0 if state else 1]
+            masked = str(row.get("contract_id") or "")[-4:]
+            options.append({"value": sid, "label": f"{row['name']} · …{masked} · {status}"})
+        return options
+
+    async def async_step_aqp_account(self, user_input=None):
+        from .aqp_setup import available
+
+        c = self.coordinator
+        accounts = {k: v for k, v in c.db["sources"].items()
+                    if v.get("kind") == "portal" and v.get("provider") == "aqp"
+                    and k in c.portal_clients}
+        if not accounts:
+            return self.async_abort(reason="aqp_unavailable")
+        if user_input is None:
+            choices = [{"value": k, "label": v["name"]} for k, v in accounts.items()]
+            return self.async_show_form(step_id="aqp_account", data_schema=vol.Schema({
+                vol.Required("account"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=choices))}))
+        self._aqp_sid = user_input["account"]
+        if self._aqp_sid not in accounts:
+            return self.async_abort(reason="aqp_unavailable")
+        self._aqp_client = c.portal_clients[self._aqp_sid]
+        try:
+            remote = await self._aqp_client.discover()
+            self._aqp_choices = available(c.db, remote)
+        except Exception:
+            return self.async_abort(reason="aqp_unavailable")
+        if not self._aqp_choices:
+            return self.async_abort(reason="aqp_no_supply")
+        self._aqp_missing = len(remote) - len(self._aqp_choices)
+        return await self.async_step_aqp_select()
+
+    async def async_step_aqp_select(self, user_input=None):
+        errors = {}
+        c = self.coordinator
+        if user_input is not None:
+            try:
+                await c.select_aqp(self._aqp_sid, self._aqp_client, self._aqp_choices,
+                                   user_input.get("supplies", []), user_input.get("history", False))
+            except ValueError:
+                errors["base"] = "aqp_changed"
+            else:
+                return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        states = {k: v.active for k, v in self._aqp_choices.items() if k in c.db["supplies"]}
+        if not states:
+            return self.async_abort(reason="aqp_no_supply")
+        defaults = [k for k in c.db["sources"].get(self._aqp_sid, {}).get("selected", []) if k in states]
+        return self.async_show_form(step_id="aqp_select", errors=errors,
+            description_placeholders={"missing": str(self._aqp_missing)},
+            data_schema=vol.Schema({
+                vol.Optional("supplies", default=defaults): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=self._aqp_labels(states), multiple=True,
+                                                  mode=selector.SelectSelectorMode.LIST)),
+                vol.Optional("history", default=False): bool,
+            }))
 
     async def async_step_edison_account(self, user_input=None):
         from uuid import uuid4
