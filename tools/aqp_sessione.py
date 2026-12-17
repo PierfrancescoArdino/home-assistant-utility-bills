@@ -245,6 +245,45 @@ def session_result(first, again):
     return "inconcludente"
 
 
+def check_home(tab, first):
+    """Observe only this tab, never count background traffic from the signed-in page."""
+    probe = Check()
+    tab.on("response", probe.response)
+    try:
+        tab.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
+        deadline = time.monotonic() + 25
+        login_since = None
+        while time.monotonic() < deadline:
+            probe.drain()
+            visible = login_visible([tab])
+            probe.report["modulo_login_visibile"] = visible
+            login_since = (login_since or time.monotonic()) if visible else None
+            if probe.schema or "loginUser" in probe.report["http"]:
+                break
+            if login_since and time.monotonic() - login_since >= 10:
+                break
+            tab.wait_for_timeout(250)
+        probe.drain()
+        return session_result(first, probe)
+    finally:
+        tab.remove_listener("response", probe.response)
+
+
+def compare_tabs(context, first):
+    tabs = [tab for tab in context.pages if official(tab.url) and not login_visible([tab])]
+    if len(tabs) != 1:
+        return {"esito": "scheda_iniziale_ambigua"}
+    original = tabs[0]
+    other = context.new_page()
+    try:
+        result = {"nuova_scheda": check_home(other, first)}
+    finally:
+        other.close()
+    if result["nuova_scheda"] not in ("forniture_diverse", "nuovo_login_osservato"):
+        result["scheda_originale"] = check_home(original, first)
+    return result
+
+
 def session_test(pw, profile, executable):
     print("Prima finestra. Accedi se necessario e apri le forniture. Non scaricare PDF.", flush=True)
     first = visit(pw, profile, executable=executable, mode="prima")
@@ -297,7 +336,7 @@ def visit(pw, profile, restart=False, executable=None, *, mode=None):
                 ready_since = (ready_since or now) if check.schema else None
                 if ready_since and now - ready_since >= 3:
                     break
-                if mode != "prima" and login_since and not check.schema and now - login_since >= 10:
+                if mode not in ("prima", "schede") and login_since and not check.schema and now - login_since >= 10:
                     break
             elif (restart and check.schema) or check.pdf or time.monotonic() >= check.stop_at:
                 break
@@ -314,6 +353,10 @@ def visit(pw, profile, restart=False, executable=None, *, mode=None):
                 break
         check.drain()
         check.inspect_download()
+        if mode == "schede" and check.schema:
+            context.remove_listener("response", check.response)
+            print("Controllo automatico delle due schede. Non intervenire.", flush=True)
+            check.report["confronto"] = compare_tabs(context, check)
     finally:
         context.close()
     return check
@@ -336,6 +379,8 @@ def profile_report(profile, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test-schede", action="store_true",
+                        help="Confronta due schede prima della chiusura del browser")
     parser.add_argument("--test-sessione", action="store_true",
                         help="Confronta riapertura visibile e automatica senza scaricare documenti")
     parser.add_argument("--har", type=Path)
@@ -348,6 +393,8 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     os.umask(0o077)
+    if args.test_schede and (args.test_sessione or args.har or args.inbox or args.controlla_profilo):
+        parser.error("Usa --test-schede separatamente dalle altre prove.")
     if args.test_sessione and (args.har or args.inbox or args.controlla_profilo):
         parser.error("Usa --test-sessione separatamente da HAR, inbox e controllo del profilo.")
     if args.inbox and (args.har or args.inbox.name != "myaqp" or not args.inbox.is_dir()
@@ -365,6 +412,13 @@ def main():
     args.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.profile.is_symlink() or args.profile.stat().st_mode & 0o077:
         parser.error("Usa una directory privata con permessi 700.")
+    if args.test_schede:
+        print("Accedi se necessario e apri le forniture. Poi lascia lavorare il browser.", flush=True)
+        with sync_playwright() as pw:
+            check = visit(pw, args.profile, executable=args.chromium, mode="schede")
+        result = check.report.get("confronto", {"esito": "forniture_non_verificate"})
+        print(json.dumps({"confronto": result}, indent=2))
+        return 0 if result.get("nuova_scheda") == result.get("scheda_originale") == "stesse_forniture" else 2
     if args.test_sessione:
         with sync_playwright() as pw:
             return session_test(pw, args.profile, args.chromium)

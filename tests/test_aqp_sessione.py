@@ -200,3 +200,29 @@ class Restart(TestCase):
         self.assertEqual(session.session_test(None, None, None), 2)
         self.assertEqual([call.kwargs["mode"] for call in visit.call_args_list],
                          ["prima", "visibile", "automatica"])
+
+
+class Tabs(TestCase):
+    @patch.object(session, "check_home", side_effect=["modulo_login_visibile", "stesse_forniture"])
+    def test_compare_without_restarting(self, probe):
+        ctx = Mock()
+        original = Mock(url=session.PORTAL)
+        original.locator.return_value.count.return_value = 0
+        ctx.pages = [original]
+        first = session.Check()
+        result = session.compare_tabs(ctx, first)
+        self.assertEqual(result, {"nuova_scheda": "modulo_login_visibile",
+                                  "scheda_originale": "stesse_forniture"})
+        self.assertEqual(probe.call_args_list[0].args[0], ctx.new_page.return_value)
+        self.assertEqual(probe.call_args_list[1].args[0], original)
+        ctx.new_page.return_value.close.assert_called_once()
+        ctx.close.assert_not_called()
+
+    def test_login_with_no_new_supplies(self):
+        first = session.Check()
+        send(first, data()[:1])
+        tab = Mock(url=session.PORTAL)
+        tab.locator.return_value.count.return_value = 1
+        with patch.object(session.time, "monotonic", side_effect=[1, 2, 3, 14]):
+            self.assertEqual(session.check_home(tab, first), "modulo_login_visibile")
+        tab.remove_listener.assert_called_once()

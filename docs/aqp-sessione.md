@@ -26,3 +26,7 @@ Per confrontare le directory senza avviare Chromium usa `python tools/aqp_sessio
 ## Controllo della sessione senza PDF
 
 Esegui `python tools/aqp_sessione.py --test-sessione`. Accedi solo nella prima finestra e apri le forniture. Nella seconda, se sei già autenticato, apri le forniture senza inserire credenziali. Il programma prova poi la pagina iniziale senza finestra. Le prove sono consecutive sullo stesso profilo. La navigazione manuale può quindi influire sulla prova automatica. Il rilevamento del modulo cerca un campo password visibile. Se mancano sia il campo sia le forniture, il risultato è inconcludente. La corrispondenza delle forniture verifica l'accesso immediato e non garantisce il rinnovo alla scadenza.
+
+## Confronto prima della chiusura
+
+Con `python tools/aqp_sessione.py --test-schede` accedi una volta e apri le forniture senza scaricare documenti. Lascia una sola scheda MyAQP aperta. Il programma apre la pagina iniziale in una nuova scheda, la chiude e visita la stessa pagina nella scheda originale. Confronta le forniture osservate in ciascuna scheda con quelle iniziali. Le due visite sono consecutive e possono influenzarsi. La prova non verifica la durata della sessione né il funzionamento del client HTTP nativo.
