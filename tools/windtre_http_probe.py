@@ -73,6 +73,8 @@ def classify_gateway_redirect(location, *, show_host=False):
         return "windtre_account"
     if parts.netloc == "apigw.windtre.it":
         return "windtre_gateway"
+    if parts.netloc == "validate.perfdrive.com":
+        return "radware_bot_validation"
     if show_host and parts.hostname and not (parts.username or parts.password):
         host = parts.hostname
         if len(host) <= 253 and re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host):

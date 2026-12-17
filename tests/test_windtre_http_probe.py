@@ -100,6 +100,7 @@ class TestWindtreHttpProbe(TestCase):
             (SSO, "energy_sso"),
             ("https://ac.windtre.it/oa/auth/login/fw?code=private-value", "windtre_login"),
             ("/temporary-path?token=private-value", "windtre_gateway"),
+            ("https://validate.perfdrive.com/?token=private-value", "radware_bot_validation"),
             ("https://unknown.example/private-path?code=private-value", "other_destination"),
             ("http://my.windtrelucegas.it/ac/bollette.sso", "non_https_destination"),
             (None, "location_missing"),
