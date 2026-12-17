@@ -91,7 +91,9 @@ def locate(result, goal, refs, *, history):
             continue
         if len(rows) > 5000:
             raise ValueError()
-        table = [fields(row) for row in rows]
+        # Child lists are evaluated separately by walk. Keep nested object fields,
+        # but never join identifiers across rows of a child list.
+        table = [[(k, v) for k, v in fields(row) if "[]" not in k] for row in rows]
         labels = [[k for k, v in row if (numeric(v) == numeric(goal) if history else v == goal)]
                   for row in table]
         positions = [i for i, keys in enumerate(labels) if keys]
