@@ -2,7 +2,7 @@ from base64 import b64encode
 import json
 from unittest import TestCase
 
-from tools.aqp_har_riepilogo import summarize
+from tools.aqp_har_riepilogo import compare_documents, summarize
 
 
 PORTAL = "https://my.aqp.it"
@@ -146,3 +146,29 @@ class TestAqpHarSummary(TestCase):
         }])
         self.assertEqual(rows[0]["lista"], {"righe": 2, "indizi": ["importo"]})
         self.assertNotIn("bollette", rows[0].get("fasi_possibili", []))
+
+    def test_compare_documents_reports_only_counts(self):
+        def entry(data, params=None):
+            return {
+                "request": {"method": "POST", "url": PORTAL + "/api",
+                            "postData": {"text": json.dumps({"params": params})}},
+                "response": {"status": 200, "content": {"mimeType": "application/json",
+                             "text": json.dumps({"returnValue": json.dumps(data)})}},
+            }
+
+        items = [{"ref": "private123", "n": "1234567", "common": "shared123"},
+                 {"ref": "private456", "n": "7654321", "common": "shared123"}]
+        pdf = b64encode(b"%PDF-1.7\n" + b"x"*50 + b"\n%%EOF").decode()
+        entries = [entry(items), entry(items), entry({"pdf": pdf}, {
+            "id": "private123", "customer": "shared123", "token": "private456"})]
+        output = compare_documents(entries, summarize(entries), "1234567")
+        self.assertIn("riferimenti confrontabili 2", output[0])
+        self.assertIn("riferimento univoco 1", output[1])
+        self.assertIn("condivisi 1", output[1])
+        self.assertIn("coincidenze 1", output[1])
+        self.assertIn("lista identica a 1", output[2])
+        for raw in ("private", "1234567", "shared", pdf):
+            self.assertNotIn(raw, str(output))
+
+    def test_no_verified_download(self):
+        self.assertEqual(compare_documents([], []), ["Nessun PDF JSON verificato"])
