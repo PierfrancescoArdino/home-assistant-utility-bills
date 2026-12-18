@@ -35,6 +35,12 @@ Il test confronta le forniture con la lettura effettuata nel browser, limita la 
 
 `http_verificato_con_aiohttp` con `sessione_indipendente: true`, `browser_chiuso: true` e `stesse_forniture: true` indica compatibilità tecnica per la durata del test, non autorizzazione ufficiale né persistenza a lungo termine. Condividere solo il JSON diagnostico. Un rifiuto interrompe l'esperimento senza tentativi di aggiramento.
 
+### Risultato dell'esperimento aiohttp
+
+Il test locale del 18 dicembre 2026 con `--independent --renew` ha restituito `http_verificato_con_aiohttp`, con browser chiuso, controllo autenticazione positivo e corrispondenza delle due forniture. Il timer residuo è passato da 7196 a 7200 secondi, confermati dalla lettura successiva. Questo dimostra la compatibilità tecnica della sessione web con aiohttp sullo stesso computer dopo la chiusura del browser.
+
+Non dimostra il supporto ufficiale alla delega, la persistenza dopo il riavvio del processo, la durata assoluta della sessione o la compatibilità su un altro dispositivo. Il test indipendente non ha scaricato PDF, non ha conservato credenziali su disco e non ha modificato Home Assistant. Il recupero end-to-end del PDF è stato verificato separatamente nel browser.
+
 ### Risultato sul servizio reale
 
 Il test interattivo del 18 dicembre 2026 ha confermato il controllo di accesso, la lettura delle forniture e il rinnovo del timer mediante il client HTTP del contesto browser. Il timer è passato da 7197 a 7200 secondi e il controllo successivo ha confermato 7200 secondi. Nessun identificativo o dato di autenticazione è necessario per documentare il risultato.
