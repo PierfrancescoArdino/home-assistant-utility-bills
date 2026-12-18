@@ -8,6 +8,21 @@ L’utente avvia il collegamento da Home Assistant e completa personalmente l’
 
 Il passaggio dell’autorizzazione dal browser a Home Assistant resta da verificare. Il solo evento frontdoor nel HAR non dimostra che MyAQP consenta di delegare la sessione. Il file HAR serve soltanto per la diagnostica locale. Evita di trasferire profili, cookie o token del browser.
 
+## Diagnostica HTTP dopo accesso interattivo
+
+Le catture del 18 dicembre 2026 mostrano il controllo Apex `isUserLoggedIn` (risposta booleana), una pagina Frontdoor che imposta i cookie e naviga verso la home, e un token CSRF inizializzato dal runtime della pagina. Il nuovo metodo `Access.check_authenticated()` usa il controllo Apex su una sessione già autorizzata; non autentica un nuovo account e non sostituisce la verifica dell'identità associata alla delega.
+
+Il test locale opzionale avvia un browser temporaneo, richiede il login manuale nel portale ufficiale (inclusi eventuali controlli interattivi) e usa il client HTTP dello stesso contesto per verificare l'accesso, il timer e la lettura delle forniture. Non esporta lo stato del browser, non salva password, cookie, token o PDF, e non modifica il registro delle fatture. Non dimostra ancora una sessione HTTP indipendente o riutilizzabile dopo il riavvio di HA.
+
+```bash
+python -m pip install -r requirements-dev.txt playwright
+python tools/aqp_http_probe.py --chromium "$(command -v google-chrome-beta)" --renew
+```
+
+Se non si usa Chrome di sistema, installare prima Chromium con `python -m playwright install chromium` e omettere `--chromium`. Aprire le forniture nel browser dopo il login. Il browser si chiude al termine della prova; per impostazione predefinita il rinnovo non viene richiesto, mentre `--renew` verifica esplicitamente anche quel passaggio. Un timer già al massimo può non mostrare un incremento misurabile.
+
+Condividere solo il riepilogo JSON. Il valore `http_verificato_nel_contesto_browser` indica che la richiesta HTTP ha funzionato nel contesto autorizzato del browser, non che AQP consenta l'autenticazione diretta o la delega a Home Assistant. Il campo `sessione_indipendente` resta falso. Se il flusso richiede un controllo interattivo, completarlo nel browser senza tentare di aggirarlo.
+
 ## Verifica delle richieste
 
 Usa un HAR recente con le risposte delle tre operazioni. Se manca, apri il [portale](https://my.aqp.it/) in Chrome e accedi personalmente. In DevTools apri Network, attiva Preserve log, svuota la lista, ricarica le forniture, apri lo storico di un contratto e scarica una sola fattura. Esporta il HAR con contenuti nella versione sanitizzata. Anche questa può includere dati personali e PDF. Conservala fuori dal repository, evita di condividerla ed eliminala dopo il controllo.
