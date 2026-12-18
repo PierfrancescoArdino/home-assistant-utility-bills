@@ -751,7 +751,23 @@ CARD = r"""({numbers, wanted}) => {
     const known = numbers.map(canon);
     const heading = /^(?:invoice number|numero (?:fattura|bolletta))\s*:\s*(\d+)$/i;
     const field = /^(?:download invoice|scarica (?:la )?(?:fattura|bolletta)|download fattura)\s*:?\s*(?:click here|clicca qui)$/i;
-    const links = [], headers = [], seen = new Set();
+    const links = [], headers = [], seen = new Set(), clipped = [];
+    // A collapsed accordion can leave its children with normal client
+    // rects even though a zero-height ancestor clips the entire panel.
+    function folded(el) {
+        const rect = el.getClientRects()[0];
+        if (!rect || !rect.height) return true;
+        const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
+        for (let p=parent(el); p && p!==document.body && p!==document.documentElement; p=parent(p)) {
+            if (p.hidden || p.inert || p.getAttribute('aria-hidden')==='true') return true;
+            const style = getComputedStyle(p);
+            if (style.display==='contents') continue;
+            const box = p.getBoundingClientRect();
+            if (/^(hidden|clip)$/.test(style.overflowY) && (y<box.top || y>=box.bottom)) return true;
+            if (/^(hidden|clip)$/.test(style.overflowX) && (x<box.left || x>=box.right)) return true;
+        }
+        return false;
+    }
     function scan(root) {
         for (const el of root.querySelectorAll('*')) {
             if (seen.has(el)) continue;
@@ -779,7 +795,7 @@ CARD = r"""({numbers, wanted}) => {
                 const ids = [...new Set((value.match(/\d+/g)||[]).map(canon).filter(n=>known.includes(n)))];
                 if (ids.length>1) break;
                 if (ids.length===1 && /(?:invoice number|numero (?:fattura|bolletta))/i.test(value)) {
-                    links.push([el,known.indexOf(ids[0])]);
+                    (folded(el) ? clipped : links).push([el,known.indexOf(ids[0])]);
                     break;
                 }
             }
@@ -790,7 +806,8 @@ CARD = r"""({numbers, wanted}) => {
     const downloads = links.filter(x=>x[1]===row);
     const titles = headers.filter(([el,id])=>id===row &&
         !headers.some(([other])=>other!==el && el.contains(other)));
-    const info = {titoli:titles.length, link_fattura:downloads.length, row};
+    const info = {titoli:titles.length, link_fattura:downloads.length,
+                  nascosti:clipped.filter(x=>x[1]===row).length, row};
     if (downloads.length===1) return {node:downloads[0][0], info:{...info,action:'scarica'}};
     if (!downloads.length && titles.length===1) return {node:titles[0][0], info:{...info,action:'espandi'}};
     return {node:null, info:{...info,action:row<0?'assente':'ambiguo'}};
@@ -818,7 +835,8 @@ def card_control(page, check, first):
                 info = result.evaluate("r => r.info")
                 row, action = info["row"], info["action"]
                 check.report["controlli"] = dict(titoli=info["titoli"], link_fattura=info["link_fattura"],
-                                                 azione=action, espansione_eseguita=expanded)
+                                                 link_nascosti=info.get("nascosti", 0),
+                                             azione=action, espansione_eseguita=expanded)
                 node = result.get_property("node").as_element() if action in ("espandi", "scarica") else None
             finally:
                 result.dispose()
@@ -843,9 +861,56 @@ def card_control(page, check, first):
             return node, keys[row]
         if action == "espandi":
             check.step = "apertura_dettagli"
+            node.evaluate("el => el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})")
             node.click(timeout=8000)
             expanded = True
     return None, None
+
+
+HIT_TEST = r"""el => {
+    const rect = el.getClientRects()[0];
+    if (!rect) return {state:'nascosto'};
+    const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
+    let hit = document.elementFromPoint(x,y);
+    const visited = new Set();
+    while (hit && hit.shadowRoot && !visited.has(hit)) {
+        visited.add(hit);
+        const child = hit.shadowRoot.elementFromPoint(x,y);
+        if (!child || hit===child) break;
+        hit = child;
+    }
+    if (!hit) return {state:'fuori_schermo'};
+    if (hit===el || el.contains(hit)) return {state:'libero'};
+    if (hit.closest('dialog,[role=dialog],[aria-modal=true]')) return {state:'dialogo'};
+    for (let p=hit;p;p=p.parentElement) {
+        if (['sticky','fixed'].includes(getComputedStyle(p).position))
+            return {state:'elemento_fisso'};
+    }
+    return {state:'sovrapposto'};
+}"""
+
+
+def prepare_card_click(page, check, target, key):
+    keys = list(check.bills)
+    if key not in keys:
+        return False
+    args = {"numbers": [n for _, n in keys], "wanted": keys.index(key)}
+    report = check.report["controlli"]
+    check.step = "verifica_clic_download"
+    for alignment in ("center", "start", "end"):
+        target.evaluate(" (el,block) => el.scrollIntoView({block,inline:'nearest',behavior:'instant'})",
+                        alignment)
+        for _ in range(6):
+            page.wait_for_timeout(200)
+            check.drain()
+            if not official(page.url) or list(check.bills) != keys or check.pdf:
+                return False
+            point = target.evaluate(HIT_TEST)["state"]
+            report["punto_clic"] = point
+            if point == "libero":
+                return target.evaluate("(el,a) => {const r=(" + CARD +
+                                       ")(a); return r.info.action==='scarica' && r.node===el}", args)
+    return False
 
 
 def automatic_invoice(page, check, first, history_url):
@@ -883,6 +948,9 @@ def automatic_invoice(page, check, first, history_url):
     check.drain()
     if check.pdf or set(check.bills) != set(first.bills):
         return "associazione_cambiata"
+    if (check.report.get("controlli", {}).get("azione") == "scarica"
+            and not prepare_card_click(page, check, target, expected_key)):
+        return "link_non_interagibile"
     options = {}
     if first.sample and first.sample.get("point"):
         target.scroll_into_view_if_needed(timeout=5000)

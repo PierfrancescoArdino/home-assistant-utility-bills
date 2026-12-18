@@ -535,8 +535,9 @@ const assert = require("node:assert/strict");
 global.getComputedStyle = () => ({visibility:"visible"});
 const nodes=[];
 function make(innerText,parentElement=null,href=null) {
-    const item={innerText,parentElement,getRootNode:()=>({}),getClientRects:()=>[1],
-      getAttribute:()=>href,closest:()=>null,contains:()=>false,
+    const item={innerText,parentElement,getRootNode:()=>({}),getClientRects:()=>[{height:12,width:50,top:0,left:0}],
+      getBoundingClientRect:()=>({top:0,bottom:50,left:0,right:100}),
+      getAttribute:k=>k==="href"?href:null,closest:()=>null,contains:()=>false,
       matches:s=>href!==null && s.startsWith("a,")};
     nodes.push(item);
     return item;
@@ -595,3 +596,52 @@ class SyncDiagnostics(TestCase):
         self.assertEqual(report["errore"], "profilo_occupato")
         self.assertIsInstance(report["riga_script"], int)
         self.assertNotIn("private", json.dumps(report))
+
+
+class ChromiumCards(TestCase):
+    def test_clipped_and_open_panels(self):
+        import os
+        executable = os.getenv("AQP_TEST_CHROMIUM")
+        if not executable:
+            self.skipTest("Set AQP_TEST_CHROMIUM to run the offline browser regression")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=executable, args=["--disable-gpu"])
+            try:
+                for folded in (True, False):
+                    page = browser.new_page()
+                    html = """<article>
+                      <div onclick="document.querySelector('section').style.maxHeight='500px'">
+                        <strong>Invoice Number: 0000600000</strong><p>Due Date: 31/12/2026</p>
+                      </div>
+                      <section style="max-height:HEIGHT;overflow:hidden">
+                        <input type=checkbox>Additional details:<div>Invoice Number 0000600000</div>
+                        <div>Download Invoice <a href="javascript:void(0);"
+                            onclick="window.downloads++">CLICK HERE</a></div>
+                      </section>
+                    </article>
+                    <article><strong>Invoice Number: 0000600001</strong></article>
+                    <script>window.downloads=0</script>""".replace("HEIGHT", "0" if folded else "500px")
+                    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+                    page.goto(session.PORTAL)
+                    check = session.Check()
+                    check.bills = {("123", "600000"): 1, ("123", "600001"): 1}
+                    node, key = session.card_control(page, check, check)
+                    self.assertEqual(key, ("123", "600000"))
+                    self.assertEqual(check.report["controlli"]["espansione_eseguita"], folded)
+                    self.assertTrue(session.prepare_card_click(page, check, node, key))
+                    node.click(timeout=2000)
+                    self.assertEqual(page.evaluate("window.downloads"), 1)
+                    self.assertFalse(page.locator("input").is_checked())
+                    if not folded:
+                        page.evaluate("""() => {
+                            const cover=document.createElement('dialog');
+                            cover.style.cssText='width:100vw;height:100vh;margin:0';
+                            document.body.append(cover); cover.showModal();
+                        }""")
+                        self.assertFalse(session.prepare_card_click(page, check, node, key))
+                        self.assertEqual(check.report["controlli"]["punto_clic"], "dialogo")
+                        self.assertEqual(page.evaluate("window.downloads"), 1)
+                    page.close()
+            finally:
+                browser.close()
