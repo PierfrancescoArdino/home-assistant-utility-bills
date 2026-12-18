@@ -68,3 +68,43 @@ class Renewal(IsolatedAsyncioTestCase):
                           (ValueError("private"), "rows_invalid_data"),
                           (TimeoutError("private"), "rows_network")]:
             self.assertEqual(self.api.sync_failure(client, exc), code)
+
+    async def test_partial_download_keeps_failed_item_pending(self):
+        portal = importlib.import_module("_edison_errors.portals")
+        rows = [portal.RemoteBill("ABC1", "electricity", str(i), str(i)) for i in range(3)]
+        async def bills():
+            for row in rows:
+                yield row
+        pdf = b"%PDF-1.4"
+        for status, calls, valid in [(404, 3, 2), (410, 3, 2), (422, 3, 2), (500, 3, 2),
+                                     (429, 1, 0), (503, 1, 0), (302, 1, 0)]:
+            download = AsyncMock(side_effect=[portal.DocumentUnavailable(status), pdf, pdf])
+            client = types.SimpleNamespace(provider="edison", bills=bills, download=download,
+                                           validate=lambda bill, data: {})
+            results = []
+            with self.assertRaises(portal.DocumentUnavailable) as caught:
+                async for uid, _, _ in portal.pull(client, set(), isolate_invalid=True):
+                    results.append(uid)
+            self.assertEqual(self.api.sync_failure(client, caught.exception), f"pdf_http_{status}")
+            self.assertEqual(download.await_count, calls)
+            self.assertEqual(len(results), valid)
+            self.assertNotIn(portal.bill_uid("edison", rows[0]), results)
+        client.download = AsyncMock(side_effect=portal.DocumentUnavailable(500))
+        with self.assertRaises(portal.DocumentUnavailable):
+            await anext(portal.pull(client, set(), isolate_invalid=True))
+        self.assertEqual(client.download.await_count, 2)
+
+    async def test_pdf_http_codes_are_redacted_and_auth_is_distinct(self):
+        from unittest.mock import MagicMock
+        for status in (401, 403, 404, 500, 503):
+            with patch.object(self.api.aiohttp, "ClientSession") as factory:
+                session = factory.return_value.__aenter__.return_value
+                response = MagicMock(status=status)
+                session.request = MagicMock()
+                session.request.return_value.__aenter__.return_value = response
+                error = self.api.EdisonAuthError if status in (401, 403) else self.api.DocumentUnavailable
+                with self.assertRaises(error) as caught:
+                    await self.api.request("https://example.invalid/private", "fake", pdf=True)
+                self.assertNotIn("private", str(caught.exception))
+                if status not in (401, 403):
+                    self.assertEqual(caught.exception.status, status)

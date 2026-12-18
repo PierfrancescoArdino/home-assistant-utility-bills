@@ -25,6 +25,14 @@ class ReauthenticationRequired(Exception):
     """Stop polling until a new authorized client is bound."""
 
 
+class DocumentUnavailable(Exception):
+    """Report only a numeric status. Never include a URL or provider response."""
+
+    def __init__(self, status):
+        self.status = status if type(status) is int and 100 <= status <= 599 else 0
+        super().__init__(self.status)
+
+
 class Portal(Protocol):
     provider: str
 
@@ -50,6 +58,8 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
     No session material, download URLs or supplier payment state are imported.
     """
     pending = set()
+    first_failure = None
+    consecutive_failure_count = 0
     async for bill in client.bills():
         contract = normalize_contract(bill.contract)
         if not contract or not bill.number or not bill.document_id:
@@ -60,7 +70,19 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         if len(pending) >= limit:
             break
         pending.add(uid)
-        pdf = await client.download(bill, max_bytes=MAX_PDF)
+        try:
+            pdf = await client.download(bill, max_bytes=MAX_PDF)
+        except DocumentUnavailable as exc:
+            # One missing original must not prevent processing later bills.
+            # Stop on service-wide failures, redirects, rate limits or repeated errors.
+            consecutive_failure_count += 1
+            if (not isolate_invalid or exc.status not in (404, 410, 422, 500)
+                    or consecutive_failure_count >= 2):
+                raise
+            if first_failure is None:
+                first_failure = exc.status
+            continue
+        consecutive_failure_count = 0
         if not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF:
             raise ParseError("Invalid portal PDF")
         try:
@@ -74,6 +96,9 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
             yield uid, None, pdf
             continue
         yield uid, record, pdf
+    if first_failure is not None:
+        # Keep the source in error and the failed UID eligible for a later sync.
+        raise DocumentUnavailable(first_failure)
 
 
 def validate_document(provider, bill, pdf):

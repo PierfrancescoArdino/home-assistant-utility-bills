@@ -13,7 +13,7 @@ from pypdf import PdfReader
 
 from .edison import ROOT, LISTS
 from .parsers import extract_contract, _record
-from .portals import ReauthenticationRequired, RemoteBill
+from .portals import DocumentUnavailable, ReauthenticationRequired, RemoteBill
 from .supplies import validate_supply
 
 PORTAL_TOKEN_URL = "https://www.edisonenergia.it/ping/as/token"
@@ -38,6 +38,8 @@ def client_id_hint(token):
 
 def sync_failure(client, exc):
     """Return bounded codes, never server text, identifiers or request URLs."""
+    if isinstance(exc, DocumentUnavailable):
+        return f"pdf_http_{exc.status}"
     stage = getattr(client, "stage", None)
     if stage not in ("supplies", "renew", "selection", "history", "rows", "pdf", "import"):
         stage = "sync"
@@ -117,6 +119,8 @@ async def request(url, token=None, *, form=None, pdf=False):
                 stage = "refresh" if form else "pdf" if pdf else "api"
                 raise EdisonAuthError(f"{stage}_{response.status}")
             if response.status != 200:
+                if pdf:
+                    raise DocumentUnavailable(response.status)
                 raise ValueError("provider unavailable")
             raw = bytearray()
             async for chunk in response.content.iter_chunked(65536):
