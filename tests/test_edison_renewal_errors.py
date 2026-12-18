@@ -94,6 +94,24 @@ class Renewal(IsolatedAsyncioTestCase):
             await anext(portal.pull(client, set(), isolate_invalid=True))
         self.assertEqual(client.download.await_count, 2)
 
+    async def test_multiple_missing_documents_do_not_block_later_invoices(self):
+        portal = importlib.import_module("_edison_errors.portals")
+        rows = [portal.RemoteBill("ABC1", "electricity", str(i), str(i)) for i in range(5)]
+        async def bills():
+            for row in rows:
+                yield row
+        download = AsyncMock(side_effect=[portal.DocumentUnavailable(404),
+            portal.DocumentUnavailable(410), b"%PDF-1.4", b"%PDF-1.4", b"%PDF-1.4"])
+        client = types.SimpleNamespace(provider="edison", bills=bills, download=download,
+                                       validate=lambda bill, data: {})
+        results = []
+        with self.assertRaises(portal.DocumentUnavailable) as caught:
+            async for uid, _, _ in portal.pull(client, set(), limit=4, isolate_invalid=True):
+                results.append(uid)
+        self.assertEqual(caught.exception.status, 404)
+        self.assertEqual(download.await_count, 4)
+        self.assertEqual(results, [portal.bill_uid("edison", row) for row in rows[2:4]])
+
     async def test_pdf_http_codes_are_redacted_and_auth_is_distinct(self):
         from unittest.mock import MagicMock
         for status in (401, 403, 404, 500, 503):
