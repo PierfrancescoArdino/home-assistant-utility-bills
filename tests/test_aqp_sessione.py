@@ -923,3 +923,26 @@ class NativeHTTP(IsolatedAsyncioTestCase):
                 self.assertEqual(len(calls), 2)
                 status = 401
                 self.assertEqual((await worker.sync_http(client, config))["state"], "auth_required")
+
+    def test_transport_redaction(self):
+        from tools import aqp_sync as worker
+        entries = self.capture()
+        req = entries[0]["request"]
+        req["url"] += "&language=secret&secretKey=private&language="
+        req["headers"].extend([dict(name="X-CSRF-Token", value="secret"),
+                               dict(name="secret-xsrf", value="private")])
+        post = req["postData"]
+        post["mimeType"] = "application/json; charset=utf-8"
+        post["text"] = json.dumps(dict(json.loads(post["text"]), namespace="secret",
+                                       privateName="private"))
+        info, = worker.transport(entries, [1])
+        self.assertEqual(info["query"], ["*", "language", "*", "language"])
+        self.assertEqual(info["extra"], [("namespace", "testo"), ("*", "testo")])
+        self.assertEqual(info["intestazioni"], ["x-csrf-token"])
+        self.assertTrue(info["csrf_altro"])
+        self.assertTrue(info["post_json"])
+        for value in ("secret", "private", "Authorization"):
+            self.assertNotIn(value, json.dumps(info))
+        req["url"] = "https://example.org/"
+        with self.assertRaises(ValueError):
+            worker.transport(entries, [1])

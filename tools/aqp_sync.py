@@ -63,6 +63,64 @@ def operations(entries):
         yield info, body if method in METHODS else None
 
 
+# Only protocol labels can leave the local capture. Never echo arbitrary keys.
+QUERY_KEYS = {"language", "lang", "locale", "asGuest", "guest", "version", "v",
+              "aura.ApexAction.execute", "aura.ApexAction", "action", "method",
+              "namespace", "classname", "cacheable", "isGuest", "app", "context",
+              "site", "siteId", "networkId", "lwr", "r", "requestId", "a", "t", "_"}
+BODY_KEYS = {"namespace", "namespacePrefix", "isCacheable", "continuation",
+             "isContinuation", "cacheable", "isStorable", "isBackground",
+             "isBatchable", "isCancellable", "isQueueable", "isReadOnly",
+             "isGuest", "isAura", "isLwc", "isLWR", "isPortal", "isPublic",
+             "language", "locale", "version", "action", "context", "options",
+             "methodName", "className", "descriptor", "apexClass", "attributes",
+             "params", "method", "classname", "id", "requestId", "type"}
+CSRF_NAMES = {"x-csrf-token", "x-xsrf-token", "csrf-token", "x-sfdc-csrf-token",
+              "x-sfdc-page-scope-id", "x-sfdc-request-id", "x-lwr-csrf-token",
+              "x-sfdc-lwr-csrf-token", "x-sfdc-community-id", "x-sfdc-app-context",
+              "x-sfdc-aura-token", "x-requested-with", "origin", "referer"}
+
+
+def shape(value):
+    if value is None:
+        return "null"
+    if value == "":
+        return "vuoto"
+    if type(value) is bool:
+        return "booleano"
+    return {str: "testo", list: "lista", dict: "oggetto"}.get(type(value), "numero")
+
+
+def transport(entries, indices):
+    """Report transport metadata for selected operations, without session values."""
+    from urllib.parse import parse_qsl
+
+    result = []
+    for index in indices:
+        entry = entries[index - 1]
+        req = entry["request"]
+        body = body_object(req["postData"])
+        if not body or body.get("method") not in METHODS:
+            raise ValueError()
+        url = urlsplit(req["url"])
+        if not official(url):
+            raise ValueError()
+        query = parse_qsl(url.query, keep_blank_values=True, max_num_fields=100)
+        fields = sorted(body.keys() - {"classname", "method", "params",
+                                       "isContinuation", "cacheable"})
+        headers = {h["name"].lower() for h in req.get("headers", [])}
+        result.append(dict(
+            indice=index,
+            query=[key if key in QUERY_KEYS else "*" for key, _ in query],
+            extra=[(key if key in BODY_KEYS else "*", shape(body[key])) for key in fields],
+            intestazioni=sorted(headers & CSRF_NAMES),
+            csrf_altro=any("csrf" in h or "xsrf" in h for h in headers - CSRF_NAMES),
+            post_json=str(req["postData"].get("mimeType", "")).lower().split(";")[0].strip()
+                      == "application/json",
+        ))
+    return result
+
+
 class Recorded:
     """Compare native request bodies to the capture, never send a recorded request."""
     def __init__(self, rows, entries):
@@ -166,6 +224,8 @@ def main():
     parser.add_argument("--har",required=True,type=Path,help="File HAR locale con risposte")
     parser.add_argument("--config", type=Path, help="Confronta anche aqp-verified.json")
     parser.add_argument("--indici",type=int,nargs=3,metavar=("FORNITURE","STORICO","PDF"))
+    parser.add_argument("--trasporto", action="store_true",
+                        help="Riepilogo compatto della struttura HTTP senza valori")
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("ignore")
@@ -177,6 +237,9 @@ def main():
             raise ValueError()
         config = json.loads(args.config.read_text()) if args.config else None
         result = asyncio.run(verify(entries, args.indici, config))
+        if args.trasporto and "indici" in result:
+            result.pop("operazioni")
+            result["trasporto"] = transport(entries, result["indici"])
     except Exception:
         parser.exit(1,"HAR, configurazione o indici non validi. Verifica il file locale e il limite di 250 MB.\n")
     print(json.dumps(result,indent=2))

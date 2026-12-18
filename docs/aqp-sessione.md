@@ -22,3 +22,5 @@ Il controllo sceglie a ritroso la sequenza che termina con l’ultima richiesta 
 - `http_verificato_su_har` conferma che il client ha ricostruito i campi previsti di getCustomerContractsList, getEstrattoConto e createRequestGetDocumentoFattura e che il PDF coincide con contratto e numero. Controlla separatamente percorso, query e campi extra. Gli asterischi mascherano segmenti sconosciuti. Un HAR sanitizzato può omettere intestazioni presenti nella richiesta reale.
 
 Il controllo funziona offline, senza usare cookie o token per connettersi. Non modifica la configurazione e non deposita documenti. Il client di rete richiede ancora una sessione autorizzata fornita dal chiamante. Il rinnovo, il percorso reale e l’importazione periodica in Home Assistant restano da verificare sul servizio.
+
+Aggiungi `--trasporto` a `check` per ottenere un riepilogo compatto delle tre richieste selezionate. Mostra nomi consentiti di parametri e intestazioni, tipi dei campi extra e presenza del tipo MIME JSON. I valori sono esclusi e i nomi sconosciuti diventano `*`. La presenza di un campo nella cattura non dimostra che il server lo richieda.
