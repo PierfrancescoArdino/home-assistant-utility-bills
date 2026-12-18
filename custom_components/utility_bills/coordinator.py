@@ -426,6 +426,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         state = "ok"
         auth_reason = None
         sync_reason = "storage"
+        scan_stats = {} if source.get("provider") == "edison" and "selected" in source else None
         if sid == "aqp_native" and source.get("provider") == "aqp":
             try:
                 state = await self._poll_native(source)
@@ -457,7 +458,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                             if not linked or None in linked or linked != set(source.get("selected", [])):
                                 raise ValueError("MyAQP selection changed")
                         async for uid, record, pdf in portals.pull(
-                                client, get_seen(self.db, sid), isolate_invalid=True):
+                                client, get_seen(self.db, sid), isolate_invalid=True,
+                                **({"stats": scan_stats} if scan_stats is not None else {})):
                             await self._receive(sid, source, uid, record, pdf)
                 except portals.ReauthenticationRequired as exc:
                     if source.get("provider") == "edison" and "selected" in source:
@@ -506,6 +508,10 @@ class BillsCoordinator(DataUpdateCoordinator):
             if aqp_expired or aqp_recovered:
                 health["auth_notice"] = aqp_expired
             if source.get("provider") == "edison" and "selected" in source:
+                if scan_stats:
+                    health["last_scan"] = scan_stats
+                else:
+                    health.pop("last_scan", None)
                 if state == "error":
                     health["sync_reason"] = sync_reason
                 else:
