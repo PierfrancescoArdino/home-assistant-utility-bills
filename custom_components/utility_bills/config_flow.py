@@ -108,7 +108,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         from .aqp_setup import local_supplies
 
         c = self.coordinator
-        options = []
+        options = ["aqp_http"]
         if any(s.get("provider") == "aqp" and k in c.portal_clients
                for k, s in c.db["sources"].items()):
             options.append("aqp_account")
@@ -116,6 +116,45 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             options.extend(["aqp_local", "aqp_edit"])
         options.append("aqp_add")
         return self.async_show_menu(step_id="aqp_home", menu_options=options)
+
+    async def async_step_aqp_http(self, user_input=None):
+        from . import aqp_manager as manager
+        c = self.coordinator
+        try:
+            state, available = await c.aqp_connection()
+            matches = manager.choices(c.db, available)
+        except (OSError, KeyError, ValueError, TypeError):
+            return self.async_abort(reason="aqp_unavailable")
+        errors = {}
+        current = c.db["sources"].get("aqp_http", {}).get("links", {})
+        if user_input is not None:
+            selected = user_input.get("supplies", [])
+            if user_input.get("pause"):
+                selected = []
+            elif not selected:
+                return await self.async_step_aqp_http()
+            elif not user_input.get("confirm"):
+                errors["base"] = "aqp_select"
+            if not errors:
+                try:
+                    await c.configure_aqp_http(selected)
+                except (OSError, KeyError, ValueError, TypeError):
+                    errors["base"] = "aqp_changed"
+                else:
+                    return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        fields = {}
+        if matches:
+            labels = self._aqp_labels({k: None for k in matches})
+            fields[vol.Optional("supplies", default=[k for k in current if k in matches])] = (
+                selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=labels, multiple=True, mode=selector.SelectSelectorMode.LIST)))
+            fields[vol.Optional("confirm", default=False)] = bool
+        if current:
+            fields[vol.Optional("pause", default=False)] = bool
+        return self.async_show_form(step_id="aqp_http", data_schema=vol.Schema(fields),
+            description_placeholders={"path": str(c.aqp_directory), "status": state,
+                                      "matched":str(len(matches)), "total":str(len(available))},
+            errors=errors)
 
     async def async_step_aqp_add(self, user_input=None):
         return await self._supply_form("aqp_add", user_input, None)

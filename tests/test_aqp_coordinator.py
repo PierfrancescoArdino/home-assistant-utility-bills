@@ -180,3 +180,41 @@ class Lifecycle(IsolatedAsyncioTestCase):
                     self.notice.async_dismiss.assert_called_once()
                 finally:
                     await c.close_aqp_clients()
+
+    async def test_local_worker_handoff(self):
+        import hashlib
+        import time
+        from tempfile import TemporaryDirectory
+        manager = importlib.import_module("_aqp_coordinator.aqp_manager")
+        c = self.c
+        c.hass.async_add_executor_job = AsyncMock(side_effect=lambda fn,*args: fn(*args))
+        record = dict(provider="aqp", utility="water", contract_id="00123", number="600000")
+        key = manager.fingerprint(record["contract_id"])
+        with TemporaryDirectory() as tmp, patch.object(self.module.intake, "reconcile") as reconcile, \
+                patch("_aqp_coordinator.parsers.parse_pdf", return_value=record):
+            c.inbox = Path(tmp)
+            self.assertEqual(await c.aqp_connection(), ("waiting_worker", []))
+            def report(state):
+                manager.save_json(c.aqp_directory / "connection.json",
+                                  dict(checked=time.time(), available=[key], state=state))
+            report("waiting_selection")
+            await c.configure_aqp_http(["water"])
+            source = c.db["sources"]["aqp_http"]
+            raw = b"%PDF-test\n%%EOF"
+            uid = hashlib.sha256(raw).hexdigest()
+            manager.write_private(c.aqp_directory / f"{key}-{uid}.pdf", raw)
+            report("ok")
+            for _ in range(2):
+                await c.poll("aqp_http", source)
+            reconcile.assert_called_once()
+            self.assertIn("aqp_http:" + uid, c.db["seen"])
+            report("auth_required")
+            for _ in range(2):
+                await c.poll("aqp_http", source)
+            self.notice.async_create.assert_called_once()
+            self.notice.async_dismiss.reset_mock()
+            report("ok")
+            await c.poll("aqp_http", source)
+            self.notice.async_dismiss.assert_called_once()
+            await c.configure_aqp_http([])
+            self.assertFalse(c.db["sources"]["aqp_http"]["active"])

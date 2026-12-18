@@ -50,7 +50,7 @@ Per un archivio di un appartamento, scegli la fornitura e **Quota rimborsata** c
 
 ## MyAQP sperimentale
 
-Il client MyAQP usa HTTP diretto. Segui la [verifica delle chiamate HTTP](aqp-sessione.md) per controllare una cattura locale. L’autenticazione autonoma è ancora da verificare. Nel frattempo puoi importare i PDF tramite la cartella di ingresso o il caricamento manuale.
+Apri **Configura → MyAQP · Acqua → Sincronizzazione HTTP locale** e segui la [guida al connettore](aqp-sessione.md). Il connettore deve restare attivo sul computer di accesso. I PDF verificati arrivano al registro attraverso la cartella privata `aqp_http`. La sorgente PDF manuale resta separata.
 
 ## Automazioni e migrazione
 

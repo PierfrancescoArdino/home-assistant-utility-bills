@@ -2,7 +2,35 @@
 
 Per la sincronizzazione usa HTTP diretto con aiohttp. Evita Playwright, clic automatici e dipendenze dal DOM. I vecchi esperimenti con il browser restano separati. Il comando di controllo ora legge una cattura HTTP locale. Le vecchie opzioni `--profile`, `--chromium` e i comandi `setup` e `sync` del precedente script sono stati rimossi.
 
-## Autenticazione prevista
+## Attivazione in Home Assistant
+
+La sorgente **MyAQP → Sincronizzazione HTTP locale** usa due processi. Sul computer di accesso il connettore esegue le richieste HTTP verificate con aiohttp. Home Assistant importa le fatture dalla cartella privata, applica la ripartizione del registro e gestisce le notifiche. Non è un collegamento OAuth. Il computer di accesso deve rimanere attivo per il controllo periodico. La chiusura del browser non interrompe la sincronizzazione.
+
+1. Configura in Utility Bills le forniture AQP con il numero di contratto e attiva quelle interessate. Apri **Configura → MyAQP · Acqua → Sincronizzazione HTTP locale**. La schermata crea e mostra la sottocartella privata `aqp_http`.
+2. Rendi accessibile quella sottocartella in lettura e scrittura al computer di accesso. Usa un collegamento privato e limitato al tuo utente, fuori da `www`. I PDF contengono dati personali. Se usi una condivisione di rete, servono scritture atomiche e permessi privati. Il percorso del computer può differire da quello sul Raspberry.
+3. Dalla radice del progetto, su Linux, indica il percorso effettivamente montato sul computer al posto del percorso di esempio.
+
+```bash
+python -m pip install -r requirements-dev.txt playwright
+python tools/aqp_worker.py --chromium "$(command -v google-chrome-beta)" \
+  --inbox "/percorso/privato/aqp_http"
+```
+
+4. Accedi tu nel browser temporaneo e completa le verifiche di MyAQP. Apri le forniture, poi lo storico e richiedi una fattura del contratto da collegare. Il browser si chiude da solo. Il processo deve restare aperto. Playwright serve solo per questo avvio interattivo, non gira su Home Assistant.
+5. Quando compare `waiting_selection`, torna al modulo e premi Invia per aggiornare. Seleziona le forniture corrispondenti e conferma esplicitamente anche lo stato sconosciuto. La selezione è valida finché non viene sospesa o cambiata. Se la stessa fornitura locale è duplicata o disattivata il collegamento viene escluso.
+6. Il connettore cerca le richieste manuali ogni 15 secondi, controlla l’accesso e il timer ogni 15 minuti e verifica il rinnovo quando restano al massimo 3600 secondi. Controlla le fatture ogni 6 ore. Home Assistant legge la cartella al suo ciclo di aggiornamento di 15 minuti. L’azione `utility_bills.sync` con `source_id` uguale a `aqp_http` richiede un ulteriore controllo. I risultati prodotti dopo l’azione arrivano al ciclo successivo.
+
+Al primo controllo importa la fattura verificata se il contratto è fra quelli selezionati. Le altre fatture già presenti diventano la base di partenza e da quel momento vengono importate le nuove. Con `--history` si includono anche le precedenti, fino a 25 per scansione. `--once` termina dopo una scansione e richiede una selezione già salvata. Per sospendere usa la casella nel modulo. Per riattivare dopo una pausa conferma di nuovo la selezione e riavvia il connettore.
+
+La sessione resta sul computer di accesso. La cartella condivisa contiene solo PDF, impronte, selezione, stato e cursori. Non inserirvi HAR, file cifrati della sessione o passphrase. I file restano nella cartella per la deduplicazione e il controllo. Dopo il riavvio di Home Assistant la selezione e lo storico restano disponibili. Se il connettore si arresta, ripeti l’accesso. L’opzione `--resume-state` consuma una sola volta lo stato cifrato locale ancora valido descritto sotto, sullo stesso computer. Non esiste un rinnovo garantito dopo la revoca o la scadenza definitiva.
+
+- `waiting_worker` indica che la cartella non contiene ancora lo stato del connettore.
+- `waiting_selection` richiede di confermare le forniture.
+- `stale` indica che mancano aggiornamenti da più di 45 minuti. Controlla il processo e il collegamento alla cartella.
+- `auth_required` genera una notifica persistente. Ripeti il login dal connettore. La notifica scompare dopo una sincronizzazione riuscita.
+- `error` indica un problema con il trasporto, il documento o la selezione. I dettagli sensibili non vengono registrati.
+
+## Autorizzazione delegata futura
 
 L’utente avvia il collegamento da Home Assistant e completa personalmente l’accesso e l’eventuale CAPTCHA nel proprio browser. L’integrazione deve ricevere dal flusso di autorizzazione MyAQP quanto serve per creare una sessione dedicata. Home Assistant esegue poi le richieste HTTP in autonomia. Alla scadenza, se manca un rinnovo supportato, richiede un nuovo accesso nel browser dell’utente.
 
@@ -120,12 +148,12 @@ Il trasporto accetta una `DelegatedSession` da un gestore di autorizzazione este
 
 Il 18 dicembre 2026, in una sessione MyAQP già autenticata nel browser, tre richieste consecutive al `SessionTimeServlet` hanno restituito i valori `sr` 7160, 7200 (richiesta esplicita di rinnovo) e 7199 secondi. Il corpo è JSON preceduto da `while(1);`. Questo dimostra il rinnovo del timer nel browser, non la delegabilità della sessione né una durata assoluta illimitata.
 
-Il trasporto ora prevede l'opzione interna `Access(..., session_maintenance=True)`, disabilitata per impostazione predefinita. Il gestore di autorizzazione può abilitarla **solo** per una sessione dedicata già autorizzata e se AQP consente questo uso. Non importa cookie, token o profili del browser e non crea una nuova autorizzazione.
+Per le integrazioni con delega il trasporto prevede l'opzione interna `Access(..., session_maintenance=True)`, disabilitata per impostazione predefinita. Il gestore di autorizzazione può abilitarla **solo** per una sessione dedicata già autorizzata e se AQP consente questo uso. Non importa cookie, token o profili del browser e non crea una nuova autorizzazione.
 
 - Al primo accesso e poi al massimo ogni 15 minuti durante le letture, controlla il timer residuo. Se positivo e non superiore a 3600 secondi, richiede il rinnovo sulla stessa sessione e lo conferma con un secondo controllo.
 - Non rinnova una sessione scaduta o rifiutata, non segue redirect e non estende la scadenza della delega. La sostituzione di una delega resta responsabilità del gestore esterno.
 - Non aggiunge un scheduler o richieste in background. La manutenzione avviene soltanto durante le letture autorizzate. Gli errori e le revoche sono trattati dal coordinatore esistente.
-- I test offline simulano il timer. L'uso HTTP reale fuori dal browser, il flusso di autorizzazione dedicato e la persistenza dopo il riavvio di Home Assistant non sono ancora verificati.
+- I test offline simulano il timer. Il test reale ha confermato il percorso HTTP locale a breve termine. Il ripristino di una delega sul Raspberry resta da verificare.
 
 ## Comportamento del coordinatore
 

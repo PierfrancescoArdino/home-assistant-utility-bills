@@ -277,7 +277,8 @@
           "aqp_local": "Check saved PDFs",
           "aqp_edit": "Edit supply and shares",
           "aqp_add": "Add a water supply",
-          "aqp_account": "Choose portal supplies"
+          "aqp_account": "Choose portal supplies",
+          "aqp_http": "Local HTTP sync"
         }
       },
       "aqp_edit": {
@@ -336,6 +337,15 @@
         "data": {
           "name": "Display name",
           "start": "Import bills from"
+        }
+      },
+      "aqp_http": {
+        "title": "MyAQP · Local HTTP sync",
+        "description": "Private connector folder on server **{path}**\n\nStatus **{status}** · Matched {matched} of {total}.\n\nStart the connector on the sign-in computer. Submit with no selection to refresh. Choose supplies and confirm to request a sync. The connector must remain running.",
+        "data": {
+          "supplies": "Supplies to sync",
+          "confirm": "Confirm selection even if contract status is unknown",
+          "pause": "Pause all supplies"
         }
       }
     },

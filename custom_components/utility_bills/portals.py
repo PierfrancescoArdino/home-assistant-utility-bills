@@ -37,6 +37,12 @@ class Portal(Protocol):
         ...
 
 
+def bill_uid(provider, bill):
+    contract = normalize_contract(bill.contract)
+    return sha256(repr((provider, contract, bill.utility, bill.number,
+                        bill.document_id)).encode()).hexdigest()
+
+
 async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=False):
     """Yield validated records. Persist the UID only after committing its record.
 
@@ -48,8 +54,7 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         contract = normalize_contract(bill.contract)
         if not contract or not bill.number or not bill.document_id:
             raise ParseError("Missing portal identity")
-        uid = sha256(repr((client.provider, contract, bill.utility, bill.number,
-                           bill.document_id)).encode()).hexdigest()
+        uid = bill_uid(client.provider, bill)
         if uid in seen or uid in pending:
             continue
         if len(pending) >= limit:

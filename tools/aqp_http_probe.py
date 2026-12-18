@@ -173,7 +173,7 @@ async def verify_invoice(access, schema, selection, report):
     report["pdf_verificati"] = 1
 
 
-async def independent_probe(cookies, csrf, schema, expected, *, renew, report, selection=None):
+async def independent_probe(cookies, csrf, schema, expected, *, renew, report, selection=None, on_ready=None):
     """One local read-only experiment. Stop on rejection; never reauthenticate."""
     jar = local_cookie_jar(cookies)
     if not jar.filter_cookies(URL(portal.ENDPOINT)) or not csrf:
@@ -206,10 +206,14 @@ async def independent_probe(cookies, csrf, schema, expected, *, renew, report, s
                 if not report["rinnovo_confermato"]:
                     report["rinnovo"] = "non_dimostrato"
             report.update(esito="http_verificato_con_aiohttp", sessione_indipendente=True)
+            if on_ready is not None:
+                if selection is None:
+                    raise ValueError("Validate a bill first")
+                await on_ready(access, schema, session, expected, selection)
     return report
 
 
-def run(chromium, renew, wait_seconds, *, independent=False, pdf=False, save_state=None):
+def run(chromium, renew, wait_seconds, *, independent=False, pdf=False, save_state=None, on_ready=None):
     from playwright.sync_api import sync_playwright
 
     report = {"esito": "accesso_non_verificato", "trasporto": "http_contesto_browser",
@@ -317,7 +321,7 @@ def run(chromium, renew, wait_seconds, *, independent=False, pdf=False, save_sta
               "persistenza": "non_testata", "csrf_presente": True}
     try:
         return asyncio.run(independent_probe(*pending, renew=renew, report=report,
-                                             selection=selection))
+                                             selection=selection, on_ready=on_ready))
     except portal.ReauthenticationRequired:
         report["esito"] = "accesso_richiesto"
     except (ValueError, KeyError, TypeError):
@@ -327,7 +331,7 @@ def run(chromium, renew, wait_seconds, *, independent=False, pdf=False, save_sta
     return report
 
 
-def resume(path, renew):
+def resume(path, renew, *, on_ready=None):
     state = store.consume(path, getpass.getpass("Passphrase locale: "))
     schema = BillingSchema(state["accounts"], state["classes"])
     expected = {key: tuple(value) for key, value in state["expected"].items()}
@@ -336,7 +340,7 @@ def resume(path, renew):
               "persistenza": "non_verificata", "csrf_presente": True}
     try:
         asyncio.run(independent_probe(state["cookies"], state["csrf"], schema, expected,
-                                      renew=renew, report=report, selection=state["selection"]))
+                                      renew=renew, report=report, selection=state["selection"], on_ready=on_ready))
         if report["sessione_indipendente"]:
             report["persistenza"] = "verificata_tra_processi"
     except portal.ReauthenticationRequired:

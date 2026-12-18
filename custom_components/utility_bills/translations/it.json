@@ -277,7 +277,8 @@
           "aqp_local": "Verifica i PDF salvati",
           "aqp_edit": "Modifica fornitura e quote",
           "aqp_add": "Aggiungi fornitura acqua",
-          "aqp_account": "Scegli le forniture del portale"
+          "aqp_account": "Scegli le forniture del portale",
+          "aqp_http": "Sincronizzazione HTTP locale"
         }
       },
       "aqp_edit": {
@@ -336,6 +337,15 @@
         "data": {
           "name": "Nome da mostrare",
           "start": "Importa le bollette a partire dal"
+        }
+      },
+      "aqp_http": {
+        "title": "MyAQP · Sincronizzazione HTTP locale",
+        "description": "Cartella privata del connettore sul server **{path}**\n\nStato **{status}** · Corrispondenze {matched} di {total}.\n\nAvvia il connettore sul computer di accesso e premi Invia senza selezione per aggiornare. Scegli le forniture e conferma per richiedere la sincronizzazione. Il connettore deve restare attivo.",
+        "data": {
+          "supplies": "Forniture da sincronizzare",
+          "confirm": "Confermo i contratti selezionati anche se lo stato è sconosciuto",
+          "pause": "Sospendi tutte le forniture"
         }
       }
     },

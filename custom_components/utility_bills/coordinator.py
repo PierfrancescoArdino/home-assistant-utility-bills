@@ -156,6 +156,61 @@ class BillsCoordinator(DataUpdateCoordinator):
             updated["sources"]["myaqp"] = {"kind":"myaqp","active":portal,"name":"MyAQP"}
             await self.commit(updated)
 
+    @property
+    def aqp_directory(self):
+        return self.inbox / "aqp_http"
+
+    async def aqp_connection(self):
+        from . import aqp_manager as manager
+        def read():
+            folder = self.aqp_directory
+            if folder.is_symlink():
+                raise ValueError("Invalid directory")
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not (folder / "connection.json").exists():
+                return "waiting_worker", []
+            return manager.status(folder)
+        return await self.hass.async_add_executor_job(read)
+
+    async def configure_aqp_http(self, selected):
+        from . import aqp_manager as manager
+        sid = "aqp_http"
+        async with self.sync_lock, self.lock:
+            state, remote = await self.aqp_connection()
+            matches = manager.choices(self.db, remote)
+            if selected and (state in ("stale", "auth_required", "error")
+                             or not set(selected) <= matches.keys()):
+                raise ValueError("Check available supplies")
+            pairs = {k: matches[k] for k in selected}
+            await self.hass.async_add_executor_job(manager.configure, self.aqp_directory,
+                                                   list(pairs.values()), True)
+            updated = deepcopy(self.db)
+            updated["sources"][sid] = dict(kind=sid, provider="aqp", name="MyAQP HTTP",
+                                           active=bool(selected), links=pairs)
+            updated["source_health"][sid] = {"state": "waiting_worker" if selected else "paused"}
+            await self.commit(updated)
+            self._aqp_notice(sid, False)
+
+    async def _poll_aqp_http(self, sid, source):
+        from . import aqp_manager as manager
+        from .parsers import parse_pdf
+        state, remote = await self.aqp_connection()
+        links = source["links"]
+        if not links or manager.choices(self.db, list(links.values())) != links:
+            await self.hass.async_add_executor_job(manager.configure, self.aqp_directory, [])
+            raise ValueError("Local contracts changed")
+        if state in ("ok", "syncing", "waiting_selection") and not set(links.values()) <= set(remote):
+            raise ValueError("Remote contracts changed")
+        files = await self.hass.async_add_executor_job(
+            manager.invoice_files, self.aqp_directory, get_seen(self.db, sid), set(links.values()))
+        for uid, key, pdf in files:
+            record = await self.hass.async_add_executor_job(parse_pdf, pdf)
+            if (record.get("provider") != "aqp" or record.get("utility") != "water"
+                    or manager.fingerprint(record["contract_id"]) != key):
+                raise ValueError("Mismatched AQP PDF")
+            await self._receive(sid, source, uid, record, pdf)
+        return state
+
     async def _async_update_data(self):
         return await self._refresh_sources()
 
@@ -213,9 +268,10 @@ class BillsCoordinator(DataUpdateCoordinator):
                          if selected else frozenset())
             updated = deepcopy(self.db)
             updated["sources"][sid].update(active=bool(contracts), selected=list(selected))
-            health = updated["source_health"].get(sid, {})
+            health = updated["source_health"].setdefault(sid, {})
             expired = health.get("state") == "auth_required"
             health["state"] = "not_checked"
+            health.pop("auth_notice", None)
             await self.commit(updated)
             client.selected = contracts
             client.confirmed_history = frozenset(choices[k].contract for k in selected
@@ -307,7 +363,12 @@ class BillsCoordinator(DataUpdateCoordinator):
     async def poll(self, sid, source):
         now = datetime.now(timezone.utc).isoformat()
         state = "ok"
-        if source.get("kind") == "portal":
+        if source.get("kind") == "aqp_http":
+            try:
+                state = await self._poll_aqp_http(sid, source)
+            except Exception:
+                state = "error"
+        elif source.get("kind") == "portal":
             client = self.portal_clients.get(sid)
             if source.get("provider") == "edison" and "selected" in source:
                 try:
@@ -365,8 +426,12 @@ class BillsCoordinator(DataUpdateCoordinator):
             if (source.get("provider") == "edison" and "selected" in source
                     and state == "auth_required" and health.get("state") != state):
                 self._edison_notice(sid, True)
-            aqp_expired = (source.get("kind") == "portal" and source.get("provider") == "aqp"
-                           and state == "auth_required" and health.get("state") != state)
+            is_aqp = source.get("kind") in {"aqp_http", "portal"} and source.get("provider") == "aqp"
+            notice = health.get("auth_notice", health.get("state") == "auth_required")
+            aqp_expired = is_aqp and state == "auth_required" and not notice
+            aqp_recovered = is_aqp and state == "ok" and notice
+            if aqp_expired or aqp_recovered:
+                health["auth_notice"] = aqp_expired
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()
@@ -374,8 +439,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                         and client is not None and client.secret.get("last_renewal")):
                     health["last_renewal"] = client.secret["last_renewal"]
             await self.commit(updated)
-            if aqp_expired:
-                self._aqp_notice(sid, True)
+            if aqp_expired or aqp_recovered:
+                self._aqp_notice(sid, aqp_expired)
 
     async def _receive(self, sid, source, uid, record, pdf):
         ref = sid + ":" + uid
@@ -401,6 +466,13 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.commit(updated)
 
     async def sync_source(self,source_id=None):
+        if source_id in (None, "aqp_http"):
+            from . import aqp_manager as manager
+            async with self.sync_lock:
+                source = self.db["sources"].get("aqp_http", {})
+                if source.get("active"):
+                    await self.hass.async_add_executor_job(
+                        manager.configure, self.aqp_directory, list(source["links"].values()), True)
         if source_id is None:
             await self.async_request_refresh()
         else:
