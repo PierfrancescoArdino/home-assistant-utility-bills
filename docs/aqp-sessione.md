@@ -23,6 +23,18 @@ Se non si usa Chrome di sistema, installare prima Chromium con `python -m playwr
 
 Condividere solo il riepilogo JSON. Il valore `http_verificato_nel_contesto_browser` indica che la richiesta HTTP ha funzionato nel contesto autorizzato del browser, non che AQP consenta l'autenticazione diretta o la delega a Home Assistant. Il campo `sessione_indipendente` resta falso. Se il flusso richiede un controllo interattivo, completarlo nel browser senza tentare di aggirarlo.
 
+### Esperimento locale con aiohttp (opzionale)
+
+Con `--independent` il test usa una sessione appena aperta dall'utente nel browser temporaneo e prova il client aiohttp solo dopo aver chiuso il browser e Playwright. È una prova di compatibilità della sessione web, non una delega OAuth. Eseguirla soltanto sul proprio account e se il portale consente questo utilizzo.
+
+```bash
+python tools/aqp_http_probe.py --chromium "$(command -v google-chrome-beta)" --independent --renew
+```
+
+Il test confronta le forniture con la lettura effettuata nel browser, limita la sessione al dominio HTTPS MyAQP e ai percorsi dei cookie originali, non segue redirect e non riprova il login se respinto. Lo stato temporaneo rimane nella memoria del processo locale: nessun HAR, esportazione su file, profilo persistente, credenziale salvata o trasferimento a Home Assistant. Il comportamento predefinito senza il flag non cambia. Non si aggiunge alcuna integrazione al coordinatore.
+
+`http_verificato_con_aiohttp` con `sessione_indipendente: true`, `browser_chiuso: true` e `stesse_forniture: true` indica compatibilità tecnica per la durata del test, non autorizzazione ufficiale né persistenza a lungo termine. Condividere solo il JSON diagnostico. Un rifiuto interrompe l'esperimento senza tentativi di aggiramento.
+
 ### Risultato sul servizio reale
 
 Il test interattivo del 18 dicembre 2026 ha confermato il controllo di accesso, la lettura delle forniture e il rinnovo del timer mediante il client HTTP del contesto browser. Il timer è passato da 7197 a 7200 secondi e il controllo successivo ha confermato 7200 secondi. Nessun identificativo o dato di autenticazione è necessario per documentare il risultato.
