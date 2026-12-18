@@ -97,7 +97,7 @@ def aqp(subject, page):
             raise ParseError('Conflicting AQP payment labels')
         payable = labeled_amount('IMPORTO A CREDITO')
         if (amount >= 0 or payable >= 0 or not re.search(
-                r'Tale\s+importo\s+a\s+Suo\s+credito\s+Le\s+sarà\s+detratto\s+dal\s+totale\s+della\s+prossima\s+fattura',
+                r'Tale\s+importo\s+a\s+Suo\s+credito\s+Le\s+sarà\s+detratto',
                 page, re.I)):
             raise ParseError('Unconfirmed AQP credit')
     else:
