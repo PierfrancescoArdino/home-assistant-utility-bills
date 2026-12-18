@@ -33,6 +33,10 @@ class DocumentUnavailable(Exception):
         super().__init__(self.status)
 
 
+class DocumentContentUnavailable(ParseError):
+    """An individual original is absent or incomplete, not an expired session."""
+
+
 class Portal(Protocol):
     provider: str
 
@@ -86,6 +90,14 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         counts['pdf_attempts'] += 1
         try:
             pdf = await client.download(bill, max_bytes=MAX_PDF)
+        except DocumentContentUnavailable as exc:
+            counts['pdf_missing'] = counts.get('pdf_missing', 0) + 1
+            if not isolate_invalid:
+                raise
+            if first_failure is None:
+                first_failure = exc
+            consecutive_failure_count = 0
+            continue
         except DocumentUnavailable as exc:
             status = str(exc.status)
             counts['pdf_http_errors'][status] = counts['pdf_http_errors'].get(status, 0) + 1
@@ -101,7 +113,7 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
                 if consecutive_failure_count >= 2:
                     raise
             if first_failure is None:
-                first_failure = exc.status
+                first_failure = DocumentUnavailable(exc.status)
             continue
         consecutive_failure_count = 0
         if not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF:
@@ -121,7 +133,7 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         yield uid, record, pdf
     if first_failure is not None:
         # Keep the source in error and the failed UID eligible for a later sync.
-        raise DocumentUnavailable(first_failure)
+        raise first_failure
 
 
 def validate_document(provider, bill, pdf):
