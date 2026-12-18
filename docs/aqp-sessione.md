@@ -39,3 +39,11 @@ Il trasporto accetta una `DelegatedSession` da un gestore di autorizzazione este
 - Una revoca deve essere segnalata dal gestore con `ReauthenticationRequired`. Una sessione sostitutiva scaduta, priva di identità o associata a un altro account interrompe le richieste. Il coordinatore richiede una nuova autorizzazione.
 - Gli errori di rete sono temporanei. Al controllo successivo il gestore deve rileggere lo stato corrente della delega.
 - Il client non interpreta il passaggio Salesforce Frontdoor come consenso OAuth. Prima di attivare il collegamento servono informazioni sulla registrazione dell’app, sugli indirizzi di ritorno, sui permessi di sola lettura, sul rinnovo e sulle API effettivamente abilitate alla delega.
+
+## Comportamento del coordinatore
+
+Per una sorgente MyAQP già associata, la perdita dell’autorizzazione sospende le letture e genera una notifica persistente per account. Una nuova scansione senza sessione non ripete l’avviso. Un errore temporaneo di rete conserva il client.
+
+Quando il gestore fornisce un nuovo client autorizzato per lo stesso account, le forniture precedenti sono solo suggerimenti. Il coordinatore mantiene lo storico e l’ultima sincronizzazione riuscita. Prima di riprendere richiede di confermare le forniture disponibili dopo la nuova lettura, inclusi i contratti con stato sconosciuto. La conferma o la disattivazione esplicita rimuove l’avviso.
+
+Il test locale in `tests/test_aqp_coordinator.py` simula il passaggio al nuovo client. Non esiste ancora un flusso funzionante di collegamento dal browser MyAQP a Home Assistant.

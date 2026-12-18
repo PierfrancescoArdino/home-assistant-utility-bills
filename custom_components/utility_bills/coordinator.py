@@ -188,10 +188,18 @@ class BillsCoordinator(DataUpdateCoordinator):
                 # Binding alone cannot enable polling or restore an unverified selection.
                 source["active"] = False
                 client.selected = frozenset()
+                client.confirmed_history = frozenset()
+                if previous and "selected" in previous:
+                    # Suggestions only. Revalidate each selection against fresh discovery.
+                    source["selected"] = list(previous["selected"])
             updated["sources"][sid] = source
-            updated["source_health"].pop(sid, None)
+            if client.provider != "aqp":
+                updated["source_health"].pop(sid, None)
             await self.commit(updated)
+            old = self.portal_clients.get(sid)
             self.portal_clients[sid] = client
+            if old is not None and old is not client and client.provider == "aqp":
+                await old.access.close()
 
     async def select_aqp(self, sid, client, choices, selected, history):
         from .aqp_setup import selected_contracts
@@ -205,12 +213,35 @@ class BillsCoordinator(DataUpdateCoordinator):
                          if selected else frozenset())
             updated = deepcopy(self.db)
             updated["sources"][sid].update(active=bool(contracts), selected=list(selected))
-            updated["source_health"].pop(sid, None)
+            health = updated["source_health"].get(sid, {})
+            expired = health.get("state") == "auth_required"
+            health["state"] = "not_checked"
             await self.commit(updated)
             client.selected = contracts
             client.confirmed_history = frozenset(choices[k].contract for k in selected
                                                  if choices[k].active is not True)
+            if expired:
+                self._aqp_notice(sid, False)
 
+    def _aqp_notice(self, sid, expired):
+        from homeassistant.components import persistent_notification
+        key = hashlib.sha256(f"{self.config_entry.entry_id}:{sid}".encode()).hexdigest()
+        notice = "utility_bills_aqp_" + key
+        if expired:
+            persistent_notification.async_create(
+                self.hass, "Sincronizzazione MyAQP sospesa. Per riprendere occorre "
+                "autorizzare nuovamente il collegamento e confermare le forniture. "
+                "Le fatture già importate restano disponibili.",
+                title="MyAQP · Accesso richiesto", notification_id=notice)
+        else:
+            persistent_notification.async_dismiss(self.hass, notice)
+
+    async def close_aqp_clients(self):
+        async with self.sync_lock:
+            for sid, client in list(self.portal_clients.items()):
+                if client.provider == "aqp":
+                    self.portal_clients.pop(sid)
+                    await client.access.close()
 
     def edison_store(self, sid):
         return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
@@ -304,6 +335,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                         if not client.secret.get("refresh_token") or client.renewed:
                             await self.edison_store(sid).async_remove()
                     self.portal_clients.pop(sid, None)
+                    if source.get("provider") == "aqp":
+                        await client.access.close()
                     state = "auth_required"
                 except Exception:
                     # Never log provider responses or signed URLs.
@@ -332,6 +365,8 @@ class BillsCoordinator(DataUpdateCoordinator):
             if (source.get("provider") == "edison" and "selected" in source
                     and state == "auth_required" and health.get("state") != state):
                 self._edison_notice(sid, True)
+            aqp_expired = (source.get("kind") == "portal" and source.get("provider") == "aqp"
+                           and state == "auth_required" and health.get("state") != state)
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()
@@ -339,6 +374,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                         and client is not None and client.secret.get("last_renewal")):
                     health["last_renewal"] = client.secret["last_renewal"]
             await self.commit(updated)
+            if aqp_expired:
+                self._aqp_notice(sid, True)
 
     async def _receive(self, sid, source, uid, record, pdf):
         ref = sid + ":" + uid
