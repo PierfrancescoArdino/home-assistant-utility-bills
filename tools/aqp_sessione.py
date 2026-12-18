@@ -626,6 +626,8 @@ def learn_control(page, first):
         sample = reader.evaluate("read => read()")
     finally:
         reader.dispose()
+    if sample and sample.get("state") in ("numero_non_vicino", "link_esterno") and first.pdf_key:
+        return "usa_dettagli_fattura"
     if not sample or sample.get("state") != "ok":
         state = (sample or {}).get("state")
         return state if state in ("escluso", "link_esterno", "numero_non_vicino",
@@ -739,6 +741,103 @@ def watch_click(page, check):
     return stats
 
 
+# An invoice card consists of a summary followed by a collapsible details
+# panel. "CLICK HERE" is meaningful only in the invoice download field.
+CARD = r"""({numbers, wanted}) => {
+    const clean = s => (s || '').replace(/\s+/g,' ').trim();
+    const text = el => clean(el.innerText || el.textContent);
+    const parent = el => el.parentElement || el.getRootNode()?.host;
+    const canon = n => n.replace(/^0+(?=\d)/,'');
+    const known = numbers.map(canon);
+    const heading = /^(?:invoice number|numero (?:fattura|bolletta))\s*:\s*(\d+)$/i;
+    const field = /^(?:download invoice|scarica (?:la )?(?:fattura|bolletta)|download fattura)\s*:?\s*(?:click here|clicca qui)$/i;
+    const links = [], headers = [], seen = new Set();
+    function scan(root) {
+        for (const el of root.querySelectorAll('*')) {
+            if (seen.has(el)) continue;
+            seen.add(el);
+            if (el.shadowRoot) scan(el.shadowRoot);
+            if (!el.getClientRects().length || getComputedStyle(el).visibility!=='visible') continue;
+            const label = text(el);
+            if (label.length>100) continue;
+            const match = heading.exec(label);
+            if (match && known.includes(canon(match[1])) &&
+                !el.closest('input,label,select,a[href],form button[type=submit],[role=checkbox],[aria-disabled=true]'))
+                headers.push([el,known.indexOf(canon(match[1]))]);
+            if (!el.matches('a,button,[role=link],[role=button]') ||
+                !/^(?:click here|clicca qui)$/i.test(label) ||
+                el.matches(':disabled,[aria-disabled=true]') || (el.form && el.type==='submit')) continue;
+            const href = clean(el.getAttribute('href'));
+            // Permit only a no-op placeholder, never evaluate an href.
+            if (href && !/^javascript:\s*void\s*\(\s*0\s*\)\s*;?$/i.test(href) &&
+                !(el.protocol==='https:' && el.origin===location.origin)) continue;
+            let paired = false;
+            for (let p=parent(el),i=0; p && i<18; p=parent(p),i++) {
+                const value = text(p);
+                if (!paired && field.test(value)) paired = true;
+                if (!paired || value.length>1800) continue;
+                const ids = [...new Set((value.match(/\d+/g)||[]).map(canon).filter(n=>known.includes(n)))];
+                if (ids.length>1) break;
+                if (ids.length===1 && /(?:invoice number|numero (?:fattura|bolletta))/i.test(value)) {
+                    links.push([el,known.indexOf(ids[0])]);
+                    break;
+                }
+            }
+        }
+    }
+    scan(document);
+    const row = wanted>=0 ? wanted : (headers[0]?.[1] ?? links[0]?.[1] ?? -1);
+    const downloads = links.filter(x=>x[1]===row);
+    const titles = headers.filter(([el,id])=>id===row &&
+        !headers.some(([other])=>other!==el && el.contains(other)));
+    const info = {titoli:titles.length, link_fattura:downloads.length, row};
+    if (downloads.length===1) return {node:downloads[0][0], info:{...info,action:'scarica'}};
+    if (!downloads.length && titles.length===1) return {node:titles[0][0], info:{...info,action:'espandi'}};
+    return {node:null, info:{...info,action:row<0?'assente':'ambiguo'}};
+}"""
+
+
+def card_control(page, check, first):
+    keys = list(check.bills)
+    args = {"numbers": [n for _, n in keys], "wanted": -1}
+    if first.pdf_key:
+        if first.pdf_key not in keys:
+            return None, None
+        args["wanted"] = keys.index(first.pdf_key)
+    expanded = False
+    for attempt in range(24):
+        page.wait_for_timeout(500)
+        check.drain()
+        if not official(page.url) or check.pdf or list(check.bills) != keys:
+            return None, None
+        result = page.evaluate_handle(CARD, args)
+        try:
+            info = result.evaluate("r => r.info")
+            row, action = info["row"], info["action"]
+            check.report["controlli"] = dict(titoli=info["titoli"], link_fattura=info["link_fattura"],
+                                             azione=action, espansione_eseguita=expanded)
+            node = result.get_property("node").as_element()
+        finally:
+            result.dispose()
+        if row < 0:
+            if attempt >= 5 and args["wanted"] < 0:
+                return None, None
+            continue
+        args["wanted"] = row
+        if not node or not node.is_visible() or not node.is_enabled():
+            continue
+        if action == "espandi" and (expanded or attempt < 3):
+            continue
+        if not node.evaluate("(el,a) => (" + CARD + ")(a).node === el", args):
+            continue
+        if action == "scarica":
+            return node, keys[row]
+        if action == "espandi":
+            node.click(timeout=8000)
+            expanded = True
+    return None, None
+
+
 def automatic_invoice(page, check, first, history_url):
     page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
     wait_for_data(page, check, lambda: check.schema, 25)
@@ -757,6 +856,8 @@ def automatic_invoice(page, check, first, history_url):
     if first.sample:
         target, expected_key = stable_control(page, check, first)
     else:
+        target, expected_key = card_control(page, check, first)
+    if not first.sample and target is None and not first.pdf_key and check.report.get("controlli", {}).get("azione") == "assente":
         for _ in range(10):
             target, expected_key = invoice_control(page, check)
             if target is not None:
@@ -829,7 +930,7 @@ def sync_test(pw, profile, executable, learn=False):
             if learn:
                 outcome = learn_control(page, first)
                 print(json.dumps({"comando_manuale": outcome}), flush=True)
-                if outcome != "ok":
+                if outcome not in ("ok", "usa_dettagli_fattura"):
                     return 1
             print("Storico verificato. Prova automatica in corso…", flush=True)
         finally:

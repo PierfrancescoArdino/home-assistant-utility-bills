@@ -243,6 +243,8 @@ class SyncTrial(TestCase):
         events = iter(data())
         page.goto.side_effect = lambda *a, **kw: send(check, [next(events)])
         button = Mock()
+        result = page.evaluate_handle.return_value
+        result.evaluate.return_value = dict(row=-1, action="assente",titoli=0,link_fattura=0)
         page.locator.return_value.evaluate_all.return_value = {"index": 0, "row": 0}
         page.locator.return_value.nth.return_value.element_handle.return_value = button
         button.evaluate.return_value = {"index": 0, "row": 0}
@@ -498,5 +500,63 @@ global.document={elementFromPoint:(x,y)=>x===55&&y===70?path:null};
 assert.deepEqual(position(el,point),{x:24,y:18});
 path.parentElement={...el};
 assert.equal(position(el,point),null);
+"""
+        subprocess.run(["node","-e",source],check=True)
+
+
+class InvoiceCards(TestCase):
+    def test_expands_once_then_selects_same_invoice(self):
+        first, check = session.Check(), session.Check()
+        send(first, data()[:2])
+        send(check, data()[:2])
+        page = Mock(url=session.PORTAL)
+        title, link = Mock(), Mock()
+        def result(node, action):
+            handle = Mock()
+            handle.evaluate.return_value = dict(row=1,action=action,titoli=1,
+                                                link_fattura=int(action == "scarica"))
+            handle.get_property.return_value.as_element.return_value = node
+            return handle
+        page.evaluate_handle.side_effect = [result(title,"espandi") for _ in range(6)] + [result(link,"scarica")]
+        control, key = session.card_control(page, check, first)
+        self.assertIs(control, link)
+        self.assertEqual(key, ("00123", "600001"))
+        title.click.assert_called_once()
+        link.click.assert_not_called()
+
+    def test_card_labels(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required to execute the DOM matcher")
+        source = "const card=" + session.CARD + ";"
+        source += r"""
+const assert = require("node:assert/strict");
+global.getComputedStyle = () => ({visibility:"visible"});
+const nodes=[];
+function make(innerText,parentElement=null,href=null) {
+    const item={innerText,parentElement,getRootNode:()=>({}),getClientRects:()=>[1],
+      getAttribute:()=>href,closest:()=>null,contains:()=>false,
+      matches:s=>href!==null && s.startsWith("a,")};
+    nodes.push(item);
+    return item;
+}
+global.document={querySelectorAll:()=>nodes};
+const title=make("Invoice Number: 0000600000");
+make("Invoice Number: 0000600001");
+const args={numbers:["600000","600001"],wanted:-1};
+assert.equal(card(args).node,title);
+const panel=make("Additional details: Invoice Number 0000600000 Total Amount Download Invoice CLICK HERE");
+const field=make("Download Invoice\nCLICK HERE",panel);
+make("CLICK HERE",make("Payment CLICK HERE",panel),"javascript:void(0);");
+make("CLICK HERE",field,"javascript:pay()");
+assert.equal(card(args).node,title);
+const link=make("CLICK HERE",field,"javascript:void(0);");
+assert.equal(card(args).node,link);
+assert.equal(card(args).info.action,"scarica");
+assert.equal(card({...args,wanted:1}).info.action,"espandi");
+make("CLICK HERE",field,"javascript:void(0);");
+assert.equal(card(args).node,null);
+assert.equal(card(args).info.action,"ambiguo");
 """
         subprocess.run(["node","-e",source],check=True)
