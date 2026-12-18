@@ -31,6 +31,12 @@ Il collegamento indipendente resta distinto dal test appena superato. Il portale
 
 Per la sola persistenza del browser esiste già il test storico `tools/aqp_sessione.py --test-sessione`, che confronta una riapertura visibile e una senza finestra usando lo stesso profilo locale dedicato. Non dimostra la persistenza di un client aiohttp e non richiede un nuovo login durante le riaperture.
 
+### Riapertura del profilo locale (18 dicembre 2026)
+
+Il test `--test-sessione` è riuscito nelle tre fasi: accesso iniziale con verifyRecaptcha e loginUser, riapertura visibile senza nuovo accesso e riapertura headless senza nuovo accesso. Entrambe le riaperture hanno restituito `stesse_forniture` (due forniture), senza errori di rete osservati. Il profilo dedicato è rimasto sul computer dell'utente.
+
+Il risultato dimostra la persistenza a breve termine della sessione nel medesimo profilo browser, non la sua durata oltre il timeout, la persistenza dopo un riavvio di Home Assistant o l'autorizzazione di un client HTTP indipendente. Non è stato scaricato alcun PDF durante questa prova. Il percorso browser resta un'opzione separata dal client HTTP nativo.
+
 ## Verifica delle richieste
 
 Usa un HAR recente con le risposte delle tre operazioni. Se manca, apri il [portale](https://my.aqp.it/) in Chrome e accedi personalmente. In DevTools apri Network, attiva Preserve log, svuota la lista, ricarica le forniture, apri lo storico di un contratto e scarica una sola fattura. Esporta il HAR con contenuti nella versione sanitizzata. Anche questa può includere dati personali e PDF. Conservala fuori dal repository, evita di condividerla ed eliminala dopo il controllo.
