@@ -144,10 +144,22 @@ def capture(page, directory, known=None):
     return "check_layout"
 
 
+def portal_page(browser):
+    """Reuse an existing portal tab, leaving unrelated restored tabs alone."""
+    for page in browser.pages:
+        if on_portal(page.url):
+            return page
+    for page in browser.pages:
+        if page.url in ("about:blank", "chrome://newtab/"):
+            return page
+    return browser.new_page()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["setup","sync"])
     parser.add_argument("--profile", required=True, type=profile_path)
+    parser.add_argument("--chromium", help="Browser executable for setup and sync")
     parser.add_argument("--inbox", required=True, type=Path)
     parser.add_argument("--interval", type=int, default=0, help="Minutes between checks (0 runs once)")
     args=parser.parse_args()
@@ -160,14 +172,15 @@ def main():
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         if args.command=="setup":
-            browser=pw.chromium.launch_persistent_context(args.profile/"browser",headless=False)
+            browser=pw.chromium.launch_persistent_context(args.profile/"browser",executable_path=args.chromium,headless=False)
             try:
-                page=browser.pages[0] if browser.pages else browser.new_page()
+                page=portal_page(browser)
                 page.goto(PORTAL)
+                page.bring_to_front()
                 pages=[]
                 while True:
-                    input("Accedi, apri la lista fatture di un contratto e premi Invio: ")
-                    active=browser.pages[-1]
+                    input("Accedi, apri in questa scheda la lista fatture di un contratto e premi Invio: ")
+                    active=page
                     if not on_portal(active.url) or active.locator("input[type=password]:visible").count():
                         print("Apri una pagina fatture del portale dopo aver effettuato l’accesso.")
                         continue
@@ -187,9 +200,9 @@ def main():
         while True:
             state="error"
             try:
-                browser=pw.chromium.launch_persistent_context(args.profile/"browser",headless=True)
+                browser=pw.chromium.launch_persistent_context(args.profile/"browser",executable_path=args.chromium,headless=True)
                 try:
-                    page=browser.new_page()
+                    page=portal_page(browser)
                     for url in pages:
                         page.goto(url,wait_until="domcontentloaded",timeout=45000)
                         page.locator("a[href],button,input").first.wait_for(timeout=15000)

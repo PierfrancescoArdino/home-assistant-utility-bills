@@ -14,11 +14,11 @@ from urllib.parse import urlsplit
 if __package__:
     from .aqp_test_locale import portal, response_body
     from .aqp_har_riepilogo import LOGIN_METHODS, body_object
-    from .myaqp import PORTAL, save_pdf, profile_path
+    from .myaqp import PORTAL, save_pdf, profile_path, portal_page, DOWNLOAD
 else:
     from aqp_test_locale import portal, response_body
     from aqp_har_riepilogo import LOGIN_METHODS, body_object
-    from myaqp import PORTAL, save_pdf, profile_path
+    from myaqp import PORTAL, save_pdf, profile_path, portal_page, DOWNLOAD
 
 from _aqp_local.aqp_schema import BillingSchema, SUPPLIES, HISTORY, PDF
 from _aqp_local.portals import validate_document
@@ -321,7 +321,9 @@ def visit(pw, profile, restart=False, executable=None, *, mode=None):
         for tab in context.pages:
             watch(tab)
         context.on("page", watch)
-        page = context.pages[0] if context.pages else context.new_page()
+        page = portal_page(context)
+        if not restart:
+            page.bring_to_front()
         page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
         deadline = time.monotonic() + (35 if restart else 90 if mode == "visibile" else 300)
         login_since = ready_since = None
@@ -362,6 +364,103 @@ def visit(pw, profile, restart=False, executable=None, *, mode=None):
     return check
 
 
+def wait_for_data(page, check, ready, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        check.drain()
+        if ready():
+            return True
+        page.wait_for_timeout(250)
+    return False
+
+
+def invoice_control(page):
+    # Only use explicit invoice actions, never generic buttons or payment links.
+    for target in page.locator("button,a[href],[role=button]").all():
+        if not target.is_visible() or not target.is_enabled():
+            continue
+        label = " ".join((target.get_attribute("aria-label") or target.get_attribute("title")
+                          or target.inner_text()).split())
+        if not DOWNLOAD.fullmatch(label):
+            continue
+        link = target.evaluate("(el) => el.tagName === 'A' ? el.href : ''")
+        if not link or official(link):
+            return target
+    return None
+
+
+def automatic_invoice(page, check, first, history_url):
+    page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
+    wait_for_data(page, check, lambda: check.schema, 25)
+    check.report["accesso"] = session_result(first, check)
+    if check.report["accesso"] != "stesse_forniture":
+        return "accesso_non_verificato"
+    check.bills.clear()
+    check.report["righe"] = 0
+    page.goto(history_url, wait_until="domcontentloaded", timeout=45000)
+    if not wait_for_data(page, check, lambda: check.bills, 25):
+        return "storico_non_caricato"
+    if (not official(page.url) or session_result(first, check) != "stesse_forniture"
+            or set(check.bills) != set(first.bills)):
+        return "storico_diverso"
+    check.report["storico_coincidente"] = True
+    target = None
+    for _ in range(10):
+        target = invoice_control(page)
+        if target is not None:
+            break
+        page.wait_for_timeout(500)
+    if target is None:
+        return "comando_fattura_non_trovato"
+    if not official(page.url):
+        return "pagina_non_valida"
+    check.drain()
+    if check.pdf or set(check.bills) != set(first.bills):
+        return "associazione_cambiata"
+    target.click(timeout=10000)
+    if not wait_for_data(page, check, lambda: check.pdf, 25):
+        check.inspect_download()
+        return "pdf_non_verificato"
+    if session_result(first, check) != "stesse_forniture" or set(check.bills) != set(first.bills):
+        return "associazione_cambiata"
+    return "pdf_verificato_senza_login"
+
+
+def sync_test(pw, profile, executable):
+    print("Apri nella scheda in primo piano lo storico di un contratto. "
+          "Accedi solo se richiesto. Non scaricare nulla.", flush=True)
+    first = Check()
+    history_url = None
+    for automatic in (False, True):
+        browser = pw.chromium.launch_persistent_context(profile / "browser",
+            executable_path=executable, headless=automatic)
+        try:
+            page = portal_page(browser)
+            check = Check() if automatic else first
+            page.on("response", check.response)
+            page.on("download", check.downloaded)
+            if automatic:
+                outcome = automatic_invoice(page, check, first, history_url)
+                print(json.dumps({"esito_sync": outcome, "http": check.report["http"],
+                                  "forniture": check.report["forniture"], "righe": check.report["righe"],
+                                  "fase": check.report.get("fase"), "accesso": check.report.get("accesso"),
+                                  "file_browser": check.report.get("file_browser")}, indent=2))
+                return 0 if outcome == "pdf_verificato_senza_login" else 2
+            page.bring_to_front()
+            page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
+            if not wait_for_data(page, check, lambda: check.bills, 180):
+                print("Storico non verificato.", json.dumps(check.report["http"]))
+                return 1
+            page.wait_for_timeout(1500)
+            check.drain()
+            if not official(page.url) or not check.bills or login_visible([page]):
+                return 1
+            history_url = page.url
+            print("Storico verificato. Prova automatica in corso…", flush=True)
+        finally:
+            browser.close()
+
+
 def profile_report(profile, root):
     def state(directory):
         if (directory / "browser" / "Default" / "Preferences").is_file():
@@ -379,6 +478,8 @@ def profile_report(profile, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test-sync", action="store_true",
+                        help="Controlla un solo PDF in automatico senza importazione")
     parser.add_argument("--test-schede", action="store_true",
                         help="Confronta due schede prima della chiusura del browser")
     parser.add_argument("--test-sessione", action="store_true",
@@ -393,6 +494,8 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     os.umask(0o077)
+    if args.test_sync and (args.test_schede or args.test_sessione or args.har or args.inbox or args.controlla_profilo):
+        parser.error("Usa --test-sync separatamente dalle altre prove.")
     if args.test_schede and (args.test_sessione or args.har or args.inbox or args.controlla_profilo):
         parser.error("Usa --test-schede separatamente dalle altre prove.")
     if args.test_sessione and (args.har or args.inbox or args.controlla_profilo):
@@ -412,6 +515,9 @@ def main():
     args.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.profile.is_symlink() or args.profile.stat().st_mode & 0o077:
         parser.error("Usa una directory privata con permessi 700.")
+    if args.test_sync:
+        with sync_playwright() as pw:
+            return sync_test(pw, args.profile, args.chromium)
     if args.test_schede:
         print("Accedi se necessario e apri le forniture. Poi lascia lavorare il browser.", flush=True)
         with sync_playwright() as pw:

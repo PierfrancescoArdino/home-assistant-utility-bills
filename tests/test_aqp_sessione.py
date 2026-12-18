@@ -226,3 +226,45 @@ class Tabs(TestCase):
         with patch.object(session.time, "monotonic", side_effect=[1, 2, 3, 14]):
             self.assertEqual(session.check_home(tab, first), "modulo_login_visibile")
         tab.remove_listener.assert_called_once()
+
+
+class SyncTrial(TestCase):
+    def test_select_restored_portal(self):
+        browser = Mock()
+        browser.pages = [Mock(url="about:blank"), Mock(url=session.PORTAL)]
+        self.assertIs(session.portal_page(browser), browser.pages[1])
+        browser.new_page.assert_not_called()
+
+    @patch("_aqp_local.portals.parse_pdf", return_value=RECORD)
+    def test_one_invoice(self, parse):
+        first, check = session.Check(), session.Check()
+        send(first, data()[:2])
+        page = Mock(url=session.PORTAL)
+        events = iter(data())
+        page.goto.side_effect = lambda *a, **kw: send(check, [next(events)])
+        button = Mock()
+        button.get_attribute.return_value = "Scarica fattura"
+        button.evaluate.return_value = ""
+        button.click.side_effect = lambda **kw: send(check, [next(events)])
+        page.locator.return_value.all.return_value = [button]
+        result = session.automatic_invoice(page, check, first, session.PORTAL + "history")
+        self.assertEqual(result, "pdf_verificato_senza_login")
+        button.click.assert_called_once()
+
+    def test_history_change_stops_before_click(self):
+        first, check = session.Check(), session.Check()
+        send(first, data()[:2])
+        page = Mock(url=session.PORTAL)
+        changed = data()
+        changed[1][2]["response"][0]["T_EC_ITEMS"].pop()
+        events = iter(changed)
+        page.goto.side_effect = lambda *a, **kw: send(check, [next(events)])
+        result = session.automatic_invoice(page, check, first, session.PORTAL + "history")
+        self.assertEqual(result, "storico_diverso")
+        page.locator.assert_not_called()
+
+    def test_skip_payment(self):
+        page, button = Mock(), Mock()
+        button.get_attribute.return_value = "Paga fattura"
+        page.locator.return_value.all.return_value = [button]
+        self.assertIsNone(session.invoice_control(page))

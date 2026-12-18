@@ -30,3 +30,15 @@ Esegui `python tools/aqp_sessione.py --test-sessione`. Accedi solo nella prima f
 ## Confronto prima della chiusura
 
 Con `python tools/aqp_sessione.py --test-schede` accedi una volta e apri le forniture senza scaricare documenti. Lascia una sola scheda MyAQP aperta. Il programma apre la pagina iniziale in una nuova scheda, la chiude e visita la stessa pagina nella scheda originale. Confronta le forniture osservate in ciascuna scheda con quelle iniziali. Le due visite sono consecutive e possono influenzarsi. La prova non verifica la durata della sessione né il funzionamento del client HTTP nativo.
+
+## Prova di sincronizzazione senza importazione
+
+Chiudi le finestre del profilo dedicato e usa lo stesso eseguibile impiegato nella prova di sessione.
+
+```sh
+python tools/aqp_sessione.py --test-sync --chromium "$(command -v google-chrome-beta)" --profile "$HOME/myaqp-chrome-test"
+```
+
+Entro tre minuti apri lo storico di un contratto nella scheda portata in primo piano. Accedi se necessario e lascia fare al programma. La seconda apertura avviene senza finestra. Lo script confronta le forniture e le righe dello storico, poi prova un solo comando esplicito di download o visualizzazione fattura. La verifica richiede la corrispondenza tra contratto, numero e PDF. Il programma tiene l'indirizzo dello storico in memoria e non deposita file nella cartella di Home Assistant. Il profilo rimane sul computer.
+
+Se il portale non riapre lo storico dal suo indirizzo o usa un pulsante privo di etichetta riconoscibile, il report indica la fase raggiunta. La prova non attiva la sincronizzazione periodica. Anche i comandi setup e sync di tools/myaqp.py accettano --chromium per selezionare lo stesso eseguibile.
