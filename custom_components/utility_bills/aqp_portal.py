@@ -193,15 +193,7 @@ class Access:
 
     async def check_authenticated(self):
         """Check the official application login flag on an authorized session."""
-        result = await self.read(login_status_request(), SESSION_RESPONSE_LIMIT)
-        if result is False:
-            async with self._lock:
-                self._blocked = True
-                await self._close()
-            raise ReauthenticationRequired()
-        if result is not True:
-            raise ParseError("Invalid MyAQP login status")
-        return True
+        return await self.read(login_status_request(), SESSION_RESPONSE_LIMIT)
 
     async def read(self, request: dict, limit: int):
         async with self._lock:
@@ -256,7 +248,13 @@ class Access:
                 if len(raw) + len(part) > limit:
                     raise ParseError("MyAQP response too large")
                 raw.extend(part)
-            return await asyncio.to_thread(_result, raw)
+            result = await asyncio.to_thread(_result, raw)
+            if request == login_status_request():
+                if result is False:
+                    raise ReauthenticationRequired()
+                if result is not True:
+                    raise ParseError("Invalid MyAQP login status")
+            return result
 
 
 def login_status_request() -> dict:
