@@ -30,3 +30,12 @@ Il controllo sceglie a ritroso la sequenza che termina con l’ultima richiesta 
 Il controllo funziona offline, senza usare cookie o token per connettersi. Non modifica la configurazione e non deposita documenti. Il client di rete richiede ancora una sessione autorizzata fornita dal chiamante. Il rinnovo, il percorso reale e l’importazione periodica in Home Assistant restano da verificare sul servizio.
 
 Aggiungi `--trasporto` a `check` per ottenere un riepilogo compatto delle tre richieste selezionate. Mostra nomi consentiti di parametri e intestazioni, tipi dei campi extra e presenza del tipo MIME JSON. La lingua è limitata a un elenco fisso di codici italiani e inglesi. Il controllo mostra anche il valore booleano di `htmlEncode`. Gli altri valori restano locali e i nomi sconosciuti diventano `*`. Il confronto controlla se la query corrisponde esattamente a quella predefinita del client con `language=it`, `asGuest=false` e `htmlEncode=false`, senza considerare l’ordine. `residui` classifica i parametri aggiuntivi, inclusi quelli derivati dal metodo. Il client invia `namespace` come stringa vuota nelle tre operazioni. La presenza di un campo nella cattura non dimostra che il server lo richieda.
+
+## Rinnovo della sessione delegata
+
+Il trasporto accetta una `DelegatedSession` da un gestore di autorizzazione esterno. Il gestore deve restituire una sessione HTTP dedicata, una chiave stabile dell’account autorizzato e una scadenza Unix in secondi. Il gestore resta responsabile del consenso, dello scambio del codice e della conservazione e rotazione delle credenziali. Il collegamento MyAQP reale è ancora in attesa di conferma da AQP.
+
+- Alla prima lettura entro 30 secondi dalla scadenza, oppure dopo un HTTP 401, il client chiama il gestore di rinnovo al massimo una volta per lettura. Le richieste simultanee condividono la sessione rinnovata.
+- Una revoca deve essere segnalata dal gestore con `ReauthenticationRequired`. Una sessione sostitutiva scaduta, priva di identità o associata a un altro account interrompe le richieste. Il coordinatore richiede una nuova autorizzazione.
+- Gli errori di rete sono temporanei. Al controllo successivo il gestore deve rileggere lo stato corrente della delega.
+- Il client non interpreta il passaggio Salesforce Frontdoor come consenso OAuth. Prima di attivare il collegamento servono informazioni sulla registrazione dell’app, sugli indirizzi di ritorno, sui permessi di sola lettura, sul rinnovo e sulle API effettivamente abilitate alla delega.

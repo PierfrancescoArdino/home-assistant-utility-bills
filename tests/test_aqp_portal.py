@@ -298,3 +298,79 @@ class TestAqpSetup(IsolatedAsyncioTestCase):
                 self.setup, "parse_pdf", return_value=dict(row, contract_id="654321")):
             self.assertEqual(self.setup.check_local(self.db, None, ["home"])["review"], "1")
         self.assertEqual(self.db, before)
+
+
+class TestDelegatedAccess(IsolatedAsyncioTestCase):
+    def grant(self, expiry, account="account-a", status=200):
+        session = Mock(closed=False, close=AsyncMock(), post=Mock(return_value=Response([1], status)))
+        return aqp.DelegatedSession(session, account, expiry)
+
+    async def test_preemptive_single_refresh_for_concurrent_requests(self):
+        import asyncio
+        old, fresh = self.grant(1050), self.grant(1500)
+        renew = AsyncMock(return_value=fresh)
+        async with aqp.Access(AsyncMock(return_value=old), renew=renew) as access:
+            with patch.object(aqp.time, "time", return_value=1000):
+                self.assertEqual(await access.read({}, 128), [1])
+                renew.assert_not_awaited()
+            with patch.object(aqp.time, "time", return_value=1020):
+                results = await asyncio.gather(*(access.read({}, 128) for _ in range(3)))
+                self.assertEqual(results, [[1]] * 3)
+            renew.assert_awaited_once()
+            old.session.post.assert_called_once()
+            old.session.close.assert_awaited_once()
+            self.assertEqual(fresh.session.post.call_count, 3)
+        fresh.session.close.assert_awaited_once()
+
+    async def test_reject_wrong_account_expired_or_unbound_replacement(self):
+        for replacement in [self.grant(4e9, "account-b"), self.grant(1),
+                            self.grant(float("nan")), self.grant(4e9).session]:
+            old = self.grant(1)
+            renew = AsyncMock(return_value=replacement)
+            async with aqp.Access(AsyncMock(return_value=old), renew=renew) as access:
+                for _ in range(2):
+                    with self.assertRaises(portals.ReauthenticationRequired):
+                        await access.read({}, 128)
+            renew.assert_awaited_once()
+            old.session.post.assert_not_called()
+            session = replacement.session if isinstance(replacement, aqp.DelegatedSession) else replacement
+            session.post.assert_not_called()
+            session.close.assert_awaited_once()
+
+    async def test_no_second_attempt_when_new_grant_is_denied(self):
+        old = self.grant(1)
+        fresh = self.grant(4e9, status=401)
+        renew = AsyncMock(return_value=fresh)
+        async with aqp.Access(AsyncMock(return_value=old), renew=renew) as access:
+            with self.assertRaises(portals.ReauthenticationRequired):
+                await access.read({}, 128)
+        renew.assert_awaited_once()
+        fresh.session.post.assert_called_once()
+
+    async def test_expired_without_renewal(self):
+        expired = self.grant(1)
+        async with aqp.Access(AsyncMock(return_value=expired)) as access:
+            with self.assertRaises(portals.ReauthenticationRequired):
+                await access.read({}, 128)
+        expired.session.post.assert_not_called()
+        expired.session.close.assert_awaited_once()
+
+    async def test_revocation_blocks_future_polling(self):
+        expired = self.grant(1)
+        renew = AsyncMock(side_effect=portals.ReauthenticationRequired("private"))
+        async with aqp.Access(AsyncMock(return_value=expired), renew=renew) as access:
+            for _ in range(2):
+                with self.assertRaises(portals.ReauthenticationRequired) as error:
+                    await access.read({}, 128)
+                self.assertNotIn("private", str(error.exception))
+        renew.assert_awaited_once()
+
+    async def test_network_failure_does_not_revoke_authorization(self):
+        expired, fresh = self.grant(1), self.grant(4e9)
+        authorize = AsyncMock(side_effect=[expired, fresh])
+        renew = AsyncMock(side_effect=OSError("private"))
+        async with aqp.Access(authorize, renew=renew) as access:
+            with self.assertRaisesRegex(RuntimeError, "^MyAQP unavailable$"):
+                await access.read({}, 128)
+            self.assertEqual(await access.read({}, 128), [1])
+        renew.assert_awaited_once()

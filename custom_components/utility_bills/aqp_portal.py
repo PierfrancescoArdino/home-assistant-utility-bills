@@ -7,6 +7,8 @@ import asyncio
 import base64
 import binascii
 import json
+import math
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol
@@ -56,10 +58,19 @@ class Schema(Protocol):
 
 
 class _Expired(Exception):
-    """Only an HTTP 401 may trigger a single provider-authorized renewal."""
+    """The server rejected the current authorization with HTTP 401."""
 
 
-SessionFactory = Callable[[], Awaitable[aiohttp.ClientSession]]
+@dataclass(frozen=True, repr=False)
+class DelegatedSession:
+    """Provider-created HTTP session, stable account key and Unix expiry in seconds."""
+
+    session: aiohttp.ClientSession
+    account: str
+    expires_at: float
+
+
+SessionFactory = Callable[[], Awaitable[aiohttp.ClientSession | DelegatedSession]]
 
 
 class Access:
@@ -77,6 +88,8 @@ class Access:
         self.renewed = False
         self._authorize = authorize
         self._session = None
+        self._account = None
+        self._expires_at = None
         self._blocked = False
         self._lock = asyncio.Lock()
 
@@ -91,9 +104,31 @@ class Access:
             await self._close()
 
     async def _close(self):
+        self._expires_at = None
         session, self._session = self._session, None
         if session is not None:
             await session.close()
+
+    async def _open(self, factory: SessionFactory):
+        grant = await factory()
+        if isinstance(grant, DelegatedSession):
+            self._session = grant.session
+            if (not isinstance(grant.account, str) or not grant.account.strip()
+                    or self._account not in (None, grant.account)
+                    or type(grant.expires_at) not in (int, float)
+                    or not 0 < grant.expires_at < math.inf):
+                raise ReauthenticationRequired()
+            self._account = grant.account
+            self._expires_at = grant.expires_at
+        else:
+            self._session = grant
+            if self._account is not None:
+                raise ReauthenticationRequired()
+        if self._session is None or self._session.closed:
+            raise ReauthenticationRequired()
+
+    def _due(self):
+        return self._expires_at is not None and self._expires_at <= time.time() + 30
 
     async def read(self, request: dict, limit: int):
         async with self._lock:
@@ -102,14 +137,19 @@ class Access:
             try:
                 async with asyncio.timeout(30):
                     if self._session is None or self._session.closed:
-                        self._session = await self._authorize()
-                    try:
-                        return await self._read_once(request, limit)
-                    except _Expired:
-                        if self._renew is None:
-                            raise ReauthenticationRequired() from None
+                        await self._close()
+                        await self._open(self._authorize)
+                    if not self._due():
+                        try:
+                            return await self._read_once(request, limit)
+                        except _Expired:
+                            pass
+                    if self._renew is None:
+                        raise ReauthenticationRequired()
                     await self._close()
-                    self._session = await self._renew()
+                    await self._open(self._renew)
+                    if self._due():
+                        raise ReauthenticationRequired()
                     try:
                         result = await self._read_once(request, limit)
                     except _Expired:
