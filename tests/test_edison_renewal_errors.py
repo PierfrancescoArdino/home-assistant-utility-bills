@@ -112,6 +112,29 @@ class Renewal(IsolatedAsyncioTestCase):
         self.assertEqual(download.await_count, 4)
         self.assertEqual(results, [portal.bill_uid("edison", row) for row in rows[2:4]])
 
+    async def test_scan_totals_distinguish_missing_and_already_seen(self):
+        portal = importlib.import_module("_edison_errors.portals")
+        rows = [portal.RemoteBill("ABC1", "electricity", str(i), str(i)) for i in range(5)]
+        async def bills():
+            for row in rows:
+                yield row
+        download = AsyncMock(side_effect=[portal.DocumentUnavailable(404),
+            portal.DocumentUnavailable(410), b"%PDF-1.4", b"%PDF-1.4"])
+        client = types.SimpleNamespace(provider="edison", bills=bills, download=download,
+                                       validate=lambda bill, data: {})
+        stats = {"obsolete": True}
+        results = []
+        seen = {portal.bill_uid("edison", rows[0])}
+        with self.assertRaises(portal.DocumentUnavailable):
+            async for uid, _, _ in portal.pull(client, seen, limit=3,
+                                               isolate_invalid=True, stats=stats):
+                results.append(uid)
+        self.assertEqual(stats, dict(rows=5, already_seen=1, duplicate_rows=0,
+            pdf_attempts=3, pdf_ok=1, pdf_http_errors={"404": 1, "410": 1},
+            validation_errors=0, batch_limit=True))
+        self.assertEqual(results, [portal.bill_uid("edison", rows[3])])
+        self.assertNotIn("ABC1", str(stats))
+
     async def test_pdf_http_codes_are_redacted_and_auth_is_distinct(self):
         from unittest.mock import MagicMock
         for status in (401, 403, 404, 500, 503):
