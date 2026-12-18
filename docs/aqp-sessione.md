@@ -52,6 +52,12 @@ La prima esecuzione richiede l'accesso manuale e una passphrase locale distinta 
 
 Il risultato atteso è `http_verificato_con_aiohttp`, `pdf_verificati: 1`, `persistenza: verificata_tra_processi`. Anche il rinnovo deve essere confermato per superare la prova con `--renew`. La prova non è uno store di produzione, non dimostra la persistenza dopo un riavvio HA, non garantisce accesso oltre il timeout e non autorizza il trasferimento della sessione a un'altra macchina. Eseguire esclusivamente sul proprio account e se il portale consente il riutilizzo della sessione.
 
+### Risultato della prova tra processi (18 dicembre 2026)
+
+La prima esecuzione ha restituito `stato_cifrato_pronto`, la seconda `http_verificato_con_aiohttp` e `persistenza: verificata_tra_processi`. Dopo la terminazione del processo originale, il ripristino locale ha confermato autenticazione, identità delle due forniture, 37 righe dello storico e un PDF validato. Il timer è passato da 7133 a 7200 secondi, confermati dalla lettura successiva.
+
+Il risultato verifica la persistenza locale a breve termine e il percorso di lettura completo senza browser dopo l'autenticazione. Rimangono non verificati il ripristino su HA, la durata assoluta della sessione, la gestione delle rotazioni nel tempo e l'autorizzazione ufficiale a questo utilizzo. Lo store diagnostico rimane monouso e non viene attivato in produzione.
+
 ### Risultato dell'esperimento aiohttp
 
 Il test locale del 18 dicembre 2026 con `--independent --renew` ha restituito `http_verificato_con_aiohttp`, con browser chiuso, controllo autenticazione positivo e corrispondenza delle due forniture. Il timer residuo è passato da 7196 a 7200 secondi, confermati dalla lettura successiva. Questo dimostra la compatibilità tecnica della sessione web con aiohttp sullo stesso computer dopo la chiusura del browser.
