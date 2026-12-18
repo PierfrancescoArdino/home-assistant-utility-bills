@@ -35,6 +35,23 @@ Il test confronta le forniture con la lettura effettuata nel browser, limita la 
 
 `http_verificato_con_aiohttp` con `sessione_indipendente: true`, `browser_chiuso: true` e `stesse_forniture: true` indica compatibilità tecnica per la durata del test, non autorizzazione ufficiale né persistenza a lungo termine. Condividere solo il JSON diagnostico. Un rifiuto interrompe l'esperimento senza tentativi di aggiramento.
 
+### PDF e persistenza tra processi (prova locale opzionale)
+
+Il nuovo flag `--pdf` richiede di aprire manualmente lo storico di un contratto e richiedere una sola fattura nel browser. Il client aiohttp controlla poi le stesse forniture, rilegge lo storico, confronta i parametri della fattura con la riga osservata e valida il PDF in memoria con il parser esistente (numero e contratto). Non importa né salva il PDF.
+
+Per verificare entrambe le operazioni tra due processi distinti:
+
+```bash
+python -m pip install -r requirements-dev.txt playwright
+python tools/aqp_http_probe.py --chromium "$(command -v google-chrome-beta)" \
+  --independent --pdf --save-state "$HOME/.aqp-probe-state.enc"
+python tools/aqp_http_probe.py --resume-state "$HOME/.aqp-probe-state.enc" --renew
+```
+
+La prima esecuzione richiede l'accesso manuale e una passphrase locale distinta dalla password MyAQP (almeno 12 caratteri). Il file monouso contiene soltanto lo stato necessario al test, cifrato con Fernet e chiave derivata tramite scrypt; non contiene la password MyAQP. Viene creato con permessi 0600, senza sovrascrivere file esistenti, e deve rimanere sullo stesso computer fuori dal repository. La scadenza è limitata al timer osservato e a due ore. La seconda esecuzione decifra e consuma il file prima di effettuare richieste HTTP, senza avviare alcun browser. In caso di passphrase errata il file non viene consumato; se scaduto, annullato o abbandonato va eliminato manualmente. Non condividere il file o la passphrase.
+
+Il risultato atteso è `http_verificato_con_aiohttp`, `pdf_verificati: 1`, `persistenza: verificata_tra_processi`. Anche il rinnovo deve essere confermato per superare la prova con `--renew`. La prova non è uno store di produzione, non dimostra la persistenza dopo un riavvio HA, non garantisce accesso oltre il timeout e non autorizza il trasferimento della sessione a un'altra macchina. Eseguire esclusivamente sul proprio account e se il portale consente il riutilizzo della sessione.
+
 ### Risultato dell'esperimento aiohttp
 
 Il test locale del 18 dicembre 2026 con `--independent --renew` ha restituito `http_verificato_con_aiohttp`, con browser chiuso, controllo autenticazione positivo e corrispondenza delle due forniture. Il timer residuo è passato da 7196 a 7200 secondi, confermati dalla lettura successiva. Questo dimostra la compatibilità tecnica della sessione web con aiohttp sullo stesso computer dopo la chiusura del browser.
