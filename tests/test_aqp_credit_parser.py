@@ -30,6 +30,15 @@ prossima fattura.
         self.assertEqual(record["due"], "2023-10-13")
         self.assertTrue(record["payment_deferred"])
 
+    def test_credit_with_adjacent_column_text(self):
+        record = aqp("", HEADER + """Totale fattura € -25,50
+IMPORTO A CREDITO € -25,50
+Tale importo a Suo credito Le sarà detratto dal totale della     Testo colonna destra
+prossima fattura.
+""")
+        self.assertEqual(record["amount_cents"], -2550)
+        self.assertTrue(record["payment_deferred"])
+
     def test_small_amount_deferred(self):
         record = aqp("", HEADER + """Totale fattura € 1,20
 IMPORTO DA PAGARE € 1,20
