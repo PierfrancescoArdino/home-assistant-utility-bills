@@ -447,3 +447,56 @@ b.querySelectorAll=()=>[{localName:"path",getAttribute:k=>k==="d"?"M1 2":null}];
 assert.equal(probe().element,null);
 """
         subprocess.run(["node","-e",source],check=True)
+
+
+class GuidedClick(TestCase):
+    def test_partial_render_is_not_clicked(self):
+        first, check, page = session.Check(), session.Check(), Mock(url=session.PORTAL)
+        partial, final = Mock(), Mock()
+        observations = iter([(20, partial), (36, None), (36, final), (36, final), (36, final)])
+
+        def read(*args):
+            count, target = next(observations)
+            check.report["controlli"] = {"visibili": count, "stabili": int(target is not None)}
+            return target, None
+
+        with patch.object(session, "learned_control", side_effect=read):
+            self.assertIs(session.stable_control(page, check, first)[0], final)
+        partial.dispose.assert_called_once()
+        partial.click.assert_not_called()
+        self.assertEqual(check.report["controlli"]["letture_stabili"], 3)
+
+    def test_pdf_in_popup(self):
+        page, popup = Mock(), Mock()
+        check = session.Check()
+        stats = session.watch_click(page, check)
+        def listener(tab, event):
+            return next(c.args[1] for c in tab.on.call_args_list if c.args[0] == event)
+        listener(page, "popup")(popup)
+        req = Mock(url=session.portal.ENDPOINT, method="POST",
+                   post_data=json.dumps({"method":PDF, "params":{"recordId":"private"}}))
+        listener(popup, "request")(req)
+        listener(popup, "response")(Mock(request=req, status=200))
+        listener(popup, "requestfailed")(req)
+        self.assertEqual(stats, {"popup":1,"richieste_pdf":1,"fallite_pdf":1})
+        self.assertEqual(len(check.pending), 1)
+        self.assertNotIn("private", json.dumps(check.report))
+
+    def test_position_requires_same_anchor(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required to execute the DOM matcher")
+        source = "const position=" + session.POSITION + ";"
+        source += r"""
+const assert = require("node:assert/strict");
+const el={matches:s=>s.startsWith("button,"),clientLeft:1,clientTop:2,
+    getBoundingClientRect:()=>({width:100,height:40,left:30,top:50})};
+const path={localName:"path",matches:()=>false,parentElement:el};
+const point={x:0.25,y:0.5,tag:"path"};
+global.document={elementFromPoint:(x,y)=>x===55&&y===70?path:null};
+assert.deepEqual(position(el,point),{x:24,y:18});
+path.parentElement={...el};
+assert.equal(position(el,point),null);
+"""
+        subprocess.run(["node","-e",source],check=True)

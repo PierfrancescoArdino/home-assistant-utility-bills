@@ -546,7 +546,15 @@ ARM = r"""numbers => {
         if (!event.isTrusted || event.button!==0) return;
         const el = event.composedPath().find(p => p instanceof Element);
         if (!el) return;
-        descriptor = (DESCRIBE)((ANCHOR)(el), numbers);
+        const anchor = (ANCHOR)(el);
+        descriptor = (DESCRIBE)(anchor, numbers);
+        if (descriptor.state==='ok' && anchor.getBoundingClientRect) {
+            const rect = anchor.getBoundingClientRect();
+            const x = (event.clientX - rect.left) / rect.width;
+            const y = (event.clientY - rect.top) / rect.height;
+            if (x>=0 && x<1 && y>=0 && y<1)
+                descriptor.point = {x,y,tag:el.localName};
+        }
         window.removeEventListener('click', learn, true);
     }
     window.addEventListener('click', learn, true);
@@ -657,6 +665,80 @@ def learned_control(page, check, first):
     return element, first.pdf_key
 
 
+POSITION = r"""(el, point) => {
+    const rect = el.getBoundingClientRect();
+    const x = point.x * rect.width, y = point.y * rect.height;
+    const px = rect.left + x, py = rect.top + y;
+    let hit = document.elementFromPoint(px,py);
+    const visited = new Set();
+    while (hit && hit.shadowRoot && !visited.has(hit)) {
+        visited.add(hit);
+        const inner = hit.shadowRoot.elementFromPoint(px,py);
+        if (!inner || inner===hit) break;
+        hit = inner;
+    }
+    if (!hit || hit.localName!==point.tag || (ANCHOR)(hit)!==el) return null;
+    const pos = {x:x-(el.clientLeft||0), y:y-(el.clientTop||0)};
+    return pos.x>=0 && pos.y>=0 ? pos : null;
+}""".replace("ANCHOR", ANCHOR)
+
+
+def stable_control(page, check, first):
+    # A partially rendered table can briefly contain just one of two copies.
+    page.wait_for_timeout(2000)
+    previous = None
+    repeats = 0
+    for _ in range(16):
+        check.drain()
+        if not official(page.url) or check.pdf or set(check.bills) != set(first.bills):
+            return None, None
+        target, key = learned_control(page, check, first)
+        report = check.report["controlli"]
+        signature = tuple(sorted(report.items()))
+        repeats = repeats + 1 if signature == previous else 1
+        previous = signature
+        report["letture_stabili"] = repeats
+        if target is not None:
+            if repeats >= 3:
+                return target, key
+            target.dispose()
+        page.wait_for_timeout(500)
+    return None, None
+
+
+def watch_click(page, check):
+    stats = check.report["dopo_clic"] = dict(popup=0, richieste_pdf=0, fallite_pdf=0)
+    def is_document(request):
+        if request.method != "POST" or not official(request.url):
+            return False
+        try:
+            return (body_object({"text": request.post_data}) or {}).get("method") == PDF
+        except Exception:
+            return False
+
+    def track(tab):
+        def requested(req):
+            if is_document(req):
+                stats["richieste_pdf"] += 1
+        def failed(req):
+            if is_document(req):
+                stats["fallite_pdf"] += 1
+        tab.on("request", requested)
+        tab.on("requestfailed", failed)
+
+    def popup(tab):
+        stats["popup"] += 1
+        track(tab)
+        tab.on("download", check.downloaded)
+        def document(response):
+            if is_document(response.request):
+                check.response(response)
+        tab.on("response", document)
+    track(page)
+    page.on("popup", popup)
+    return stats
+
+
 def automatic_invoice(page, check, first, history_url):
     page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
     wait_for_data(page, check, lambda: check.schema, 25)
@@ -672,15 +754,14 @@ def automatic_invoice(page, check, first, history_url):
             or set(check.bills) != set(first.bills)):
         return "storico_diverso"
     check.report["storico_coincidente"] = True
-    target = None
-    for _ in range(10):
-        if first.sample:
-            target, expected_key = learned_control(page, check, first)
-        else:
+    if first.sample:
+        target, expected_key = stable_control(page, check, first)
+    else:
+        for _ in range(10):
             target, expected_key = invoice_control(page, check)
-        if target is not None:
-            break
-        page.wait_for_timeout(500)
+            if target is not None:
+                break
+            page.wait_for_timeout(500)
     if target is None:
         return "comando_non_univoco_o_cambiato" if first.sample else "comando_fattura_non_trovato"
     if not official(page.url):
@@ -688,10 +769,24 @@ def automatic_invoice(page, check, first, history_url):
     check.drain()
     if check.pdf or set(check.bills) != set(first.bills):
         return "associazione_cambiata"
-    target.click(timeout=10000)
+    options = {}
+    if first.sample and first.sample.get("point"):
+        target.scroll_into_view_if_needed(timeout=5000)
+        position = target.evaluate(POSITION, first.sample["point"])
+        if not position:
+            return "punto_clic_non_corrispondente"
+        options["position"] = position
+    stats = watch_click(page, check)
+    stats["posizione_appresa"] = bool(options)
+    target.click(timeout=10000, **options)
     if not wait_for_data(page, check, lambda: check.pdf, 25):
         check.inspect_download()
-        return "pdf_non_verificato"
+        stats["download"] = check.counts["download"]
+        if PDF in check.report["http"]:
+            return "risposta_pdf_non_verificata"
+        if stats["richieste_pdf"]:
+            return "richiesta_pdf_senza_risposta"
+        return "nessuna_richiesta_pdf_osservata"
     if session_result(first, check) != "stesse_forniture" or set(check.bills) != set(first.bills):
         return "associazione_cambiata"
     if expected_key is not None and check.pdf_key != expected_key:
@@ -718,6 +813,7 @@ def sync_test(pw, profile, executable, learn=False):
                                   "forniture": check.report["forniture"], "righe": check.report["righe"],
                                   "fase": check.report.get("fase"), "accesso": check.report.get("accesso"),
                                   "controlli": check.report.get("controlli"),
+                                  "dopo_clic": check.report.get("dopo_clic"),
                                   "file_browser": check.report.get("file_browser")}, indent=2))
                 return 0 if outcome == "pdf_verificato_senza_login" else 2
             page.bring_to_front()
