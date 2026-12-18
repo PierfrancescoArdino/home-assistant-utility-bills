@@ -139,11 +139,11 @@ class TestIndependentProbe(IsolatedAsyncioTestCase):
     async def test_cookie_scope_and_expiry(self):
         jar = probe.local_cookie_jar([
             self.cookie("root", ".aqp.it"),
-            self.cookie("path", path="/webruntime"),
+            self.cookie("scoped", path="/webruntime"),
             self.cookie("expired", expiry=1),
             self.cookie("external", domain="other.invalid"),
         ])
-        self.assertEqual(set(jar.filter_cookies(probe.URL(portal.ENDPOINT))), {"root", "path"})
+        self.assertEqual(set(jar.filter_cookies(probe.URL(portal.ENDPOINT))), {"root", "scoped"})
         self.assertEqual(set(jar.filter_cookies(probe.URL(portal.SESSION_ENDPOINT))), {"root"})
         self.assertFalse(jar.filter_cookies(probe.URL("https://other.aqp.it/")))
         self.assertFalse(jar.filter_cookies(probe.URL("http://my.aqp.it/")))
