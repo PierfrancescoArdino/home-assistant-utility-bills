@@ -245,3 +245,83 @@ class Lifecycle(IsolatedAsyncioTestCase):
         self.assertEqual(again["last_success"], "prior")
         await c.poll(sid, source)
         self.assertNotIn("auth_reason", c.db["source_health"][sid])
+
+    async def test_native_scope_restart_and_expiry(self):
+        import json
+        n = importlib.import_module("_aqp_coordinator.aqp_native")
+        classes = {k: "@udd/demo" for k in (n.SUPPLIES, n.HISTORY, n.PDF)}
+        values = dict(mapping=json.dumps(dict(accounts=["fake"], classes=classes)),
+                      session="fake-session-string", csrf="fake-csrf")
+        secret = n.credentials(values)
+        with self.assertRaises(ValueError):
+            n.credentials(dict(values, session="bad\r\nheader: bad"))
+        c, store = self.c, AsyncMock()
+        c.aqp_native_store = Mock(return_value=store)
+        store.async_load.return_value = None
+        choices = {"water": self.aqp.Supply("00123", None)}
+        with self.assertRaises(ValueError):
+            await c.configure_native(secret, choices, ["water"], False)
+        store.async_save.assert_not_awaited()
+        await c.configure_native(secret, choices, ["water"], True)
+        self.assertNotIn("fake-", repr(c.db))
+        store.async_load.return_value = store.async_save.await_args.args[0]
+        source = c.db["sources"][n.SOURCE]
+        async def poll():
+            await c.poll(n.SOURCE, source)
+            return c.db["source_health"][n.SOURCE]["state"]
+        with patch.object(n, "_session_remaining", new_callable=AsyncMock) as timer, \
+                patch.object(n.Access, "_read_once", new_callable=AsyncMock) as read:
+            timer.return_value = 7100
+            supplies = [{"AQP_Numero_Contratto__c": "00123", "Account": {
+                "Parent": {"Id": "owner", "AQP_Business_Partner__c": "BP"},
+                "AQP_Conto_Contrattuale__c": "CA"}}]
+            read.side_effect = [supplies, {"response": [{"T_EC_ITEMS": []}]}]
+            self.assertEqual(await poll(), "ok")
+            self.assertFalse(c.portal_clients)
+            c.db["supplies"]["water"]["contract_id"] = "999"
+            self.assertEqual(await poll(), "error")
+            timer.assert_awaited_once()
+            c.db["supplies"]["water"]["contract_id"] = "00123"
+            timer.side_effect = OSError("transient")
+            self.assertEqual(await poll(), "error")
+            store.async_save.assert_awaited_once()
+            timer.side_effect = n.ReauthenticationRequired()
+            self.assertEqual(await poll(), "auth_required")
+            store.async_load.return_value = store.async_save.await_args.args[0]
+            self.assertEqual(set(store.async_load.return_value), {"accounts", "classes"})
+            self.assertEqual(await poll(), "auth_required")
+            self.notice.async_create.assert_called_once()
+            self.assertEqual(timer.await_count, 3)
+        await c.configure_native(None)
+        store.async_remove.assert_awaited_once()
+        self.assertIn("old", c.db["invoices"])
+
+    async def test_native_renewal_must_be_confirmed(self):
+        n = importlib.import_module("_aqp_coordinator.aqp_native")
+        secret = dict(accounts=["fake"], classes={}, session="fake", csrf="fake", maintain=True)
+        for times, success in [([3000, 7100, 7099], True), ([3000, 7100, 2999], False)]:
+            with patch.object(n, "_session_remaining", side_effect=times) as timer, \
+                    patch.object(n.Access, "_read_once", return_value=True):
+                async with n.client(secret).access as access:
+                    if success:
+                        self.assertTrue(await access.check_authenticated())
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            await access.check_authenticated()
+                self.assertEqual(timer.await_count, 3)
+                self.assertTrue(timer.await_args_list[1].kwargs["renew"])
+                self.assertTrue(timer.await_args.args[0].closed)
+
+    async def test_native_mapping_ignores_headers_and_rejects_mixed_accounts(self):
+        import json
+        from tools.aqp_mapping import mapping, METHODS
+        def entry(method, account):
+            body = dict(method=method, classname="@udd/demo", params={"accountId": [account]})
+            return dict(request=dict(method="POST", url=self.aqp.ENDPOINT,
+                headers=[dict(name="Cookie", value="never-copy")],
+                postData=dict(text=json.dumps(body))), response={"status": 200})
+        entries = [entry(k, "example") for k in METHODS]
+        self.assertEqual(mapping(entries), dict(accounts=["example"],
+            classes={k: "@udd/demo" for k in METHODS}))
+        with self.assertRaises(ValueError):
+            mapping(entries + [entry(METHODS[0], "other")])

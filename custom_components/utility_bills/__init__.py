@@ -148,3 +148,9 @@ async def async_unload_entry(hass, entry):
     for service in ('get_statement','set_supplier_payment','review_bill','set_reimbursement','sync','retry_failed','assign_supply','set_invoice_share','archive_bill','unarchive_bill','remove_bill','restore_bill'):
         hass.services.async_remove(DOMAIN,service)
     return True
+
+
+async def async_remove_entry(hass, entry):
+    if entry.data.get("kind") != "drive":
+        from homeassistant.helpers.storage import Store
+        await Store(hass, 1, "utility_bills." + entry.entry_id + ".aqp_native", private=True).async_remove()

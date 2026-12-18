@@ -264,7 +264,7 @@
       },
       "aqp_select": {
         "title": "Select MyAQP supplies",
-        "description": "Clear all selections to pause syncing. {missing} supplies have no active local match. Add or enable the matching water supply to include them.",
+        "description": "Select at least one supply for the direct portal. {missing} supplies have no active local match.",
         "data": {
           "supplies": "Supplies to sync",
           "history": "Include selected closed or unknown-status supplies"
@@ -272,13 +272,15 @@
       },
       "aqp_home": {
         "title": "MyAQP · Water",
-        "description": "Manage contracts and shares here. To import a water bill, open the Bills card and choose MyAQP → Add PDF. Local checks only read saved documents.",
+        "description": "Add a water supply and connect the direct portal. Alternatively configure IMAP from the main menu.",
         "menu_options": {
           "aqp_local": "Check saved PDFs",
           "aqp_edit": "Edit supply and shares",
           "aqp_add": "Add a water supply",
           "aqp_account": "Choose portal supplies",
-          "aqp_http": "Local HTTP sync"
+          "aqp_http": "Local HTTP sync",
+          "aqp_native": "Direct portal · connect or renew",
+          "aqp_disconnect": "Disconnect direct portal"
         }
       },
       "aqp_edit": {
@@ -347,6 +349,23 @@
           "confirm": "Confirm selection even if contract status is unknown",
           "pause": "Pause all supplies"
         }
+      },
+      "aqp_native": {
+        "title": "Direct portal · connect or renew",
+        "description": "Sign in to MyAQP in your browser. Enter only your own session over a secure connection. The JSON mapping is needed on first setup. Home Assistant keeps the session in private storage and polls every 15 minutes. Sign in again on expiry.",
+        "data": {
+          "mapping": "Billing mapping JSON",
+          "session": "MyAQP session (sid)",
+          "csrf": "CSRF-Token",
+          "maintain": "Request and verify renewal before expiry"
+        }
+      },
+      "aqp_disconnect": {
+        "title": "Disconnect direct portal",
+        "description": "Remove the local session and keep imported bills.",
+        "data": {
+          "confirm": "Confirm"
+        }
       }
     },
     "error": {
@@ -365,7 +384,10 @@
       "edison_range": "Enter a name and a date within the last ten years, up to today.",
       "edison_pair": "Renewal needs both the client ID and refresh token.",
       "edison_saved_expired": "Saved access is invalid. Reopen this account and select Update credentials.",
-      "confirm_selection": "Check the box to save and start syncing."
+      "confirm_selection": "Check the box to save and start syncing.",
+      "aqp_expired": "Access denied or expired. Sign in again.",
+      "aqp_mapping": "Check the mapping, fields and portal response.",
+      "aqp_network": "Session check failed. Try again later."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",

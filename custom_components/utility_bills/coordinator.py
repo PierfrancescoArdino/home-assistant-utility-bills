@@ -303,6 +303,63 @@ class BillsCoordinator(DataUpdateCoordinator):
                     self.portal_clients.pop(sid)
                     await client.access.close()
 
+    def aqp_native_store(self):
+        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + ".aqp_native", private=True)
+
+    async def configure_native(self, secret, choices=None, selected=(), history=False):
+        from .aqp_native import SOURCE
+        from .aqp_setup import selected_contracts
+
+        async with self.sync_lock, self.lock:
+            updated = deepcopy(self.db)
+            store = self.aqp_native_store()
+            previous = await store.async_load()
+            if secret is None:
+                updated["sources"].pop(SOURCE, None)
+                updated["source_health"].pop(SOURCE, None)
+                await store.async_remove()
+            else:
+                contracts = selected_contracts(self.db, choices, selected, history)
+                secret = dict(secret, contracts=sorted(contracts))
+                updated["sources"][SOURCE] = dict(kind="portal", provider="aqp",
+                    name="MyAQP HTTP", active=True, selected=list(selected))
+                health = updated["source_health"].setdefault(SOURCE, {})
+                health.update(state="not_checked", auth_notice=False)
+                await store.async_save(secret)
+            try:
+                await self.commit(updated)
+            except Exception:
+                if previous is None:
+                    await store.async_remove()
+                else:
+                    await store.async_save(previous)
+                raise
+            self._aqp_notice(SOURCE, False)
+
+    async def _poll_native(self, source):
+        from .aqp_native import SOURCE, client
+        from .supplies import find_supply
+
+        store = self.aqp_native_store()
+        secret = await store.async_load()
+        if not secret or not secret.get("session"):
+            return "auth_required"
+        contracts = secret["contracts"]
+        linked = {find_supply(self.db["supplies"], dict(provider="aqp", utility="water",
+                                                       contract_id=k)) for k in contracts}
+        if not contracts or None in linked or linked != set(source["selected"]):
+            raise ValueError("MyAQP supply changed")
+        portal = client(secret, contracts)
+        try:
+            async with portal.access, asyncio.timeout(120):
+                async for uid, record, pdf in portals.pull(
+                        portal, get_seen(self.db, SOURCE), isolate_invalid=True):
+                    await self._receive(SOURCE, source, uid, record, pdf)
+        except portals.ReauthenticationRequired:
+            await store.async_save({k: secret[k] for k in ("accounts", "classes")})
+            return "auth_required"
+        return "ok"
+
     def edison_store(self, sid):
         return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
 
@@ -368,7 +425,12 @@ class BillsCoordinator(DataUpdateCoordinator):
         now = datetime.now(timezone.utc).isoformat()
         state = "ok"
         auth_reason = None
-        if source.get("kind") == "aqp_http":
+        if sid == "aqp_native" and source.get("provider") == "aqp":
+            try:
+                state = await self._poll_native(source)
+            except Exception:
+                state = "error"
+        elif source.get("kind") == "aqp_http":
             try:
                 state = await self._poll_aqp_http(sid, source)
             except Exception:

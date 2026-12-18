@@ -264,7 +264,7 @@
       },
       "aqp_select": {
         "title": "Seleziona forniture MyAQP",
-        "description": "Deseleziona tutto per sospendere la sincronizzazione. {missing} forniture non hanno una corrispondenza locale attiva. Per includerle aggiungi o attiva la fornitura acqua corrispondente.",
+        "description": "Seleziona almeno una fornitura per il portale diretto. {missing} forniture non hanno una corrispondenza locale attiva.",
         "data": {
           "supplies": "Forniture da sincronizzare",
           "history": "Confermo anche le forniture selezionate cessate o con stato ignoto"
@@ -272,13 +272,15 @@
       },
       "aqp_home": {
         "title": "MyAQP · Acqua",
-        "description": "Qui gestisci contratti e quote. Per importare una bolletta apri la card Bollette e scegli MyAQP → Aggiungi PDF. La verifica locale legge solo i file già salvati.",
+        "description": "Aggiungi la fornitura acqua e collega il portale diretto. In alternativa configura la posta IMAP dal menu principale.",
         "menu_options": {
           "aqp_local": "Verifica i PDF salvati",
           "aqp_edit": "Modifica fornitura e quote",
           "aqp_add": "Aggiungi fornitura acqua",
           "aqp_account": "Scegli le forniture del portale",
-          "aqp_http": "Sincronizzazione HTTP locale"
+          "aqp_http": "Sincronizzazione HTTP locale",
+          "aqp_native": "Portale diretto · collega o rinnova",
+          "aqp_disconnect": "Scollega portale diretto"
         }
       },
       "aqp_edit": {
@@ -347,6 +349,23 @@
           "confirm": "Confermo i contratti selezionati anche se lo stato è sconosciuto",
           "pause": "Sospendi tutte le forniture"
         }
+      },
+      "aqp_native": {
+        "title": "Portale diretto · collega o rinnova",
+        "description": "Accedi a MyAQP nel tuo browser. Inserisci solo la tua sessione tramite una connessione sicura. La mappa JSON serve al primo accesso. Home Assistant salva la sessione nel suo archivio privato e controlla le forniture ogni 15 minuti. Una sessione scaduta richiede un nuovo accesso.",
+        "data": {
+          "mapping": "Mappa JSON delle operazioni",
+          "session": "Sessione MyAQP (sid)",
+          "csrf": "CSRF-Token",
+          "maintain": "Richiedi e verifica il rinnovo prima della scadenza"
+        }
+      },
+      "aqp_disconnect": {
+        "title": "Scollega portale diretto",
+        "description": "Elimina la sessione locale e conserva le fatture importate.",
+        "data": {
+          "confirm": "Confermo"
+        }
       }
     },
     "error": {
@@ -365,7 +384,10 @@
       "edison_range": "Inserisci un nome e una data negli ultimi dieci anni, fino a oggi.",
       "edison_pair": "Per il rinnovo servono sia il client ID sia il refresh token.",
       "edison_saved_expired": "Accesso salvato non valido. Riapri l’account e scegli Aggiorna le credenziali.",
-      "confirm_selection": "Seleziona la casella per salvare e avviare la sincronizzazione."
+      "confirm_selection": "Seleziona la casella per salvare e avviare la sincronizzazione.",
+      "aqp_expired": "Accesso rifiutato o scaduto. Accedi nuovamente.",
+      "aqp_mapping": "Controlla la mappa, i campi e la risposta del portale.",
+      "aqp_network": "Verifica della sessione non riuscita. Riprova più tardi."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",

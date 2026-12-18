@@ -126,6 +126,15 @@ async def smoke():
             sid = data["supplies"][0]["id"]
             assert data["supplies"][0]["provider"] == "aqp"
             assert (await ws("utility_bills/aqp_check", supply_id=sid))["missing"] == "1"
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "aqp_home"})
+            form = await post(resource, {"next_step_id": "aqp_native"})
+            assert form["step_id"] == "aqp_native"
+            form = await post(resource, {"mapping": "{}", "session": "masked-session", "csrf": "masked-csrf"})
+            assert form["errors"]["base"] == "aqp_mapping" and "masked-" not in str(form)
+            async with session.delete(URL + resource) as response:
+                assert response.status in (200, 204)
             # Exercise the MyAQP bridge with a synthetic connection, no external traffic.
             import hashlib
             import json

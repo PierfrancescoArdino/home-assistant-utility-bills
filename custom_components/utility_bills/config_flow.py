@@ -108,7 +108,9 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         from .aqp_setup import local_supplies
 
         c = self.coordinator
-        options = ["aqp_http"]
+        options = ["aqp_native", "aqp_http"]
+        if "aqp_native" in c.db["sources"]:
+            options.append("aqp_disconnect")
         if any(s.get("provider") == "aqp" and k in c.portal_clients
                for k, s in c.db["sources"].items()):
             options.append("aqp_account")
@@ -116,6 +118,48 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             options.extend(["aqp_local", "aqp_edit"])
         options.append("aqp_add")
         return self.async_show_menu(step_id="aqp_home", menu_options=options)
+
+    async def async_step_aqp_native(self, user_input=None):
+        from . import aqp_native as native
+        from .aqp_setup import available, local_supplies
+        from .portals import ReauthenticationRequired
+
+        c = self.coordinator
+        if not local_supplies(c.db):
+            return self.async_abort(reason="aqp_no_supply")
+        previous = await c.aqp_native_store().async_load()
+        errors = {}
+        if user_input is not None:
+            try:
+                secret = native.credentials(user_input, previous)
+                rows = await native.discover(secret)
+                choices = available(c.db, rows)
+            except ReauthenticationRequired:
+                errors["base"] = "aqp_expired"
+            except (ValueError, KeyError, TypeError):
+                errors["base"] = "aqp_mapping"
+            except Exception:
+                errors["base"] = "aqp_network"
+            else:
+                if not choices:
+                    return self.async_abort(reason="aqp_no_supply")
+                self._aqp_sid = native.SOURCE
+                self._native_secret = secret
+                self._aqp_choices = choices
+                self._aqp_missing = len(rows) - len(choices)
+                return await self.async_step_aqp_select()
+        hidden = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+        mapping = vol.Optional("mapping") if previous else vol.Required("mapping")
+        return self.async_show_form(step_id="aqp_native", errors=errors,
+            data_schema=vol.Schema({mapping: hidden, vol.Required("session"): hidden,
+                vol.Required("csrf"): hidden, vol.Optional("maintain", default=False): bool}))
+
+    async def async_step_aqp_disconnect(self, user_input=None):
+        if user_input and user_input.get("confirm"):
+            await self.coordinator.configure_native(None)
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="aqp_disconnect", data_schema=vol.Schema({
+            vol.Required("confirm", default=False): bool}))
 
     async def async_step_aqp_http(self, user_input=None):
         from . import aqp_manager as manager
@@ -246,8 +290,13 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         c = self.coordinator
         if user_input is not None:
             try:
-                await c.select_aqp(self._aqp_sid, self._aqp_client, self._aqp_choices,
-                                   user_input.get("supplies", []), user_input.get("history", False))
+                if self._aqp_sid == "aqp_native":
+                    await c.configure_native(self._native_secret, self._aqp_choices,
+                        user_input.get("supplies", []), user_input.get("history", False))
+                    self._native_secret = None
+                else:
+                    await c.select_aqp(self._aqp_sid, self._aqp_client, self._aqp_choices,
+                                       user_input.get("supplies", []), user_input.get("history", False))
             except ValueError:
                 errors["base"] = "aqp_changed"
             else:
