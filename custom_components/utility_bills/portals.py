@@ -73,12 +73,17 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         try:
             pdf = await client.download(bill, max_bytes=MAX_PDF)
         except DocumentUnavailable as exc:
-            # One missing original must not prevent processing later bills.
-            # Stop on service-wide failures, redirects, rate limits or repeated errors.
-            consecutive_failure_count += 1
-            if (not isolate_invalid or exc.status not in (404, 410, 422, 500)
-                    or consecutive_failure_count >= 2):
+            # A missing original (404/410) is document-specific, not evidence of
+            # an expired grant. Keep scanning within the existing per-cycle bound.
+            # Stop on systemic errors, redirects, rate limits or repeated 422/500.
+            if not isolate_invalid or exc.status not in (404, 410, 422, 500):
                 raise
+            if exc.status in (404, 410):
+                consecutive_failure_count = 0
+            else:
+                consecutive_failure_count += 1
+                if consecutive_failure_count >= 2:
+                    raise
             if first_failure is None:
                 first_failure = exc.status
             continue
