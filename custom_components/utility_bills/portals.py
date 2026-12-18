@@ -51,28 +51,44 @@ def bill_uid(provider, bill):
                         bill.document_id)).encode()).hexdigest()
 
 
-async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=False):
+async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=False, stats=None):
     """Yield validated records. Persist the UID only after committing its record.
 
     Scope seen to one portal account. The caller owns persistence and locking.
     No session material, download URLs or supplier payment state are imported.
     """
+    # Optional per-cycle diagnostic: fixed counters only, never provider data.
+    counts = dict(rows=0, already_seen=0, duplicate_rows=0, pdf_attempts=0,
+                  pdf_ok=0, pdf_http_errors={}, validation_errors=0, batch_limit=False)
+    if stats is not None:
+        stats.clear()
+        stats.update(counts)
+        counts = stats
     pending = set()
     first_failure = None
     consecutive_failure_count = 0
     async for bill in client.bills():
+        counts['rows'] += 1
         contract = normalize_contract(bill.contract)
         if not contract or not bill.number or not bill.document_id:
             raise ParseError("Missing portal identity")
         uid = bill_uid(client.provider, bill)
-        if uid in seen or uid in pending:
+        if uid in seen:
+            counts['already_seen'] += 1
+            continue
+        if uid in pending:
+            counts['duplicate_rows'] += 1
             continue
         if len(pending) >= limit:
+            counts['batch_limit'] = True
             break
         pending.add(uid)
+        counts['pdf_attempts'] += 1
         try:
             pdf = await client.download(bill, max_bytes=MAX_PDF)
         except DocumentUnavailable as exc:
+            status = str(exc.status)
+            counts['pdf_http_errors'][status] = counts['pdf_http_errors'].get(status, 0) + 1
             # A missing original (404/410) is document-specific, not evidence of
             # an expired grant. Keep scanning within the existing per-cycle bound.
             # Stop on systemic errors, redirects, rate limits or repeated 422/500.
@@ -90,12 +106,14 @@ async def pull(client: Portal, seen: set[str], *, limit=25, isolate_invalid=Fals
         consecutive_failure_count = 0
         if not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF:
             raise ParseError("Invalid portal PDF")
+        counts['pdf_ok'] += 1
         try:
             if client.provider == "edison" and hasattr(client, "validate"):
                 record = await asyncio.to_thread(client.validate, bill, pdf)
             else:
                 record = await asyncio.to_thread(validate_document, client.provider, bill, pdf)
         except ValueError:
+            counts['validation_errors'] += 1
             if not isolate_invalid:
                 raise
             yield uid, None, pdf
