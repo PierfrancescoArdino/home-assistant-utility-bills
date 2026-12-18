@@ -151,7 +151,8 @@ async def smoke():
             selection = await asyncio.to_thread(subprocess.check_output,
                 ["docker", "exec", "utility-ha", "cat", directory + "/selection.json"])
             assert json.loads(selection)["selected"] == [key]
-            assert any(row["id"] == "aqp_http" for row in (await ledger())["sources"])
+            portal_row = next(row for row in (await ledger())["sources"] if row["id"] == "aqp_http")
+            assert portal_row["supply_ids"] == [sid] and key not in str(portal_row)
             properties = [p["id"] for p in data["properties"]]
             await ws("utility_bills/rule", supply_id=sid, revision=0, data={"mode": "percent",
                 "effective": "2023-01-01", "members": [{"property_id": p, "weight": w, "recover": 100}

@@ -143,6 +143,8 @@ class UtilityBillsCard extends HTMLElement {
   sourceState(source){
     const state=source.active?source.health?.state:'off';
     return ({ok:this.tr('Sincronizzato','Synced'),not_checked:this.tr('Primo controllo in attesa','First check pending'),
+      waiting_selection:this.tr('Conferma le forniture','Confirm supplies'),waiting_worker:this.t('waiting_worker'),
+      syncing:this.tr('Sincronizzazione in corso','Syncing'),paused:this.tr('Connettore in pausa','Connector paused'),
       off:this.tr('In pausa','Paused'),auth_required:this.tr('Accesso richiesto','Sign in again'),
       error:this.tr('Controllo non riuscito','Check failed'),stale:this.t('stale'),check_layout:this.t('check_layout')})[state]||this.tr('In attesa','Pending');
   }
@@ -154,7 +156,7 @@ class UtilityBillsCard extends HTMLElement {
     let open;
     for(const id of ['edison','aqp']){
       const rows=r.supplies.filter(s=>s.provider===id&&this.visibleSupply(s));
-      const accounts=(r.sources||[]).filter(s=>s.kind==='portal'&&
+      const accounts=(r.sources||[]).filter(s=>['portal','aqp_http'].includes(s.kind)&&
         (s.provider===id||(!s.provider&&s.id?.startsWith(id+'_')))&&
         (!this.propertyId||!s.supply_ids?.length||s.supply_ids.some(k=>rows.some(row=>row.id===k))));
       if(!rows.length&&(!accounts.length||this.propertyId))continue;
@@ -210,6 +212,7 @@ class UtilityBillsCard extends HTMLElement {
           try{
             await this._hass.callService('utility_bills','sync',{source_id:account.id});
             await this.load();
+            if(account.kind==='aqp_http')this.message(this.tr('Controllo richiesto. Le nuove fatture appariranno al prossimo aggiornamento.','Check requested. New invoices will appear on the next update.'));
           }catch{this.message(this.tr('Controllo non riuscito. Riprova tra poco.','Check failed. Try again shortly.'),true);}
           finally{this.busy=false;sync.disabled=false;sync.textContent=this.t('sync');this.updatePager();}
         });

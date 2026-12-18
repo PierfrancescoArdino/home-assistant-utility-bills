@@ -20,10 +20,10 @@ def enrich_list(db, result, property_id):
     for summary in result["sources"]:
         source = db["sources"][summary["id"]]
         provider = source.get("provider")
-        if source.get("kind") != "portal" or provider not in ("edison", "aqp"):
+        if source.get("kind") not in ("portal", "aqp_http") or provider not in ("edison", "aqp"):
             continue
         summary["provider"] = provider
-        selected = source.get("selected", [])
+        selected = source.get("links", {}) if source.get("kind") == "aqp_http" else source.get("selected", [])
         ids = set()
         for item in selected:
             if provider == "edison":
