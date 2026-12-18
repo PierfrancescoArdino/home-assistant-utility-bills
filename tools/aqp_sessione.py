@@ -819,6 +819,27 @@ CARD = r"""({numbers, wanted, opener=null, clicked=null}) => {
             path.push(p);
         return path;
     }
+    // The portal already renders a dedicated download anchor in the closed
+    // invoice card. Use its component boundary, never the first list index.
+    if (!clicked && !downloads.length && hidden.length===1) {
+        const link = hidden[0][0];
+        const ancestors = chain(link);
+        const list = ancestors.findIndex(p=>p.localName==='c-a-q-p_-p-c_selectable-card-list');
+        const panel = list>2 ? ancestors[list-2] : null;
+        const scope = ancestors.slice(0,list);
+        if (panel && link.localName==='a' &&
+            /^javascript:\s*void\s*\(\s*0\s*\)\s*;?$/i.test(clean(link.getAttribute('href'))) &&
+            !scope.some(p=>p.matches('label,button,[role=checkbox],[aria-disabled=true],[inert]')) &&
+            !/payment|paga ora|pay now|delete|elimina|modifica|annulla|revoca/i.test(
+              ['title','aria-label','data-action'].map(k=>link.getAttribute(k)||'').join(' '))) {
+            const ids = new Set((text(panel).match(/\d+/g)||[]).map(canon).filter(n=>known.includes(n)));
+            const ownTitles = headers.filter(([el])=>chain(el).includes(panel));
+            if (ids.size===1 && ids.has(known[row]) && ownTitles.length &&
+                ownTitles.every(([,id])=>id===row)) {
+                return {node:link,info:{...info,action:'link_dettagli'}};
+            }
+        }
+    }
     const visible = titles.map(([el])=>el).filter(el=>!folded(el));
     info.visibili = visible.length;
     let choices = visible.filter(el=>!visible.some(other=>other!==el && chain(other).includes(el)));
@@ -939,6 +960,8 @@ def learn_opener(page, first):
     keys = list(first.bills)
     args = {"numbers": [n for _, n in keys], "wanted": -1}
     info = page.evaluate("a=>("+CARD+")(a).info", args)
+    if info["action"] == "link_dettagli":
+        return "link_gia_identificato"
     if info["row"] < 0 or info["action"] != "espandi":
         return "serve_prima_fattura_chiusa"
     args["wanted"] = info["row"]
@@ -997,7 +1020,7 @@ def card_control(page, check, first):
                                                  titoli_locali=info.get("locali"),
                                                  comandi_apertura=info.get("comandi"),
                                              azione=action, espansione_eseguita=expanded)
-                node = result.get_property("node").as_element() if action in ("espandi", "scarica") else None
+                node = result.get_property("node").as_element() if action in ("espandi", "scarica", "link_dettagli") else None
             finally:
                 result.dispose()
             if row < 0:
@@ -1008,6 +1031,8 @@ def card_control(page, check, first):
             check.step = "verifica_comando"
             if not node or not node.is_visible() or not node.is_enabled():
                 continue
+            if action == "link_dettagli" and attempt < 3:
+                continue
             if action == "espandi" and (expanded or attempt < 3):
                 continue
             if not node.evaluate("(el,a) => (" + CARD + ")(a).node === el", args):
@@ -1017,7 +1042,7 @@ def card_control(page, check, first):
                 raise
             check.report["riletture"] = check.report.get("riletture", 0) + 1
             continue
-        if action == "scarica":
+        if action in ("scarica", "link_dettagli"):
             return node, keys[row]
         if action == "espandi":
             check.step = "apertura_dettagli"
@@ -1077,6 +1102,16 @@ def prepare_card_click(page, check, target, key):
     return False
 
 
+ACTIVATE_DOWNLOAD = r"""(el,args) => {
+    if (!el.isConnected || document.querySelector('dialog[open],[aria-modal=true]:not([hidden])'))
+        return false;
+    const verified = (CARD_SCAN)(args);
+    if (verified.node!==el || verified.info.action!=='link_dettagli') return false;
+    el.click();
+    return true;
+}""".replace("CARD_SCAN", CARD)
+
+
 def automatic_invoice(page, check, first, history_url):
     check.step = "apertura_portale"
     page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
@@ -1125,7 +1160,16 @@ def automatic_invoice(page, check, first, history_url):
     stats = watch_click(page, check)
     stats["posizione_appresa"] = bool(options)
     check.step = "clic_download"
-    target.click(timeout=10000, **options)
+    if check.report.get("controlli", {}).get("azione") == "link_dettagli":
+        check.step = "attivazione_link_dettagli"
+        keys = list(check.bills)
+        if expected_key not in keys or not official(page.url):
+            return "associazione_cambiata"
+        args = {"numbers": [n for _, n in keys], "wanted": keys.index(expected_key)}
+        if not target.evaluate(ACTIVATE_DOWNLOAD, args):
+            return "link_dettagli_non_confermato"
+    else:
+        target.click(timeout=10000, **options)
     check.step = "attesa_documento"
     if not wait_for_data(page, check, lambda: check.pdf, 25):
         check.inspect_download()
@@ -1232,7 +1276,7 @@ def run_sync_test(pw, profile, executable, learn, automatic_check):
             if learn == "apertura":
                 outcome = learn_opener(page, first)
                 print(json.dumps({"apertura_manuale": outcome}), flush=True)
-                if outcome != "ok":
+                if outcome not in ("ok", "link_gia_identificato"):
                     return 1
             elif learn:
                 outcome = learn_control(page, first)

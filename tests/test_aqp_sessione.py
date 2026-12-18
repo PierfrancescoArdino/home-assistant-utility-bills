@@ -781,3 +781,61 @@ class ChromiumCards(TestCase):
                 self.assertEqual(page.evaluate("a=>("+session.CARD+")(a).reason", args), "piu_fatture")
             finally:
                 browser.close()
+
+    @patch("_aqp_local.portals.parse_pdf", return_value=RECORD)
+    def test_selectable_card_download_end_to_end(self, parse):
+        import os
+        executable = os.getenv("AQP_TEST_CHROMIUM")
+        if not executable:
+            self.skipTest("Set AQP_TEST_CHROMIUM for offline browser tests")
+        from playwright.sync_api import sync_playwright
+        operations = data()
+        def payload(i):
+            method, params, _ = operations[i]
+            return json.dumps(dict(method=method, params=params, classname="@udd/test",
+                                   isContinuation=method == PDF))
+        calls = []
+        def route(req):
+            if req.request.method == "POST":
+                method = req.request.post_data_json["method"]
+                calls.append(method)
+                result = next(value for name, _, value in operations if name == method)
+                req.fulfill(json={"returnValue":result})
+                return
+            idx = int(req.request.url.endswith("history"))
+            html = """<body><c-a-q-p_-p-c_selectable-card-list><div>
+              <div><div>Invoice Number: 0000600000</div><div>Due Date</div>
+              <div style="overflow:hidden;max-height:0"><div><div>
+              <div>Invoice Number 0000600000</div><div>Issue Date</div><div>Due Date</div>
+              <div>Residual amount to pay</div><div>Total Amount</div>
+              <div>Download Invoice <a href="javascript:void(0);">CLICK HERE</a></div>
+              </div></div></div></div>
+              <div>Invoice Number: 0000600001</div></div></c-a-q-p_-p-c_selectable-card-list>
+              <script>
+              function send(payload){fetch('/apex/test',{method:'POST',body:JSON.stringify(payload)})}
+              document.querySelector('a').onclick=()=>send(PDF_PAYLOAD);
+              send(START_PAYLOAD);
+              </script></body>""".replace("PDF_PAYLOAD",payload(2)).replace("START_PAYLOAD",payload(idx))
+            req.fulfill(content_type="text/html", body=html)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=executable, args=["--disable-gpu"])
+            try:
+                page = browser.new_page()
+                page.route("**/*",route)
+                first, check = session.Check(), session.Check()
+                send(first, operations[:2])
+                page.on("response",check.response)
+                outcome = session.automatic_invoice(page,check,first,session.PORTAL+"history")
+                self.assertEqual(outcome,"pdf_verificato_senza_login")
+                self.assertEqual(calls,[SUPPLIES,HISTORY,PDF])
+                self.assertEqual(check.report["controlli"]["azione"],"link_dettagli")
+                self.assertEqual(check.pdf_key,("00123","600000"))
+                link = page.query_selector("a")
+                args = dict(numbers=["600000","600001"],wanted=0)
+                link.evaluate("el=>el.parentElement.append(el.cloneNode(true))")
+                self.assertFalse(link.evaluate(session.ACTIVATE_DOWNLOAD,args))
+                link.evaluate("el=>{el.nextSibling.remove();el.parentElement.firstChild.data='Pay now'}")
+                self.assertFalse(link.evaluate(session.ACTIVATE_DOWNLOAD,args))
+                self.assertEqual(calls.count(PDF),1)
+            finally:
+                browser.close()
