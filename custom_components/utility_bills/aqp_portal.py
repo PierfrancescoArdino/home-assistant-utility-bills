@@ -17,7 +17,7 @@ import aiohttp
 
 from .intake import MAX_PDF
 from .parsers import ParseError
-from .portals import ReauthenticationRequired, RemoteBill
+from .portals import DocumentContentUnavailable, ReauthenticationRequired, RemoteBill
 from .supplies import normalize_contract
 
 ENDPOINT = "https://my.aqp.it/webruntime/api/apex/execute"
@@ -317,7 +317,7 @@ def _document(result, limit):
                 raise ParseError("Invalid MyAQP document encoding") from None
     if (not found or len(found) > limit or not found.startswith(b"%PDF-")
             or not found.rstrip().endswith(b"%%EOF")):
-        raise ParseError("Missing or incomplete MyAQP PDF")
+        raise DocumentContentUnavailable("Missing or incomplete MyAQP PDF")
     return found
 
 
