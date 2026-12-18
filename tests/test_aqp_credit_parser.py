@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys
 import types
-from unittest import TestCase
+from unittest import TestCase, IsolatedAsyncioTestCase
 
 package = types.ModuleType("_aqp_credit_parser_test")
 package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components/utility_bills")]
@@ -78,3 +78,28 @@ class Diagnostics(TestCase):
                          "pdf_invalid_or_unavailable")
         self.assertEqual(sync_failure(TimeoutError("private"), {}), "scan_timeout")
         self.assertEqual(sync_failure(RuntimeError("private"), {}), "portal_invalid_or_storage")
+
+
+class MissingOriginal(IsolatedAsyncioTestCase):
+    async def test_missing_original_does_not_hide_later_invoice(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from _aqp_credit_parser_test import portals
+        rows = [portals.RemoteBill("123456", "water", str(i), str(i)) for i in range(2)]
+        async def bills():
+            for row in rows:
+                yield row
+        pdf = b"%PDF-1.4"
+        error = portals.DocumentContentUnavailable("Missing or incomplete MyAQP PDF")
+        client = SimpleNamespace(provider="aqp", bills=bills,
+                                 download=AsyncMock(side_effect=[error, pdf]))
+        stats, results = {}, []
+        with patch.object(portals, "validate_document", return_value={"provider": "aqp"}):
+            with self.assertRaises(portals.DocumentContentUnavailable):
+                async for item in portals.pull(client, set(), isolate_invalid=True, stats=stats):
+                    results.append(item)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0][0], portals.bill_uid("aqp", rows[1]))
+        self.assertEqual(stats["pdf_missing"], 1)
+        self.assertEqual(stats["pdf_ok"], 1)
+        self.assertEqual(stats["pdf_attempts"], 2)
