@@ -201,3 +201,43 @@ class TestIndependentProbe(IsolatedAsyncioTestCase):
     async def test_denial_never_reads_or_renews(self):
         report = await self.check_case(rejected=True, renew=True)
         self.assertFalse(report["sessione_indipendente"])
+
+
+class TestInvoiceProbe(IsolatedAsyncioTestCase):
+    def schema_and_selection(self):
+        schema = supplies_schema()
+        schema.supplies([{"AQP_Numero_Contratto__c": "123", "Account": {
+            "ParentId": "owner", "Parent": {"Id": "owner", "AQP_Business_Partner__c": "bp"},
+            "AQP_Conto_Contrattuale__c": "ca"}}])
+        schema.classes.update({probe.HISTORY: "@udd/history", probe.PDF: "@udd/pdf"})
+        history = schema.bills_request("123", None)
+        response = {"response": [{"T_EC_ITEMS": [{"XBLNR": "456"}]}]}
+        bills, _ = schema.page(response)
+        document = schema.document_request(bills[0])
+        return schema, history, document, response
+
+    async def test_only_selected_pdf_validated(self):
+        schema, history, document, response = self.schema_and_selection()
+        access = AsyncMock()
+        access.read.return_value = response
+        report = {}
+        with patch.object(portal.MyAQP, "download", new_callable=AsyncMock) as download, \
+                patch.object(probe, "validate_document") as validate:
+            download.return_value = b"synthetic PDF"
+            await probe.verify_invoice(access, schema, (history, document), report)
+            access.read.assert_awaited_once_with(history, portal.LIST_LIMIT)
+            download.assert_awaited_once()
+            bill = download.call_args.args[0]
+            self.assertEqual((bill.contract, bill.number), ("123", "456"))
+            validate.assert_called_once_with("aqp", bill, b"synthetic PDF")
+        self.assertEqual(report, {"righe": 1, "pdf_verificati": 1})
+
+    async def test_mismatch_stops_before_pdf(self):
+        schema, history, document, response = self.schema_and_selection()
+        document["params"]["recordId"] = "different"
+        access = AsyncMock()
+        access.read.return_value = response
+        with patch.object(portal.MyAQP, "download", new_callable=AsyncMock) as download:
+            with self.assertRaises(portal.ParseError):
+                await probe.verify_invoice(access, schema, (history, document), {})
+            download.assert_not_awaited()
