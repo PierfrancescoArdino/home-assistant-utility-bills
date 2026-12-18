@@ -645,3 +645,50 @@ class ChromiumCards(TestCase):
                     page.close()
             finally:
                 browser.close()
+
+    def test_four_titles_and_one_clipped_download(self):
+        import os
+        executable = os.getenv("AQP_TEST_CHROMIUM")
+        if not executable:
+            self.skipTest("Set AQP_TEST_CHROMIUM for offline browser tests")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=executable, args=["--disable-gpu"])
+            try:
+                page = browser.new_page()
+                html = """<body>
+                    <aside><strong>Invoice Number: 0000600000</strong></aside>
+                    <article>
+                    <div id="summary" onclick="document.querySelector('section').style.maxHeight='500px'">
+                        <strong>Invoice Number: 0000600000</strong><span>Due Date: 31/12/2026</span>
+                    </div>
+                    <section style="max-height:0;overflow:hidden">
+                        <strong>Invoice Number: 0000600000</strong>
+                        <input type=checkbox>Additional details:
+                        <div>Download Invoice <a href="javascript:void(0);" onclick="window.downloads++">CLICK HERE</a></div>
+                    </section>
+                    </article>
+                    <aside><strong>Invoice Number: 0000600000</strong></aside>
+                    <script>window.downloads=0</script></body>"""
+                page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+                page.goto(session.PORTAL)
+                args = dict(numbers=["600000"],wanted=0)
+                info = page.evaluate("a=>("+session.CARD+")(a).info", args)
+                self.assertEqual((info["titoli"],info["nascosti"]), (4,1))
+                self.assertEqual(info["action"], "espandi")
+                check = session.Check()
+                check.bills = {("123","600000"): 1}
+                node, key = session.card_control(page, check, check)
+                self.assertTrue(check.report["controlli"]["espansione_eseguita"])
+                self.assertTrue(session.prepare_card_click(page, check, node, key))
+                node.click(timeout=2000)
+                self.assertEqual(page.evaluate("window.downloads"), 1)
+                self.assertFalse(page.locator("input").is_checked())
+                page.evaluate("""() => {
+                    document.querySelector('section').style.maxHeight='0';
+                    const title=document.querySelector('#summary');
+                    title.after(title.cloneNode(true));
+                }""")
+                self.assertEqual(page.evaluate("a=>("+session.CARD+")(a).info.action", args), "ambiguo")
+            finally:
+                browser.close()

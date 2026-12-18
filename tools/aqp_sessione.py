@@ -809,7 +809,51 @@ CARD = r"""({numbers, wanted}) => {
     const info = {titoli:titles.length, link_fattura:downloads.length,
                   nascosti:clipped.filter(x=>x[1]===row).length, row};
     if (downloads.length===1) return {node:downloads[0][0], info:{...info,action:'scarica'}};
-    if (!downloads.length && titles.length===1) return {node:titles[0][0], info:{...info,action:'espandi'}};
+    const hidden = clipped.filter(x=>x[1]===row);
+    // Follow the composed tree, including slotted content and shadow hosts.
+    function chain(el) {
+        const path = [];
+        for (let p=el; p && path.length<48 && !path.includes(p); p=p.assignedSlot || parent(p))
+            path.push(p);
+        return path;
+    }
+    const visible = titles.map(([el])=>el).filter(el=>!folded(el));
+    info.visibili = visible.length;
+    let choices = visible.filter(el=>!visible.some(other=>other!==el && chain(other).includes(el)));
+    if (hidden.length===1 && choices.length>1) {
+        const paths = choices.map(chain);
+        for (const ancestor of chain(hidden[0][0])) {
+            if (ancestor===document.body || ancestor===document.documentElement) break;
+            const local = choices.filter((el,i)=>paths[i].includes(ancestor));
+            if (local.length) {
+                choices = local;
+                break;
+            }
+        }
+    }
+    info.locali = choices.length;
+    // A title and its nested spans may all refer to the same toggle.
+    const toggles = new Set();
+    for (const el of choices) {
+        for (const p of chain(el)) {
+            if (p===document.body || p===document.documentElement ||
+                p.matches('article,li,tr,[role=row],form')) break;
+            if (p.matches('label,input,a[href],[role=checkbox],:disabled,[aria-disabled=true]') ||
+                (p.form && p.type==='submit')) break;
+            if (p.matches('[aria-expanded=false],summary,button,[role=button],[onclick]')) {
+                if (!p.querySelector('input,[role=checkbox],a[href]') &&
+                    !p.matches('[aria-expanded=true]') &&
+                    !/(?:payment|paga|elimina|remove|delete|annulla)/i.test(text(p)))
+                    toggles.add(p);
+                break;
+            }
+        }
+    }
+    info.comandi = toggles.size;
+    if (!downloads.length && hidden.length<=1 && choices.length) {
+        if (toggles.size===1) return {node:[...toggles][0], info:{...info,action:'espandi'}};
+        if (choices.length===1) return {node:choices[0], info:{...info,action:'espandi'}};
+    }
     return {node:null, info:{...info,action:row<0?'assente':'ambiguo'}};
 }"""
 
@@ -836,6 +880,9 @@ def card_control(page, check, first):
                 row, action = info["row"], info["action"]
                 check.report["controlli"] = dict(titoli=info["titoli"], link_fattura=info["link_fattura"],
                                                  link_nascosti=info.get("nascosti", 0),
+                                                 titoli_visibili=info.get("visibili"),
+                                                 titoli_locali=info.get("locali"),
+                                                 comandi_apertura=info.get("comandi"),
                                              azione=action, espansione_eseguita=expanded)
                 node = result.get_property("node").as_element() if action in ("espandi", "scarica") else None
             finally:
@@ -862,6 +909,10 @@ def card_control(page, check, first):
         if action == "espandi":
             check.step = "apertura_dettagli"
             node.evaluate("el => el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})")
+            page.wait_for_timeout(200)
+            if not node.evaluate("(el,a) => {const r=(" + CARD +
+                                 ")(a); return r.info.action==='espandi' && r.node===el}", args):
+                continue
             node.click(timeout=8000)
             expanded = True
     return None, None
