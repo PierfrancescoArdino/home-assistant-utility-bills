@@ -58,3 +58,14 @@ entro il 13/10/2023
         ):
             with self.assertRaises(ParseError):
                 aqp("", HEADER + text)
+
+
+class Diagnostics(TestCase):
+    def test_only_fixed_codes_are_public(self):
+        from _aqp_credit_parser_test.aqp_native import sync_failure
+        self.assertEqual(sync_failure(ParseError("Missing or incomplete MyAQP PDF"), {}),
+                         "pdf_missing_or_incomplete")
+        self.assertEqual(sync_failure(ParseError("private response"), {"pdf_attempts": 2, "pdf_ok": 1}),
+                         "pdf_invalid_or_unavailable")
+        self.assertEqual(sync_failure(TimeoutError("private"), {}), "scan_timeout")
+        self.assertEqual(sync_failure(RuntimeError("private"), {}), "portal_invalid_or_storage")
