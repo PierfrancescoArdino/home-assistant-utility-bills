@@ -1,11 +1,13 @@
 """Local MyAQP diagnostic with manual sign-in and read-only HTTP.
 
 Optional independent-client experiment is limited to the owner's newly authorized
-session, in memory, on the same origin. No HAR, disk state, or automatic login.
+session on the same origin. Optional one-shot state is encrypted locally.
+No HAR or automatic login.
 Only counts, booleans and fixed diagnostic codes are printed.
 """
 import argparse
 import asyncio
+import getpass
 import json
 from email.utils import formatdate
 from http.cookies import SimpleCookie
@@ -20,7 +22,13 @@ if __package__:
     from .aqp_test_locale import portal
 else:
     from aqp_test_locale import portal
-from _aqp_local.aqp_schema import BillingSchema, SUPPLIES
+from _aqp_local.aqp_schema import BillingSchema, SUPPLIES, HISTORY, PDF
+from _aqp_local.portals import validate_document
+from _aqp_local.supplies import normalize_contract
+if __package__:
+    from . import aqp_probe_store as store
+else:
+    import aqp_probe_store as store
 
 HOME = "https://my.aqp.it/"
 LOGIN = HOME + "login"
@@ -139,7 +147,33 @@ def local_cookie_jar(cookies):
     return jar
 
 
-async def independent_probe(cookies, csrf, schema, expected, *, renew, report):
+async def verify_invoice(access, schema, selection, report):
+    history, document = selection
+    contract = normalize_contract(history["params"]["numeroContratto"])
+    schema.classes[HISTORY] = history["classname"]
+    schema.classes[PDF] = document["classname"]
+    request = schema.bills_request(contract, None)
+    if any(history.get(key, False) != value for key, value in request.items()):
+        raise portal.ParseError("History selection mismatch")
+    bills, cursor = schema.page(await access.read(request, portal.LIST_LIMIT))
+    if cursor is not None:
+        raise portal.ParseError("Unexpected history cursor")
+    report["righe"] = len(bills)
+    matches = [bill for bill in bills if bill.number == str(document["params"]["fattura"])
+               and bill.contract == contract]
+    if len(matches) != 1:
+        raise portal.ParseError("Invoice selection mismatch")
+    bill = matches[0]
+    request = schema.document_request(bill)
+    if any(document.get(key, False) != value for key, value in request.items()):
+        raise portal.ParseError("Document selection mismatch")
+    client = portal.MyAQP(access, schema, [contract])
+    pdf = await client.download(bill, max_bytes=portal.MAX_PDF)
+    await asyncio.to_thread(validate_document, "aqp", bill, pdf)
+    report["pdf_verificati"] = 1
+
+
+async def independent_probe(cookies, csrf, schema, expected, *, renew, report, selection=None):
     """One local read-only experiment. Stop on rejection; never reauthenticate."""
     jar = local_cookie_jar(cookies)
     if not jar.filter_cookies(URL(portal.ENDPOINT)) or not csrf:
@@ -160,6 +194,9 @@ async def independent_probe(cookies, csrf, schema, expected, *, renew, report):
                 report["esito"] = "forniture_diverse"
                 return report
             report.update(forniture=len(supplies), stesse_forniture=True)
+            if selection is not None:
+                report["fase"] = "storico_pdf"
+                await verify_invoice(access, schema, selection, report)
             if renew:
                 before = await portal._session_remaining(session)
                 after = await portal._session_remaining(session, renew=True)
@@ -172,7 +209,7 @@ async def independent_probe(cookies, csrf, schema, expected, *, renew, report):
     return report
 
 
-def run(chromium, renew, wait_seconds, *, independent=False):
+def run(chromium, renew, wait_seconds, *, independent=False, pdf=False, save_state=None):
     from playwright.sync_api import sync_playwright
 
     report = {"esito": "accesso_non_verificato", "trasporto": "http_contesto_browser",
@@ -191,6 +228,16 @@ def run(chromium, renew, wait_seconds, *, independent=False):
                     return
                 try:
                     body = req.post_data_json
+                    if pdf and isinstance(body, dict) and body.get("method") in (HISTORY, PDF):
+                        method = body["method"]
+                        if method == HISTORY:
+                            observed.pop(PDF, None)
+                        if method == HISTORY or HISTORY in observed:
+                            # Only the fields used for billing comparisons, never login data.
+                            observed[method] = {k: body[k] for k in (
+                                "namespace", "classname", "method", "params",
+                                "isContinuation", "cacheable") if k in body}
+                        return
                     schema = supply_schema(body)
                     if schema is not None:
                         csrf = req.header_value("csrf-token")
@@ -221,10 +268,24 @@ def run(chromium, renew, wait_seconds, *, independent=False):
                 if not observed["schema"].records:
                     report["esito"] = "forniture_non_osservate"
                     return report
-                # Only this new interactive session; no disk or network log export.
+                original = dict(observed["schema"].records)
+                if pdf:
+                    print("Apri lo storico di un contratto e richiedi una sola fattura PDF.",
+                          flush=True)
+                    deadline = time.monotonic() + wait_seconds
+                    while PDF not in observed and time.monotonic() < deadline and not page.is_closed():
+                        page.wait_for_timeout(250)
+                    if HISTORY not in observed or PDF not in observed:
+                        report["esito"] = "fattura_non_osservata"
+                        return report
+                    probe(context.request, observed["csrf"], observed["schema"],
+                          renew=False, report=report)
+                    if observed["schema"].records != original:
+                        report["esito"] = "forniture_diverse"
+                        return report
                 pending = (context.cookies([portal.ENDPOINT, portal.SESSION_ENDPOINT]),
-                           observed["csrf"], observed["schema"],
-                           dict(observed["schema"].records))
+                           observed["csrf"], observed["schema"], original)
+                expires_at = time.time() + min(report["secondi_residui"], store.MAX_AGE)
             except portal.ReauthenticationRequired:
                 report["esito"] = "accesso_richiesto"
             except (ValueError, KeyError, TypeError):
@@ -237,11 +298,47 @@ def run(chromium, renew, wait_seconds, *, independent=False):
             browser.close()
 
     # No browser or Playwright context exists past this point.
+    selection = (observed[HISTORY], observed[PDF]) if pdf else None
+    if save_state is not None:
+        cookies, csrf, schema, expected = pending
+        phrase = getpass.getpass("Passphrase locale di almeno 12 caratteri (non quella MyAQP): ")
+        if phrase != getpass.getpass("Ripeti la passphrase locale: "):
+            raise ValueError("Passphrase mismatch")
+        if expires_at <= time.time():
+            raise ValueError("State expired")
+        state = dict(cookies=cookies, csrf=csrf, accounts=schema.accounts,
+                     classes=schema.classes, expected=expected, selection=selection,
+                     expires=expires_at)
+        store.save(save_state, state, phrase)
+        return {"esito": "stato_cifrato_pronto", "browser_chiuso": True,
+                "persistenza": "in_attesa_verifica", "sessione_indipendente": False}
     report = {"esito": "accesso_non_verificato", "trasporto": "aiohttp",
               "browser_chiuso": True, "sessione_indipendente": False,
               "persistenza": "non_testata", "csrf_presente": True}
     try:
-        return asyncio.run(independent_probe(*pending, renew=renew, report=report))
+        return asyncio.run(independent_probe(*pending, renew=renew, report=report,
+                                             selection=selection))
+    except portal.ReauthenticationRequired:
+        report["esito"] = "accesso_richiesto"
+    except (ValueError, KeyError, TypeError):
+        report["esito"] = "risposta_non_valida"
+    except (RuntimeError, aiohttp.ClientError, OSError, TimeoutError):
+        report["esito"] = "servizio_non_disponibile"
+    return report
+
+
+def resume(path, renew):
+    state = store.consume(path, getpass.getpass("Passphrase locale: "))
+    schema = BillingSchema(state["accounts"], state["classes"])
+    expected = {key: tuple(value) for key, value in state["expected"].items()}
+    report = {"esito": "accesso_non_verificato", "trasporto": "aiohttp",
+              "browser_chiuso": True, "sessione_indipendente": False,
+              "persistenza": "non_verificata", "csrf_presente": True}
+    try:
+        asyncio.run(independent_probe(state["cookies"], state["csrf"], schema, expected,
+                                      renew=renew, report=report, selection=state["selection"]))
+        if report["sessione_indipendente"]:
+            report["persistenza"] = "verificata_tra_processi"
     except portal.ReauthenticationRequired:
         report["esito"] = "accesso_richiesto"
     except (ValueError, KeyError, TypeError):
@@ -258,20 +355,33 @@ def main():
     parser.add_argument("--independent", action="store_true",
                         help="Esperimento locale aiohttp dopo la chiusura del browser; "
                              "usa solo se consentito dal portale")
+    parser.add_argument("--pdf", action="store_true", help="Verifica anche una fattura")
+    state_group = parser.add_mutually_exclusive_group()
+    state_group.add_argument("--save-state", help="File cifrato locale monouso, fuori dal repository")
+    state_group.add_argument("--resume-state", help="Consuma il file cifrato senza browser")
     parser.add_argument("--wait", type=int, default=180, help="Secondi per l'accesso manuale")
     args = parser.parse_args()
     if not 30 <= args.wait <= 600:
         parser.error("--wait deve essere tra 30 e 600 secondi")
+    if (args.pdf or args.save_state) and not args.independent:
+        parser.error("--pdf e --save-state richiedono --independent")
+    if args.resume_state and (args.chromium or args.independent or args.pdf):
+        parser.error("--resume-state si usa senza opzioni browser o --pdf")
+    if args.save_state and args.renew:
+        parser.error("Usa --renew nella seconda esecuzione")
     logging.disable(logging.CRITICAL)
     try:
-        report = run(args.chromium, args.renew, args.wait, independent=args.independent)
+        report = (resume(args.resume_state, args.renew) if args.resume_state else
+                  run(args.chromium, args.renew, args.wait, independent=args.independent,
+                      pdf=args.pdf, save_state=args.save_state))
     except ImportError:
-        parser.exit(1, "Installa Playwright nell'ambiente locale.\n")
+        parser.exit(1, "Installa le dipendenze locali (Playwright e cryptography per le rispettive opzioni).\n")
     except Exception:
         # Browser errors can contain private URLs, headers or session information.
         report = {"esito": "diagnostica_interrotta", "sessione_indipendente": False}
     print(json.dumps(report, indent=2), flush=True)
-    expected = ("http_verificato_con_aiohttp" if args.independent
+    expected = ("stato_cifrato_pronto" if args.save_state else
+                "http_verificato_con_aiohttp" if args.independent or args.resume_state
                 else "http_verificato_nel_contesto_browser")
     return int(report["esito"] != expected
                or (args.renew and not report.get("rinnovo_confermato")))
