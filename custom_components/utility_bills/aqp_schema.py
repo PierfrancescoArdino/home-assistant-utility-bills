@@ -33,7 +33,7 @@ class BillingSchema:
         cls = self.classes.get(method)
         if not isinstance(cls, str) or not cls.startswith("@udd/"):
             raise ParseError("Missing AQP class")
-        return dict(classname=cls, method=method, params=params,
+        return dict(namespace="", classname=cls, method=method, params=params,
                     isContinuation=method == PDF, cacheable=False)
 
     def supplies_request(self):

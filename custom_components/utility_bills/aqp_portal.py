@@ -20,6 +20,14 @@ from .supplies import normalize_contract
 
 ENDPOINT = "https://my.aqp.it/webruntime/api/apex/execute"
 LIST_LIMIT = 4_000_000
+LANGUAGES = frozenset({"it", "it_IT", "it-IT", "en", "en_US", "en-US", "en_GB", "en-GB"})
+
+
+def billing_query(language: str) -> dict[str, str]:
+    """Only for the authenticated billing client, never for login."""
+    if language not in LANGUAGES:
+        raise ValueError("Unsupported MyAQP language")
+    return {"language": language, "asGuest": "false"}
 
 
 @dataclass(frozen=True)
@@ -48,8 +56,10 @@ SessionFactory = Callable[[], Awaitable[aiohttp.ClientSession]]
 class Access:
     """One dedicated session per account, owned and closed by this client."""
 
-    def __init__(self, authorize: SessionFactory, *, renew: SessionFactory | None = None):
+    def __init__(self, authorize: SessionFactory, *, renew: SessionFactory | None = None,
+                 language: str | None = None):
         # The provider must explicitly support renewal and supply a fresh session.
+        self._query = billing_query(language) if language is not None else None
         self._renew = renew
         self.renewed = False
         self._authorize = authorize
@@ -102,7 +112,7 @@ class Access:
 
     async def _read_once(self, request, limit):
         async with self._session.post(
-            ENDPOINT, json=request, allow_redirects=False
+            ENDPOINT, params=self._query, json=request, allow_redirects=False
         ) as response:
             if response.status == 401:
                 raise _Expired()

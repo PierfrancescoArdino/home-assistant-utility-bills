@@ -30,7 +30,7 @@ def send(check, items, url=session.portal.ENDPOINT):
     for method, params, result in items:
         req = Mock(method="POST", url=url)
         req.post_data = json.dumps(dict(method=method, params=params, classname="@udd/test",
-                                        isContinuation=method == PDF))
+                                        namespace="", isContinuation=method == PDF))
         req.response.return_value.status = 200
         req.response.return_value.body.return_value = json.dumps({"returnValue": result}).encode()
         req.response.return_value.request = req
@@ -793,7 +793,7 @@ class ChromiumCards(TestCase):
         def payload(i):
             method, params, _ = operations[i]
             return json.dumps(dict(method=method, params=params, classname="@udd/test",
-                                   isContinuation=method == PDF))
+                                   namespace="", isContinuation=method == PDF))
         calls = []
         def route(req):
             if req.request.method == "POST":
@@ -846,7 +846,7 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         return [dict(request=dict(method="POST", url="https://my.aqp.it/private/apex/execute?q=secret",
                                   headers=[dict(name="Authorization", value="secret")],
                                   postData=dict(text=json.dumps(dict(method=m, params=p, classname=CLASSES[m],
-                                                                      isContinuation=m == PDF)))),
+                                                                      namespace="", isContinuation=m == PDF)))),
                      response=dict(status=200, content=dict(text=json.dumps(dict(returnValue=r)))))
                 for m, p, r in data()]
 
@@ -887,6 +887,8 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         status = 200
         async def handler(request):
             payload = await request.json()
+            self.assertEqual(payload["namespace"], "")
+            self.assertEqual(dict(request.query), {"language": "it", "asGuest": "false"})
             calls.append((payload["method"], payload["params"]))
             result = next(r for m, p, r in data() if m == payload["method"])
             return web.json_response({"returnValue": result}, status=status)
@@ -901,7 +903,7 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         binding = worker.digest("00123", schema.records["00123"])
         seen = [worker.digest("00123", str(n)) for n in range(600001, 600037)]
         config = dict(binding=binding, seen=seen)
-        async with TestServer(app) as server, worker.portal.Access(authorize) as access:
+        async with TestServer(app) as server, worker.portal.Access(authorize, language="it") as access:
             client = worker.portal.MyAQP(access, schema, ["00123"])
             with patch.object(worker.portal, "ENDPOINT", str(server.make_url("/execute"))):
                 result = await worker.sync_http(client, config)
@@ -937,7 +939,8 @@ class NativeHTTP(IsolatedAsyncioTestCase):
                                        privateName="private"))
         info, = worker.transport(entries, [1])
         self.assertEqual(info["query"], ["*", "language", "*", "language"])
-        self.assertEqual(info["extra"], [("namespace", "testo"), ("*", "testo")])
+        self.assertFalse(info["namespace_vuoto"])
+        self.assertEqual(info["extra"], [("*", "testo")])
         self.assertEqual(info["intestazioni"], ["x-csrf-token"])
         self.assertTrue(info["csrf_altro"])
         self.assertTrue(info["post_json"])
@@ -946,3 +949,17 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         req["url"] = "https://example.org/"
         with self.assertRaises(ValueError):
             worker.transport(entries, [1])
+
+    def test_native_query(self):
+        from tools import aqp_sync as worker
+        body = {"method": PDF, "classname": "@udd/test"}
+        query = [("asGuest", "false"), ("language", "en_US")]
+        self.assertTrue(worker.query_check(query, body)["query_completa"])
+        for extra in [("language", "it"), ("asGuest", "false"), ("private", "secret")]:
+            result = worker.query_check(query + [extra], body)
+            self.assertFalse(result["query_completa"])
+            self.assertNotIn("secret", json.dumps(result))
+        result = worker.query_check(query + [("private." + PDF, "")], body)
+        self.assertEqual(result["residui"], [["contiene_metodo", "vuoto"]])
+        with self.assertRaises(ValueError):
+            worker.portal.billing_query("it&private=secret")

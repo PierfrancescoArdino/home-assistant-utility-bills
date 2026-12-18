@@ -68,7 +68,13 @@ QUERY_KEYS = {"language", "lang", "locale", "asGuest", "guest", "version", "v",
               "aura.ApexAction.execute", "aura.ApexAction", "action", "method",
               "namespace", "classname", "cacheable", "isGuest", "app", "context",
               "site", "siteId", "networkId", "lwr", "r", "requestId", "a", "t", "_"}
-BODY_KEYS = {"namespace", "namespacePrefix", "isCacheable", "continuation",
+QUERY_KEYS.update({"htmlEncode", "isPreview", "isDraft", "isMobile", "isLwr", "isLWR",
+                   "isContinuation", "isCacheable", "isCSR", "isSSR", "isPublic",
+                   "cacheBust", "cache", "apexClass", "apexMethod", "className",
+                   "methodName", "formFactor", "appId", "aura", "aura.context",
+                   "apiVersion", "pageId", "site", "sitePrefix", "urlPrefix",
+                   "communityId", "time", "timestamp", "source", "debug", "format"})
+BODY_KEYS = {"namespacePrefix", "isCacheable", "continuation",
              "isContinuation", "cacheable", "isStorable", "isBackground",
              "isBatchable", "isCancellable", "isQueueable", "isReadOnly",
              "isGuest", "isAura", "isLwc", "isLWR", "isPortal", "isPublic",
@@ -91,6 +97,36 @@ def shape(value):
     return {str: "testo", list: "lista", dict: "oggetto"}.get(type(value), "numero")
 
 
+def query_check(query, body):
+    """Compare locally, emitting only finite classifications and protocol labels."""
+    languages = [value for key, value in query if key == "language"]
+    language = languages[0] if len(languages) == 1 and languages[0] in portal.LANGUAGES else None
+    guests = [value for key, value in query if key == "asGuest"]
+    method = body["method"]
+    cls = body.get("classname")
+    extras = []
+    for key, value in query:
+        if key in {"language", "asGuest"}:
+            continue
+        if key == method:
+            label = "nome_metodo"
+        elif key == cls:
+            label = "nome_classe"
+        elif method in key:
+            label = "contiene_metodo"
+        else:
+            label = key if key in QUERY_KEYS else "*"
+        kind = ("vuoto" if not value else "metodo" if value == method else
+                "classe" if value == cls else "contiene_metodo" if method in value else
+                "booleano" if value in ("true", "false") else
+                "numerico" if value.isdecimal() else "altro")
+        extras.append([label, kind])
+    return dict(lingua=language, asGuest_false=guests == ["false"],
+                query_completa=bool(language and sorted(query) ==
+                                    sorted(portal.billing_query(language).items())),
+                residui=extras)
+
+
 def transport(entries, indices):
     """Report transport metadata for selected operations, without session values."""
     from urllib.parse import parse_qsl
@@ -106,11 +142,13 @@ def transport(entries, indices):
         if not official(url):
             raise ValueError()
         query = parse_qsl(url.query, keep_blank_values=True, max_num_fields=100)
-        fields = sorted(body.keys() - {"classname", "method", "params",
+        fields = sorted(body.keys() - {"namespace", "classname", "method", "params",
                                        "isContinuation", "cacheable"})
         headers = {h["name"].lower() for h in req.get("headers", [])}
         result.append(dict(
             indice=index,
+            namespace_vuoto=body.get("namespace") == "",
+            confronto=query_check(query, body),
             query=[key if key in QUERY_KEYS else "*" for key, _ in query],
             extra=[(key if key in BODY_KEYS else "*", shape(body[key])) for key in fields],
             intestazioni=sorted(headers & CSRF_NAMES),
@@ -238,7 +276,9 @@ def main():
         config = json.loads(args.config.read_text()) if args.config else None
         result = asyncio.run(verify(entries, args.indici, config))
         if args.trasporto and "indici" in result:
-            result.pop("operazioni")
+            ops = result.pop("operazioni")
+            result["differenze_corpo"] = [dict(indice=op["indice"], campi=op["campi_diversi"])
+                                           for op in ops if op.get("campi_diversi")]
             result["trasporto"] = transport(entries, result["indici"])
     except Exception:
         parser.exit(1,"HAR, configurazione o indici non validi. Verifica il file locale e il limite di 250 MB.\n")
