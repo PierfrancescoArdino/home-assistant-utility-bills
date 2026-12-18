@@ -839,10 +839,21 @@ CARD = r"""({numbers, wanted, opener=null, clicked=null}) => {
         const miss = {node:null, info:{...info,action:'apertura_non_identificata'}};
         if (hidden.length!==1 || choices.length!==1) return miss;
         const titlePath = chain(choices[0]);
-        const card = chain(hidden[0][0]).find(p=>titlePath.includes(p));
-        if (!card || card===document.body || card===document.documentElement) return miss;
+        const panelPath = chain(hidden[0][0]);
+        const base = panelPath.findIndex(p=>titlePath.includes(p));
+        if (base<0) return miss;
+        // A separate expander may sit beside the block containing both
+        // the invoice heading and its hidden PDF, not inside that block.
+        const clickedPath = clicked ? chain(clicked) : [];
+        const level = clicked ? panelPath.findIndex((p,i)=>i>=base && clickedPath.includes(p))
+                              : base + opener.up;
+        const card = panelPath[level];
+        const reject = reason => ({...miss,reason});
+        if (!card || card===document.body || card===document.documentElement ||
+            level<base || level-base>8) return reject('fuori_scheda');
         const ids = new Set((text(card).match(/\d+/g)||[]).map(canon).filter(n=>known.includes(n)));
-        if (ids.size>1) return miss;
+        if (ids.size>1 || headers.some(([el,id])=>id!==row && chain(el).includes(card)))
+            return reject('piu_fatture');
         function signature(el) {
             const route = chain(el);
             const end = route.indexOf(card);
@@ -864,13 +875,13 @@ CARD = r"""({numbers, wanted, opener=null, clicked=null}) => {
         }
         if (clicked) {
             const path = signature(clicked);
-            return path ? {node:null,info,learned:path} : miss;
+            return path ? {node:null,info,learned:{path,up:level-base}} : reject('elemento_escluso');
         }
         const matches = [];
         for (const el of seen) {
-            if (el.localName!==opener[0][0] || !el.getClientRects().length ||
+            if (el.localName!==opener.path[0][0] || !el.getClientRects().length ||
                 getComputedStyle(el).visibility!=='visible' || folded(el)) continue;
-            if (JSON.stringify(signature(el))===JSON.stringify(opener)) matches.push(el);
+            if (JSON.stringify(signature(el))===JSON.stringify(opener.path)) matches.push(el);
         }
         info.comandi = matches.length;
         return matches.length===1 ? {node:matches[0],info:{...info,action:'espandi'}} : miss;
@@ -902,16 +913,25 @@ CARD = r"""({numbers, wanted, opener=null, clicked=null}) => {
 
 
 ARM_PANEL = r"""args => {
-    let path = null;
-    const listen = event => {
+    let sample = null, reason = 'nessun_evento';
+    function listen(event) {
         if (!event.isTrusted || event.button!==0) return;
+        if (event.type==='pointerdown') sample=null;
+        if (sample) return;
         const clicked = event.composedPath().find(p=>p instanceof Element);
         if (!clicked) return;
-        const result = (CARD_SCAN)({...args,clicked});
-        if (result.learned) path = result.learned;
+        try {
+            const result = (CARD_SCAN)({...args,clicked});
+            if (result.learned) sample=result.learned;
+            else reason=result.reason || (result.info.action==='scarica' ? 'gia_aperto' : 'scheda_ambigua');
+        } catch { reason='lettura_elemento'; }
+    }
+    const names = ['pointerdown','click'];
+    for (const name of names) window.addEventListener(name,listen,true);
+    return () => {
+        for (const name of names) window.removeEventListener(name,listen,true);
+        return {sample,reason};
     };
-    window.addEventListener('click',listen,true);
-    return () => path;
 }""".replace("CARD_SCAN", CARD)
 
 
@@ -932,10 +952,14 @@ def learn_opener(page, first):
                 return "storico_cambiato"
             info = page.evaluate("a=>("+CARD+")(a).info", args)
             if info["action"] == "scarica":
-                sample = reader.evaluate("read => read()")
-                if not sample:
+                result = reader.evaluate("read => read()")
+                if not result["sample"]:
+                    reason = result["reason"]
+                    if reason in ("fuori_scheda", "piu_fatture", "elemento_escluso", "gia_aperto",
+                                  "scheda_ambigua", "nessun_evento", "lettura_elemento"):
+                        return "apertura_non_associata_" + reason
                     return "apertura_non_associata"
-                first.opener = sample
+                first.opener = result["sample"]
                 first.open_key = keys[args["wanted"]]
                 return "ok"
         return "dettagli_non_aperti"

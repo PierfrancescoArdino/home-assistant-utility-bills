@@ -70,3 +70,5 @@ Se lo stesso numero compare più volte, il test esclude i titoli nascosti e cerc
 ## Apprendere il comando di apertura
 
 Se il titolo non apre i dettagli, aggiungi `--impara-apertura` a `--test-sync`, senza `--impara-download`. Apri lo storico con la prima scheda chiusa. Quando il terminale mostra **ORA**, apri i dettagli della prima fattura usando il normale comando del portale. Non selezionare la casella e non cliccare sul link di download. Il programma controlla che compaia il link della fattura e tiene in memoria il percorso del comando nella scheda per la sola durata della prova. Dopo la riapertura richiede una corrispondenza unica prima di aprire la scheda. Se il link resta nascosto non viene tentato il download.
+
+La prova di apertura osserva la pressione iniziale del mouse e il clic, così riconosce anche le schede che cambiano prima del rilascio del pulsante. Se il comando è accanto al blocco dei dettagli, cerca il contenitore comune e lo esclude quando contiene più fatture. Un esito che inizia con `apertura_non_associata_` specifica il motivo rilevato senza stampare testo o identificativi della pagina.

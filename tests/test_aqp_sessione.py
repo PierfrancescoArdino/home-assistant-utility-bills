@@ -737,3 +737,47 @@ class ChromiumCards(TestCase):
                                  "apertura_non_identificata")
             finally:
                 browser.close()
+
+    def test_sibling_opener_on_pointerdown(self):
+        import os
+        executable = os.getenv("AQP_TEST_CHROMIUM")
+        if not executable:
+            self.skipTest("Set AQP_TEST_CHROMIUM for offline browser tests")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=executable, args=["--disable-gpu"])
+            try:
+                page = browser.new_page()
+                html = """<body><article>
+                    <button id="chevron" aria-label="Details">+</button>
+                    <div><b>Invoice Number: 0000600000</b>
+                    <section style="max-height:0;overflow:hidden">
+                    <input type=checkbox>Additional details:<b>Invoice Number: 0000600000</b>
+                    <div>Download Invoice <a href="javascript:void(0);"
+                       onclick="window.downloads++">CLICK HERE</a></div>
+                    </section></div></article>
+                    <article><b>Invoice Number: 0000600001</b></article>
+                    <script>window.downloads=0;
+                    document.querySelector('button').addEventListener('pointerdown',()=>{
+                        document.querySelector('section').style.maxHeight='500px'
+                    });</script></body>"""
+                page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+                page.goto(session.PORTAL)
+                first, check = session.Check(), session.Check()
+                first.bills = check.bills = {("123","600000"):1,("123","600001"):1}
+                with patch("builtins.print", side_effect=lambda *a,**kw: page.locator("button").click()):
+                    self.assertEqual(session.learn_opener(page, first), "ok")
+                self.assertEqual(first.opener["up"], 1)
+                page.reload()
+                node, key = session.card_control(page, check, first)
+                self.assertEqual(key, ("123","600000"))
+                self.assertTrue(session.prepare_card_click(page, check, node, key))
+                node.click(timeout=2000)
+                self.assertEqual(page.evaluate("window.downloads"), 1)
+                self.assertFalse(page.locator("input").is_checked())
+                page.reload()
+                page.evaluate("document.querySelector('article').append(document.querySelectorAll('article')[1])")
+                args = dict(numbers=["600000","600001"],wanted=0,opener=first.opener)
+                self.assertEqual(page.evaluate("a=>("+session.CARD+")(a).reason", args), "piu_fatture")
+            finally:
+                browser.close()
