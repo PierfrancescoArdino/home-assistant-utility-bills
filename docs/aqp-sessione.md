@@ -40,6 +40,17 @@ Il trasporto accetta una `DelegatedSession` da un gestore di autorizzazione este
 - Gli errori di rete sono temporanei. Al controllo successivo il gestore deve rileggere lo stato corrente della delega.
 - Il client non interpreta il passaggio Salesforce Frontdoor come consenso OAuth. Prima di attivare il collegamento servono informazioni sulla registrazione dell’app, sugli indirizzi di ritorno, sui permessi di sola lettura, sul rinnovo e sulle API effettivamente abilitate alla delega.
 
+## Timer della sessione web (verifica sperimentale)
+
+Il 18 dicembre 2026, in una sessione MyAQP già autenticata nel browser, tre richieste consecutive al `SessionTimeServlet` hanno restituito i valori `sr` 7160, 7200 (richiesta esplicita di rinnovo) e 7199 secondi. Il corpo è JSON preceduto da `while(1);`. Questo dimostra il rinnovo del timer nel browser, non la delegabilità della sessione né una durata assoluta illimitata.
+
+Il trasporto ora prevede l'opzione interna `Access(..., session_maintenance=True)`, disabilitata per impostazione predefinita. Il gestore di autorizzazione può abilitarla **solo** per una sessione dedicata già autorizzata e se AQP consente questo uso. Non importa cookie, token o profili del browser e non crea una nuova autorizzazione.
+
+- Al primo accesso e poi al massimo ogni 15 minuti durante le letture, controlla il timer residuo. Se positivo e non superiore a 3600 secondi, richiede il rinnovo sulla stessa sessione e lo conferma con un secondo controllo.
+- Non rinnova una sessione scaduta o rifiutata, non segue redirect e non estende la scadenza della delega. La sostituzione di una delega resta responsabilità del gestore esterno.
+- Non aggiunge un scheduler o richieste in background. La manutenzione avviene soltanto durante le letture autorizzate. Gli errori e le revoche sono trattati dal coordinatore esistente.
+- I test offline simulano il timer. L'uso HTTP reale fuori dal browser, il flusso di autorizzazione dedicato e la persistenza dopo il riavvio di Home Assistant non sono ancora verificati.
+
 ## Comportamento del coordinatore
 
 Per una sorgente MyAQP già associata, la perdita dell’autorizzazione sospende le letture e genera una notifica persistente per account. Una nuova scansione senza sessione non ripete l’avviso. Un errore temporaneo di rete conserva il client.
