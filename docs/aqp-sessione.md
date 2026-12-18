@@ -23,6 +23,14 @@ Se non si usa Chrome di sistema, installare prima Chromium con `python -m playwr
 
 Condividere solo il riepilogo JSON. Il valore `http_verificato_nel_contesto_browser` indica che la richiesta HTTP ha funzionato nel contesto autorizzato del browser, non che AQP consenta l'autenticazione diretta o la delega a Home Assistant. Il campo `sessione_indipendente` resta falso. Se il flusso richiede un controllo interattivo, completarlo nel browser senza tentare di aggirarlo.
 
+### Risultato sul servizio reale
+
+Il test interattivo del 18 dicembre 2026 ha confermato il controllo di accesso, la lettura delle forniture e il rinnovo del timer mediante il client HTTP del contesto browser. Il timer è passato da 7197 a 7200 secondi e il controllo successivo ha confermato 7200 secondi. Nessun identificativo o dato di autenticazione è necessario per documentare il risultato.
+
+Il collegamento indipendente resta distinto dal test appena superato. Il portale pubblico mostra reCAPTCHA e non è stata individuata documentazione pubblica MyAQP per autorizzare applicazioni esterne. Salesforce documenta un [flusso OAuth per applicazioni esterne](https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_web_server_flow.htm&language=en_US&type=5), che presuppone una configurazione applicativa lato fornitore; non è prova che MyAQP lo abbia abilitato. Non riutilizzare l'autorizzazione web come se fosse una delega OAuth.
+
+Per la sola persistenza del browser esiste già il test storico `tools/aqp_sessione.py --test-sessione`, che confronta una riapertura visibile e una senza finestra usando lo stesso profilo locale dedicato. Non dimostra la persistenza di un client aiohttp e non richiede un nuovo login durante le riaperture.
+
 ## Verifica delle richieste
 
 Usa un HAR recente con le risposte delle tre operazioni. Se manca, apri il [portale](https://my.aqp.it/) in Chrome e accedi personalmente. In DevTools apri Network, attiva Preserve log, svuota la lista, ricarica le forniture, apri lo storico di un contratto e scarica una sola fattura. Esporta il HAR con contenuti nella versione sanitizzata. Anche questa può includere dati personali e PDF. Conservala fuori dal repository, evita di condividerla ed eliminala dopo il controllo.
