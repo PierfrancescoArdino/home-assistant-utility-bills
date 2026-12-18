@@ -744,7 +744,7 @@ def watch_click(page, check):
 # An invoice card consists of a summary followed by a collapsible details
 # panel. "CLICK HERE" is meaningful only in the invoice download field.
 CARD = r"""({numbers, wanted}) => {
-    const clean = s => (s || '').replace(/\s+/g,' ').trim();
+    const clean = s => String(s || '').replace(/\s+/g,' ').trim();
     const text = el => clean(el.innerText || el.textContent);
     const parent = el => el.parentElement || el.getRootNode()?.host;
     const canon = n => n.replace(/^0+(?=\d)/,'');
@@ -810,35 +810,46 @@ def card_control(page, check, first):
         check.drain()
         if not official(page.url) or check.pdf or list(check.bills) != keys:
             return None, None
-        result = page.evaluate_handle(CARD, args)
         try:
-            info = result.evaluate("r => r.info")
-            row, action = info["row"], info["action"]
-            check.report["controlli"] = dict(titoli=info["titoli"], link_fattura=info["link_fattura"],
-                                             azione=action, espansione_eseguita=expanded)
-            node = result.get_property("node").as_element()
-        finally:
-            result.dispose()
-        if row < 0:
-            if attempt >= 5 and args["wanted"] < 0:
-                return None, None
-            continue
-        args["wanted"] = row
-        if not node or not node.is_visible() or not node.is_enabled():
-            continue
-        if action == "espandi" and (expanded or attempt < 3):
-            continue
-        if not node.evaluate("(el,a) => (" + CARD + ")(a).node === el", args):
+            check.step = "lettura_schede"
+            result = page.evaluate_handle(CARD, args)
+            try:
+                check.step = "lettura_esito_schede"
+                info = result.evaluate("r => r.info")
+                row, action = info["row"], info["action"]
+                check.report["controlli"] = dict(titoli=info["titoli"], link_fattura=info["link_fattura"],
+                                                 azione=action, espansione_eseguita=expanded)
+                node = result.get_property("node").as_element() if action in ("espandi", "scarica") else None
+            finally:
+                result.dispose()
+            if row < 0:
+                if attempt >= 5 and args["wanted"] < 0:
+                    return None, None
+                continue
+            args["wanted"] = row
+            check.step = "verifica_comando"
+            if not node or not node.is_visible() or not node.is_enabled():
+                continue
+            if action == "espandi" and (expanded or attempt < 3):
+                continue
+            if not node.evaluate("(el,a) => (" + CARD + ")(a).node === el", args):
+                continue
+        except Exception as exc:
+            if error_kind(exc) not in ("elemento_rimosso", "pagina_in_navigazione") or attempt == 23:
+                raise
+            check.report["riletture"] = check.report.get("riletture", 0) + 1
             continue
         if action == "scarica":
             return node, keys[row]
         if action == "espandi":
+            check.step = "apertura_dettagli"
             node.click(timeout=8000)
             expanded = True
     return None, None
 
 
 def automatic_invoice(page, check, first, history_url):
+    check.step = "apertura_portale"
     page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
     wait_for_data(page, check, lambda: check.schema, 25)
     check.report["accesso"] = session_result(first, check)
@@ -846,12 +857,14 @@ def automatic_invoice(page, check, first, history_url):
         return "accesso_non_verificato"
     check.bills.clear()
     check.report["righe"] = 0
+    check.step = "apertura_storico"
     page.goto(history_url, wait_until="domcontentloaded", timeout=45000)
     if not wait_for_data(page, check, lambda: check.bills, 25):
         return "storico_non_caricato"
     if (not official(page.url) or session_result(first, check) != "stesse_forniture"
             or set(check.bills) != set(first.bills)):
         return "storico_diverso"
+    check.step = "ricerca_comando"
     check.report["storico_coincidente"] = True
     if first.sample:
         target, expected_key = stable_control(page, check, first)
@@ -879,7 +892,9 @@ def automatic_invoice(page, check, first, history_url):
         options["position"] = position
     stats = watch_click(page, check)
     stats["posizione_appresa"] = bool(options)
+    check.step = "clic_download"
     target.click(timeout=10000, **options)
+    check.step = "attesa_documento"
     if not wait_for_data(page, check, lambda: check.pdf, 25):
         check.inspect_download()
         stats["download"] = check.counts["download"]
@@ -895,17 +910,72 @@ def automatic_invoice(page, check, first, history_url):
     return "pdf_verificato_senza_login"
 
 
+def error_kind(exc):
+    # Match fixed categories locally. Never print Playwright call logs, URLs,
+    # selectors, page content, file paths or exception messages.
+    message = str(exc).lower()
+    for needle, kind in (
+        ("intercepts pointer events", "clic_ostruito"),
+        ("not attached", "elemento_rimosso"), ("detached from", "elemento_rimosso"),
+        ("execution context was destroyed", "pagina_in_navigazione"),
+        ("cannot find context", "pagina_in_navigazione"),
+        ("interrupted by another navigation", "navigazione_concorrente"),
+        ("has been closed", "browser_chiuso"), ("target closed", "browser_chiuso"),
+        ("not visible", "elemento_nascosto"), ("outside of the viewport", "fuori_schermo"),
+        ("not stable", "elemento_in_movimento"), ("timeout", "tempo_scaduto"),
+        ("net::err_", "rete"), ("syntaxerror", "sintassi_js"),
+        ("typeerror", "tipo_js"), ("referenceerror", "riferimento_js"),
+        ("executable doesn't exist", "browser_mancante"),
+        ("processsingleton", "profilo_occupato"),
+    ):
+        if needle in message:
+            return kind
+    return "altro"
+
+
+def failure_report(exc, check=None):
+    line = None
+    tb = exc.__traceback__
+    while tb:
+        if tb.tb_frame.f_code.co_filename == __file__:
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    safe_types = ("Error", "TimeoutError", "TargetClosedError", "ValueError",
+                  "AttributeError", "TypeError", "KeyError", "IndexError", "OSError",
+                  "RuntimeError", "FileNotFoundError", "PermissionError")
+    name = type(exc).__name__
+    report = dict(esito_sync="interrotta", errore=error_kind(exc),
+                  tipo=name if name in safe_types else "Exception", riga_script=line,
+                  passaggio=getattr(check, "step", "avvio"))
+    if check is not None:
+        for key in ("http", "forniture", "righe", "fase", "controlli", "dopo_clic", "riletture"):
+            if key in check.report:
+                report[key] = check.report[key]
+    return report
+
+
 def sync_test(pw, profile, executable, learn=False):
+    check = Check()
+    try:
+        return run_sync_test(pw, profile, executable, learn, check)
+    except Exception as exc:
+        print(json.dumps(failure_report(exc, check), indent=2), flush=True)
+        return 1
+
+
+def run_sync_test(pw, profile, executable, learn, automatic_check):
     print("Apri nella scheda in primo piano lo storico di un contratto. "
           "Accedi solo se richiesto. Attendi le indicazioni nel terminale.", flush=True)
     first = Check()
     history_url = None
     for automatic in (False, True):
+        automatic_check.step = "avvio_automatico" if automatic else "avvio_visibile"
         browser = pw.chromium.launch_persistent_context(profile / "browser",
             executable_path=executable, headless=automatic)
         try:
             page = portal_page(browser)
-            check = Check() if automatic else first
+            check = automatic_check if automatic else first
+            automatic_check.step = "preparazione_scheda" if automatic else "storico_manuale"
             page.on("response", check.response)
             page.on("download", check.downloaded)
             if automatic:
@@ -934,7 +1004,14 @@ def sync_test(pw, profile, executable, learn=False):
                     return 1
             print("Storico verificato. Prova automatica in corso…", flush=True)
         finally:
-            browser.close()
+            # Preserve the original failure if closing the browser also fails.
+            failing = sys.exc_info()[0] is not None
+            try:
+                browser.close()
+            except Exception:
+                if not failing:
+                    automatic_check.step = "chiusura_browser"
+                    raise
 
 
 def profile_report(profile, root):
@@ -1032,5 +1109,6 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except ImportError:
         raise SystemExit("Installa Playwright con python -m pip install playwright.") from None
-    except Exception:
-        raise SystemExit("Prova interrotta. Verifica dipendenze, profilo libero, rete e percorsi.") from None
+    except Exception as exc:
+        print(json.dumps(failure_report(exc), indent=2))
+        raise SystemExit(1) from None

@@ -60,3 +60,5 @@ La prova guidata attende due secondi e tre letture consecutive con gli stessi co
 ## Storico con schede espandibili
 
 Per il layout con **Invoice Number** e **Additional details** usa `--test-sync` senza `--impara-download`. Apri lo storico e lascia il programma in esecuzione. Il test seleziona il primo titolo associato a una fattura dello storico. Cerca un unico link **CLICK HERE** nel campo **Download Invoice** della stessa fattura. Se necessario prova ad aprire i dettagli cliccando una sola volta sul titolo. Non seleziona la casella di pagamento. Il valore segnaposto `javascript:void(0);` viene riconosciuto senza eseguire il contenuto dell'attributo. Il PDF deve superare la verifica di contratto e numero. Il test non salva fatture in Home Assistant.
+
+Se la prova si interrompe, il report comprende `passaggio`, `errore`, `tipo` e, quando disponibile, `riga_script`. Non include il messaggio integrale di Playwright. Se il portale sostituisce un elemento o cambia pagina durante la lettura delle schede, lo script ripete il controllo entro il limite della prova. Non ripete un clic già tentato.

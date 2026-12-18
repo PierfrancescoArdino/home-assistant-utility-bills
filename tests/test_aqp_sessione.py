@@ -560,3 +560,38 @@ assert.equal(card(args).node,null);
 assert.equal(card(args).info.action,"ambiguo");
 """
         subprocess.run(["node","-e",source],check=True)
+
+
+class SyncDiagnostics(TestCase):
+    def test_error_redaction(self):
+        check = session.Check()
+        check.step = "apertura_dettagli"
+        exc = TimeoutError("Timeout 8000ms: private123 intercepts pointer events https://private.test")
+        report = session.failure_report(exc, check)
+        self.assertEqual(report["errore"], "clic_ostruito")
+        self.assertEqual(report["passaggio"], "apertura_dettagli")
+        self.assertNotIn("private", json.dumps(report))
+
+    def test_reread_only_before_click(self):
+        first, check = session.Check(), session.Check()
+        send(first, data()[:2])
+        send(check, data()[:2])
+        page = Mock(url=session.PORTAL)
+        result = Mock()
+        result.evaluate.return_value = dict(row=0,action="scarica",titoli=1,link_fattura=1)
+        page.evaluate_handle.side_effect = [RuntimeError("Execution context was destroyed"), result]
+        node, key = session.card_control(page, check, first)
+        self.assertEqual(check.report["riletture"], 1)
+        self.assertEqual(key, ("00123", "600000"))
+        node.click.assert_not_called()
+
+    @patch("builtins.print")
+    def test_failure_in_browser_launch(self, output):
+        pw = Mock()
+        pw.chromium.launch_persistent_context.side_effect = RuntimeError("ProcessSingleton private")
+        self.assertEqual(session.sync_test(pw, Path("/private"), None), 1)
+        report = json.loads(output.call_args.args[0])
+        self.assertEqual(report["passaggio"], "avvio_visibile")
+        self.assertEqual(report["errore"], "profilo_occupato")
+        self.assertIsInstance(report["riga_script"], int)
+        self.assertNotIn("private", json.dumps(report))
