@@ -47,6 +47,7 @@ def enter_pressed():
 class Check:
     def __init__(self):
         self.report = {"http": {}, "forniture": 0, "righe": 0, "pdf_verificati": 0}
+        self.sample = None
         self.pending = deque()
         self.download = None
         self.routes = self.report["post_percorso"] = dict(standard=0, apex=0, aura=0,
@@ -470,6 +471,108 @@ def invoice_control(page, check):
     return handle, keys[row] if row >= 0 else None
 
 
+# Install only after a validated statement. Capture one explicit click, never
+# input events. The descriptor lives only for this trial, outside the report.
+DESCRIBE = r"""(el, numbers) => {
+    const parent = p => p.parentElement || p.getRootNode().host;
+    const clean = s => (s || '').trim().replace(/\s+/g,' ');
+    const attrs = p => ['aria-label','title','alt','role','data-action','icon-name',
+        'data-key','class','name'].map(k => clean(p.getAttribute(k)));
+    const known = new Set(numbers.map(n => n.replace(/^0+(?=\d)/,'')));
+    let row = null, path = [], action = null;
+    for (let p=el; p && path.length<16; p=parent(p)) {
+        if (p.matches('html,body,main,table,tbody,[role=grid]')) break;
+        if (p.matches('input,textarea,select,[contenteditable=true],[aria-disabled=true],:disabled') ||
+            (p.form && p.type==='submit')) return {state:'escluso'};
+        if (p.matches('a[href]') && (p.protocol!=='https:' || p.origin!==location.origin))
+            return {state:'link_esterno'};
+        const text = clean(p.innerText || p.textContent);
+        const ids = [...new Set((text.match(/\d+/g)||[]).map(n =>
+            n.replace(/^0+(?=\d)/,'')).filter(n=>known.has(n)))];
+        if (ids.length>1) break;
+        if (ids.length===1 && text.length<1200) {
+            row=ids[0];
+            if (path.length) break;
+        }
+        if (p.matches('tr,li,article,[role=row]')) break;
+        if (!action && (p.matches('button,a,[role=button],[role=link],[onclick],lightning-button-icon') ||
+            getComputedStyle(p).cursor==='pointer')) action=p;
+        const siblings = p.parentNode && p.parentNode.children;
+        path.push([p.localName, siblings ? Array.from(siblings).indexOf(p) : -1,
+            attrs(p), text.length<=90 ? text : '']);
+    }
+    const hints = JSON.stringify(path).toLowerCase();
+    if (/paga|pagament|payment|bollettino|ricevuta|quietanza|avviso|modifica|elimina|invia|annulla|attiva|revoca|mandato|sollecito/.test(hints))
+        return {state:'escluso'};
+    if (!row) return {state:'numero_non_vicino'};
+    if (!path.length || (!action && !/scarica|download|pdf/.test(hints)))
+        return {state:'azione_incerta'};
+    return {state:'ok', row, path};
+}"""
+
+ARM = r"""numbers => {
+    let descriptor = null;
+    function learn(event) {
+        if (!event.isTrusted || event.button!==0) return;
+        const el = event.composedPath().find(p => p instanceof Element);
+        if (!el) return;
+        descriptor = (DESCRIBE)(el, numbers);
+        window.removeEventListener('click', learn, true);
+    }
+    window.addEventListener('click', learn, true);
+    return () => descriptor;
+}""".replace("DESCRIBE", DESCRIBE)
+
+FIND = r"""({sample,numbers}) => {
+    const found = [];
+    function scan(root) {
+        for (const el of root.querySelectorAll('*')) {
+            if (el.shadowRoot) scan(el.shadowRoot);
+            if (el.localName!==sample.path[0][0] || !el.getClientRects().length ||
+                getComputedStyle(el).visibility!=='visible') continue;
+            const candidate = (DESCRIBE)(el, numbers);
+            if (JSON.stringify(candidate) === JSON.stringify(sample)) found.push(el);
+        }
+    }
+    scan(document);
+    return found.length === 1 ? found[0] : null;
+}""".replace("DESCRIBE", DESCRIBE)
+
+
+def learn_control(page, first):
+    numbers = [n for _, n in first.bills]
+    reader = page.evaluate_handle(ARM, numbers)
+    try:
+        print("ORA clicca una sola volta sul comando di download della prima fattura visibile.",
+              flush=True)
+        if not wait_for_data(page, first, lambda: first.pdf, 120):
+            return "pdf_manuale_non_verificato"
+        sample = reader.evaluate("read => read()")
+    finally:
+        reader.dispose()
+    if not sample or sample.get("state") != "ok":
+        state = (sample or {}).get("state")
+        return state if state in ("escluso", "link_esterno", "numero_non_vicino",
+                                  "azione_incerta") else "clic_non_rilevato"
+    if not first.pdf_key or sample["row"] != (first.pdf_key[1].lstrip("0") or "0"):
+        return "riga_non_corrispondente"
+    first.sample = sample
+    return "ok"
+
+
+def learned_control(page, check, first):
+    numbers = [n for _, n in check.bills]
+    handle = page.evaluate_handle(FIND, {"sample": first.sample, "numbers": numbers})
+    element = handle.as_element()
+    if element is None or not element.is_visible() or not element.is_enabled():
+        handle.dispose()
+        return None, None
+    if element.evaluate(DESCRIBE, numbers) != first.sample:
+        handle.dispose()
+        return None, None
+    return element, first.pdf_key
+
+
 def automatic_invoice(page, check, first, history_url):
     page.goto(PORTAL, wait_until="domcontentloaded", timeout=45000)
     wait_for_data(page, check, lambda: check.schema, 25)
@@ -487,12 +590,15 @@ def automatic_invoice(page, check, first, history_url):
     check.report["storico_coincidente"] = True
     target = None
     for _ in range(10):
-        target, expected_key = invoice_control(page, check)
+        if first.sample:
+            target, expected_key = learned_control(page, check, first)
+        else:
+            target, expected_key = invoice_control(page, check)
         if target is not None:
             break
         page.wait_for_timeout(500)
     if target is None:
-        return "comando_fattura_non_trovato"
+        return "comando_non_univoco_o_cambiato" if first.sample else "comando_fattura_non_trovato"
     if not official(page.url):
         return "pagina_non_valida"
     check.drain()
@@ -509,9 +615,9 @@ def automatic_invoice(page, check, first, history_url):
     return "pdf_verificato_senza_login"
 
 
-def sync_test(pw, profile, executable):
+def sync_test(pw, profile, executable, learn=False):
     print("Apri nella scheda in primo piano lo storico di un contratto. "
-          "Accedi solo se richiesto. Non scaricare nulla.", flush=True)
+          "Accedi solo se richiesto. Attendi le indicazioni nel terminale.", flush=True)
     first = Check()
     history_url = None
     for automatic in (False, True):
@@ -540,6 +646,11 @@ def sync_test(pw, profile, executable):
             if not official(page.url) or not check.bills or login_visible([page]):
                 return 1
             history_url = page.url
+            if learn:
+                outcome = learn_control(page, first)
+                print(json.dumps({"comando_manuale": outcome}), flush=True)
+                if outcome != "ok":
+                    return 1
             print("Storico verificato. Prova automatica in corso…", flush=True)
         finally:
             browser.close()
@@ -562,6 +673,8 @@ def profile_report(profile, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--impara-download", action="store_true",
+                        help="Con --test-sync riprova il comando di una fattura verificata manualmente")
     parser.add_argument("--test-sync", action="store_true",
                         help="Controlla un solo PDF in automatico senza importazione")
     parser.add_argument("--test-schede", action="store_true",
@@ -578,6 +691,8 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     os.umask(0o077)
+    if args.impara_download and not args.test_sync:
+        parser.error("--impara-download richiede --test-sync")
     if args.test_sync and (args.test_schede or args.test_sessione or args.har or args.inbox or args.controlla_profilo):
         parser.error("Usa --test-sync separatamente dalle altre prove.")
     if args.test_schede and (args.test_sessione or args.har or args.inbox or args.controlla_profilo):
@@ -601,7 +716,7 @@ def main():
         parser.error("Usa una directory privata con permessi 700.")
     if args.test_sync:
         with sync_playwright() as pw:
-            return sync_test(pw, args.profile, args.chromium)
+            return sync_test(pw, args.profile, args.chromium, args.impara_download)
     if args.test_schede:
         print("Accedi se necessario e apri le forniture. Poi lascia lavorare il browser.", flush=True)
         with sync_playwright() as pw:

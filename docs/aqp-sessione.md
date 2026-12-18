@@ -44,3 +44,9 @@ Entro tre minuti apri lo storico di un contratto nella scheda portata in primo p
 Se il portale non riapre lo storico dal suo indirizzo o usa un pulsante privo di etichetta riconoscibile, il report indica la fase raggiunta. La prova non attiva la sincronizzazione periodica. Anche i comandi setup e sync di tools/myaqp.py accettano --chromium per selezionare lo stesso eseguibile.
 
 Il test riconosce anche icone di download e comandi PDF brevi se la riga contiene un solo numero noto dello storico. Controlla nuovamente il comando prima del clic e confronta il PDF con la riga individuata. Il campo `controlli` riporta conteggi di elementi della pagina, inclusi eventuali elementi annidati nello stesso pulsante. Questi conteggi non rappresentano il numero di fatture. Non vengono riportati testi, link o numeri di fattura.
+
+## Comando di download guidato
+
+Se il test non riconosce il comando, aggiungi `--impara-download` a `--test-sync`. Apri lo storico e attendi la scritta **ORA** nel terminale. A quel punto fai un solo clic sul download della prima fattura visibile. Non aprire altri menu e non cambiare pagina. La prova richiede un comando diretto nella riga della fattura.
+
+Il programma confronta il numero della riga con quello del PDF verificato. Durante la riapertura cerca un'unica corrispondenza con l'elemento selezionato e tenta lo stesso download. Se il comando è ambiguo o cambia, la prova si ferma. La descrizione del comando resta in memoria per questa esecuzione. Nessuna fattura viene importata in Home Assistant. Il profilo del browser resta locale.

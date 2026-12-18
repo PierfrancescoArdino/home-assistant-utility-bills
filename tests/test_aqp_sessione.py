@@ -310,3 +310,65 @@ assert.equal(scanRow("","utility:download","600000 600001").index,-1);
 assert.equal(scanRow("","utility:download","600000",{protocol:"javascript:"}).index,-1);
 """
         subprocess.run(["node", "-e", script], check=True)
+
+
+class GuidedDownload(TestCase):
+    @patch("builtins.print")
+    def test_require_verified_number(self, output):
+        first, page = session.Check(), Mock()
+        first.pdf, first.pdf_key = RAW, ("00123", "000600000")
+        reader = page.evaluate_handle.return_value
+        reader.evaluate.return_value = {"state":"ok", "row":"600001", "path":["private"]}
+        self.assertEqual(session.learn_control(page, first), "riga_non_corrispondente")
+        self.assertIsNone(first.sample)
+        reader.evaluate.return_value["row"] = "600000"
+        self.assertEqual(session.learn_control(page, first), "ok")
+        self.assertNotIn("private", json.dumps(first.report))
+        self.assertEqual(reader.dispose.call_count, 2)
+
+    @patch("_aqp_local.portals.parse_pdf", return_value=RECORD)
+    def test_different_pdf_rejected(self, parse):
+        first, check = session.Check(), session.Check()
+        send(first, data()[:2])
+        first.pdf_key = ("00123", "600001")
+        first.sample = {"state":"ok", "row":"600001", "path":[["button"]]}
+        page = Mock(url=session.PORTAL)
+        events = iter(data())
+        page.goto.side_effect = lambda *a, **kw: send(check, [next(events)])
+        button = page.evaluate_handle.return_value.as_element.return_value
+        button.evaluate.return_value = first.sample
+        button.click.side_effect = lambda **kw: send(check, [next(events)])
+        outcome = session.automatic_invoice(page, check, first, session.PORTAL + "history")
+        self.assertEqual(outcome, "fattura_diversa_dalla_riga")
+        button.click.assert_called_once()
+
+    def test_dom_match_requires_unique_control(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required to execute the DOM matcher")
+        source = "const arm=" + session.ARM + "; const find=" + session.FIND + ";"
+        source += r"""
+const assert = require("node:assert/strict");
+global.window = {addEventListener:(name,fn)=>global.listen=fn,removeEventListener:()=>{}};
+global.getComputedStyle = () => ({cursor:'pointer',visibility:'visible'});
+global.Element = class {};
+function make(number,title) {
+    const row={innerText:number,matches:s=>s.startsWith("tr")};
+    const el=Object.assign(new Element(), {localName:"span",parentElement:row,
+        matches:()=>false,getAttribute:k=>k==="title"?title:null,getClientRects:()=>[1]});
+    return el;
+}
+const numbers=["000600000","600001"];
+const read=arm(numbers);
+listen({button:0,isTrusted:true,composedPath:()=>[make("600000","Documento")]});
+const sample=read();
+assert.equal(sample.state,"ok");
+const ok=make("600000","Documento");
+const nodes=[make("600001","Documento"),make("600000","Paga"),ok];
+global.document={querySelectorAll:()=>nodes};
+assert.equal(find({sample,numbers}),ok);
+nodes.push(make("600000","Documento"));
+assert.equal(find({sample,numbers}),null);
+"""
+        subprocess.run(["node","-e",source],check=True)
