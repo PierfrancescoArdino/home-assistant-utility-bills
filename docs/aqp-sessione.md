@@ -37,6 +37,12 @@ Il test `--test-sessione` è riuscito nelle tre fasi: accesso iniziale con verif
 
 Il risultato dimostra la persistenza a breve termine della sessione nel medesimo profilo browser, non la sua durata oltre il timeout, la persistenza dopo un riavvio di Home Assistant o l'autorizzazione di un client HTTP indipendente. Non è stato scaricato alcun PDF durante questa prova. Il percorso browser resta un'opzione separata dal client HTTP nativo.
 
+### Verifica end-to-end del percorso browser
+
+Il test `--test-sync` del 18 dicembre 2026 ha restituito `pdf_verificato_senza_login`: getCustomerContractsList, getEstrattoConto e createRequestGetDocumentoFattura hanno risposto con HTTP 200, con due forniture e 37 righe di storico. Il confronto delle forniture e delle righe prima e dopo la riapertura ha avuto successo; la fattura verificata corrispondeva alla riga selezionata. Una sola richiesta PDF, nessun errore PDF. Il campo file_browser nullo è compatibile con la validazione della risposta Apex, senza download tradizionale.
+
+Questa prova verifica il percorso browser fino a un PDF, non l'importazione nel registro HA, non 37 PDF e non una sessione aiohttp indipendente. Non sono stati aggiunti scheduler o credenziali.
+
 ## Verifica delle richieste
 
 Usa un HAR recente con le risposte delle tre operazioni. Se manca, apri il [portale](https://my.aqp.it/) in Chrome e accedi personalmente. In DevTools apri Network, attiva Preserve log, svuota la lista, ricarica le forniture, apri lo storico di un contratto e scarica una sola fattura. Esporta il HAR con contenuti nella versione sanitizzata. Anche questa può includere dati personali e PDF. Conservala fuori dal repository, evita di condividerla ed eliminala dopo il controllo.
