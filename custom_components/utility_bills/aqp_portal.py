@@ -95,6 +95,13 @@ async def _session_remaining(session: aiohttp.ClientSession, *, renew: bool = Fa
             if len(raw) + len(part) > SESSION_RESPONSE_LIMIT:
                 raise ParseError("MyAQP session response too large")
             raw.extend(part)
+    return parse_session_remaining(raw)
+
+
+def parse_session_remaining(raw: bytes | bytearray) -> int:
+    """Parse the timer from a bounded response, never execute its guard."""
+    if len(raw) > SESSION_RESPONSE_LIMIT:
+        raise ParseError("MyAQP session response too large")
     # Salesforce prefixes the JSON with an anti-hijacking guard. Never execute it.
     try:
         value = json.loads(raw.strip().removeprefix(b"while(1);").strip())
@@ -184,6 +191,18 @@ class Access:
             self.renewed = True
         self._next_session_check = time.monotonic() + SESSION_CHECK_INTERVAL
 
+    async def check_authenticated(self):
+        """Check the official application login flag on an authorized session."""
+        result = await self.read(login_status_request(), SESSION_RESPONSE_LIMIT)
+        if result is False:
+            async with self._lock:
+                self._blocked = True
+                await self._close()
+            raise ReauthenticationRequired()
+        if result is not True:
+            raise ParseError("Invalid MyAQP login status")
+        return True
+
     async def read(self, request: dict, limit: int):
         async with self._lock:
             if self._blocked:
@@ -238,6 +257,12 @@ class Access:
                     raise ParseError("MyAQP response too large")
                 raw.extend(part)
             return await asyncio.to_thread(_result, raw)
+
+
+def login_status_request() -> dict:
+    """Observed read-only Apex check. Not an authentication or delegation grant."""
+    return dict(namespace="", classname="@udd/01pTy00000dDyQy",
+                method="isUserLoggedIn", isContinuation=False, cacheable=False)
 
 
 def _result(raw):
