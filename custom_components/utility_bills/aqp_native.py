@@ -68,3 +68,27 @@ async def discover(secret):
         if not rows:
             raise ReauthenticationRequired()
         return rows
+
+
+def sync_failure(exc, stats):
+    """Fixed diagnostic codes only; never disclose account data or responses."""
+    from .portals import DocumentUnavailable, ParseError
+    if isinstance(exc, DocumentUnavailable):
+        return "pdf_http_" + str(exc.status)
+    if isinstance(exc, TimeoutError):
+        return "scan_timeout"
+    if isinstance(exc, ParseError):
+        known = {
+            "Missing or incomplete MyAQP PDF": "pdf_missing_or_incomplete",
+            "Invalid MyAQP document encoding": "pdf_invalid_encoding",
+            "Ambiguous or oversized MyAQP document": "pdf_ambiguous_or_oversized",
+            "Unexpected MyAQP response": "response_invalid",
+            "MyAQP response too large": "response_too_large",
+        }
+        if str(exc) in known:
+            return known[str(exc)]
+    if isinstance(exc, RuntimeError) and str(exc) == "MyAQP unavailable":
+        return "network_unavailable"
+    if stats.get("pdf_attempts", 0) > stats.get("pdf_ok", 0):
+        return "pdf_invalid_or_unavailable"
+    return "portal_invalid_or_storage"
