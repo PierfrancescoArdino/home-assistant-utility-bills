@@ -404,3 +404,46 @@ nodes.push(make("600000","Documento"));
 assert.equal(find({sample,numbers}),null);
 """
         subprocess.run(["node","-e",source],check=True)
+
+    def test_distinct_containers_and_duplicate_shadow_traversal(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required to execute the DOM matcher")
+        source = "const describe=" + session.DESCRIBE + "; const find=" + session.FIND + ";"
+        source += r"""
+const assert = require("node:assert/strict");
+global.getComputedStyle = () => ({cursor:"pointer",visibility:"visible"});
+const body = {localName:"body",children:[]};
+function row() {
+    const parent={localName:"section",parentNode:body,parentElement:body,
+        innerText:"600000",matches:()=>false,children:[]};
+    body.children.push(parent);
+    const el={localName:"button",parentNode:parent,parentElement:parent,
+        getAttribute:()=>null,getClientRects:()=>[1],matches:s=>s.startsWith("button,")};
+    parent.children.push(el);
+    return el;
+}
+const a=row(), b=row(), numbers=["600000"];
+const sample=describe(b,numbers);
+assert.deepEqual(describe(a,numbers).path,sample.path);
+let nodes=[a,b];
+global.document={querySelectorAll:()=>nodes};
+const probe=()=>find({sample,numbers,diagnose:true});
+assert.equal(probe().stats.esatti,2);
+assert.equal(probe().stats.stesso_ramo,1);
+assert.equal(probe().element,b);
+nodes=[b,a];
+assert.equal(probe().element,b);
+nodes=[{shadowRoot:{querySelectorAll:()=>[b]}},b];
+assert.equal(probe().stats.duplicati_dom,1);
+assert.equal(probe().stats.stabili,1);
+assert.equal(probe().element,b);
+nodes=[a,b];
+body.children.unshift({localName:"section"});
+assert.equal(probe().element,null);
+body.children.shift();
+b.querySelectorAll=()=>[{localName:"path",getAttribute:k=>k==="d"?"M1 2":null}];
+assert.equal(probe().element,null);
+"""
+        subprocess.run(["node","-e",source],check=True)

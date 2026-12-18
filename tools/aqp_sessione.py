@@ -507,7 +507,25 @@ DESCRIBE = r"""(el, numbers) => {
     if (!row) return {state:'numero_non_vicino'};
     if (!path.length || (!action && !/scarica|download|pdf/.test(hints)))
         return {state:'azione_incerta'};
-    return {state:'ok', row, path};
+    // The local path stops before the first container with the invoice
+    // number. Repeated layouts can have identical buttons under different
+    // containers. Remember only structural positions, never ancestor text.
+    const branch = [];
+    for (let p=el; p && p.localName && branch.length<40; p=parent(p)) {
+        if (p.localName==='body' || p.localName==='html') break;
+        const container = p.parentNode;
+        if (!container || !container.children) break;
+        const peers = Array.from(container.children).filter(c=>c.localName===p.localName);
+        const position = peers.indexOf(p);
+        if (position<0) break;
+        branch.push([p.localName, position, peers.length, !!container.host]);
+    }
+    const icons = Array.from(el.querySelectorAll?.('svg use,svg path,img,lightning-icon') || [])
+        .slice(0,8).map(icon => [icon.localName, clean(icon.getAttribute('icon-name')),
+            clean(icon.getAttribute('d')).slice(0,512),
+            clean(icon.getAttribute('href') || icon.getAttribute('xlink:href') ||
+                icon.getAttribute('src')).split('?')[0].slice(0,256)]);
+    return {state:'ok', row, path, branch, icons};
 }"""
 
 # Pointer clicks often land on a path inside an SVG. Prefer the actual
@@ -536,8 +554,9 @@ ARM = r"""numbers => {
 }""".replace("DESCRIBE", DESCRIBE).replace("ANCHOR", ANCHOR)
 
 FIND = r"""({sample,numbers,diagnose=false}) => {
-    const found = [];
+    const found = [], seen = new Set();
     const stats = {visibili:0, nella_riga:0, esatti:0, stabili:0, esclusi:0,
+                   duplicati_dom:0, stessa_icona:0, stesso_ramo:0,
                    senza_numero:0, azione_incerta:0, percorso_diverso:0};
     const equal = (a,b) => JSON.stringify(a)===JSON.stringify(b);
     const stable = path => path.map(([tag,pos,attrs,text]) => {
@@ -550,6 +569,11 @@ FIND = r"""({sample,numbers,diagnose=false}) => {
     const wanted = stable(sample.path);
     function scan(root) {
         for (const el of root.querySelectorAll('*')) {
+            if (seen.has(el)) {
+                if (el.localName===sample.path[0][0]) stats.duplicati_dom++;
+                continue;
+            }
+            seen.add(el);
             if (el.shadowRoot) scan(el.shadowRoot);
             if (el.localName!==sample.path[0][0] || !el.getClientRects().length ||
                 getComputedStyle(el).visibility!=='visible') continue;
@@ -566,12 +590,19 @@ FIND = r"""({sample,numbers,diagnose=false}) => {
             if (equal(candidate.path,sample.path)) stats.esatti++;
             if (equal(stable(candidate.path),wanted)) {
                 stats.stabili++;
-                found.push(el);
+                if (!equal(candidate.icons,sample.icons)) continue;
+                stats.stessa_icona++;
+                const sameBranch = sample.branch.length > 0 && equal(candidate.branch,sample.branch);
+                if (sameBranch) stats.stesso_ramo++;
+                found.push({el,sameBranch});
             } else stats.percorso_diverso++;
         }
     }
     scan(document);
-    const element = found.length === 1 ? found[0] : null;
+    // A duplicate must match the demonstrated branch. Never break ties
+    // with query order or the first visible result.
+    const eligible = stats.stabili > 1 ? found.filter(item=>item.sameBranch) : found;
+    const element = eligible.length === 1 ? eligible[0].el : null;
     return diagnose ? {element,stats} : element;
 }""".replace("DESCRIBE", DESCRIBE)
 
@@ -605,7 +636,8 @@ def learned_control(page, check, first):
         stats = result.evaluate("r => r.stats")
         report = check.report["controlli"] = {
             k: stats[k] for k in ("visibili", "nella_riga", "esatti", "stabili", "esclusi",
-                                  "senza_numero", "azione_incerta", "percorso_diverso")
+                                  "senza_numero", "azione_incerta", "percorso_diverso",
+                                  "duplicati_dom", "stessa_icona", "stesso_ramo")
             if type(stats.get(k)) is int}
         handle = result.get_property("element")
     finally:
