@@ -102,11 +102,13 @@ def query_check(query, body):
     languages = [value for key, value in query if key == "language"]
     language = languages[0] if len(languages) == 1 and languages[0] in portal.LANGUAGES else None
     guests = [value for key, value in query if key == "asGuest"]
+    flags = [value for key, value in query if key == "htmlEncode"]
+    html_encode = flags == ["true"] if flags in (["true"], ["false"]) else None
     method = body["method"]
     cls = body.get("classname")
     extras = []
     for key, value in query:
-        if key in {"language", "asGuest"}:
+        if key in {"language", "asGuest"} or (key == "htmlEncode" and html_encode is not None):
             continue
         if key == method:
             label = "nome_metodo"
@@ -121,9 +123,9 @@ def query_check(query, body):
                 "booleano" if value in ("true", "false") else
                 "numerico" if value.isdecimal() else "altro")
         extras.append([label, kind])
-    return dict(lingua=language, asGuest_false=guests == ["false"],
+    return dict(lingua=language, asGuest_false=guests == ["false"], htmlEncode=html_encode,
                 query_completa=bool(language and sorted(query) ==
-                                    sorted(portal.billing_query(language).items())),
+                                    sorted(portal.billing_query(language, html_encode=html_encode).items())),
                 residui=extras)
 
 

@@ -2,6 +2,12 @@
 
 Per la sincronizzazione usa HTTP diretto con aiohttp. Evita Playwright, clic automatici e dipendenze dal DOM. I vecchi esperimenti con il browser restano separati. Il comando di controllo ora legge una cattura HTTP locale. Le vecchie opzioni `--profile`, `--chromium` e i comandi `setup` e `sync` del precedente script sono stati rimossi.
 
+## Autenticazione prevista
+
+L’utente avvia il collegamento da Home Assistant e completa personalmente l’accesso e l’eventuale CAPTCHA nel proprio browser. L’integrazione deve ricevere dal flusso di autorizzazione MyAQP quanto serve per creare una sessione dedicata. Home Assistant esegue poi le richieste HTTP in autonomia. Alla scadenza, se manca un rinnovo supportato, richiede un nuovo accesso nel browser dell’utente.
+
+Il passaggio dell’autorizzazione dal browser a Home Assistant resta da verificare. Il solo evento frontdoor nel HAR non dimostra che MyAQP consenta di delegare la sessione. Il file HAR serve soltanto per la diagnostica locale. Evita di trasferire profili, cookie o token del browser.
+
 ## Verifica delle richieste
 
 Usa un HAR recente con le risposte delle tre operazioni. Se manca, apri il [portale](https://my.aqp.it/) in Chrome e accedi personalmente. In DevTools apri Network, attiva Preserve log, svuota la lista, ricarica le forniture, apri lo storico di un contratto e scarica una sola fattura. Esporta il HAR con contenuti nella versione sanitizzata. Anche questa può includere dati personali e PDF. Conservala fuori dal repository, evita di condividerla ed eliminala dopo il controllo.
@@ -23,4 +29,4 @@ Il controllo sceglie a ritroso la sequenza che termina con l’ultima richiesta 
 
 Il controllo funziona offline, senza usare cookie o token per connettersi. Non modifica la configurazione e non deposita documenti. Il client di rete richiede ancora una sessione autorizzata fornita dal chiamante. Il rinnovo, il percorso reale e l’importazione periodica in Home Assistant restano da verificare sul servizio.
 
-Aggiungi `--trasporto` a `check` per ottenere un riepilogo compatto delle tre richieste selezionate. Mostra nomi consentiti di parametri e intestazioni, tipi dei campi extra e presenza del tipo MIME JSON. La lingua è limitata a un elenco fisso di codici italiani e inglesi. Gli altri valori restano locali e i nomi sconosciuti diventano `*`. Il confronto controlla se la query corrisponde esattamente a quella opzionale del client con lingua e `asGuest=false`, senza considerare l’ordine. `residui` classifica i parametri aggiuntivi, inclusi quelli derivati dal metodo. Il client invia `namespace` come stringa vuota nelle tre operazioni. La presenza di un campo nella cattura non dimostra che il server lo richieda.
+Aggiungi `--trasporto` a `check` per ottenere un riepilogo compatto delle tre richieste selezionate. Mostra nomi consentiti di parametri e intestazioni, tipi dei campi extra e presenza del tipo MIME JSON. La lingua è limitata a un elenco fisso di codici italiani e inglesi. Il controllo mostra anche il valore booleano di `htmlEncode`. Gli altri valori restano locali e i nomi sconosciuti diventano `*`. Il confronto controlla se la query corrisponde esattamente a quella opzionale del client con lingua, `asGuest=false` e, se presente, il booleano `htmlEncode`, senza considerare l’ordine. `residui` classifica i parametri aggiuntivi, inclusi quelli derivati dal metodo. Il client invia `namespace` come stringa vuota nelle tre operazioni. La presenza di un campo nella cattura non dimostra che il server lo richieda.

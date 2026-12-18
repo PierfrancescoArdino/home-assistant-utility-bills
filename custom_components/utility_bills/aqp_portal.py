@@ -23,11 +23,16 @@ LIST_LIMIT = 4_000_000
 LANGUAGES = frozenset({"it", "it_IT", "it-IT", "en", "en_US", "en-US", "en_GB", "en-GB"})
 
 
-def billing_query(language: str) -> dict[str, str]:
+def billing_query(language: str, *, html_encode: bool | None = None) -> dict[str, str]:
     """Only for the authenticated billing client, never for login."""
     if language not in LANGUAGES:
         raise ValueError("Unsupported MyAQP language")
-    return {"language": language, "asGuest": "false"}
+    query = {"language": language, "asGuest": "false"}
+    if html_encode is not None:
+        if type(html_encode) is not bool:
+            raise ValueError("Invalid MyAQP htmlEncode")
+        query["htmlEncode"] = "true" if html_encode else "false"
+    return query
 
 
 @dataclass(frozen=True)
@@ -57,9 +62,12 @@ class Access:
     """One dedicated session per account, owned and closed by this client."""
 
     def __init__(self, authorize: SessionFactory, *, renew: SessionFactory | None = None,
-                 language: str | None = None):
+                 language: str | None = None, html_encode: bool | None = None):
         # The provider must explicitly support renewal and supply a fresh session.
-        self._query = billing_query(language) if language is not None else None
+        if html_encode is not None and language is None:
+            raise ValueError("MyAQP language required with htmlEncode")
+        self._query = (billing_query(language, html_encode=html_encode)
+                       if language is not None else None)
         self._renew = renew
         self.renewed = False
         self._authorize = authorize

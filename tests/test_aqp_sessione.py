@@ -888,7 +888,7 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         async def handler(request):
             payload = await request.json()
             self.assertEqual(payload["namespace"], "")
-            self.assertEqual(dict(request.query), {"language": "it", "asGuest": "false"})
+            self.assertEqual(dict(request.query), {"language": "it", "asGuest": "false", "htmlEncode": "false"})
             calls.append((payload["method"], payload["params"]))
             result = next(r for m, p, r in data() if m == payload["method"])
             return web.json_response({"returnValue": result}, status=status)
@@ -903,7 +903,7 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         binding = worker.digest("00123", schema.records["00123"])
         seen = [worker.digest("00123", str(n)) for n in range(600001, 600037)]
         config = dict(binding=binding, seen=seen)
-        async with TestServer(app) as server, worker.portal.Access(authorize, language="it") as access:
+        async with TestServer(app) as server, worker.portal.Access(authorize, language="it", html_encode=False) as access:
             client = worker.portal.MyAQP(access, schema, ["00123"])
             with patch.object(worker.portal, "ENDPOINT", str(server.make_url("/execute"))):
                 result = await worker.sync_http(client, config)
@@ -963,3 +963,30 @@ class NativeHTTP(IsolatedAsyncioTestCase):
         self.assertEqual(result["residui"], [["contiene_metodo", "vuoto"]])
         with self.assertRaises(ValueError):
             worker.portal.billing_query("it&private=secret")
+
+    def test_html_encode_round_trip(self):
+        from tools import aqp_sync as worker
+        for flag, text in [(False, "false"), (True, "true")]:
+            entries = self.capture()
+            for item in entries:
+                item["request"]["url"] = (worker.portal.ENDPOINT +
+                    "?language=it&asGuest=false&htmlEncode=" + text)
+            for info in worker.transport(entries, [1, 2, 3]):
+                check = info["confronto"]
+                self.assertIs(check["htmlEncode"], flag)
+                self.assertTrue(check["query_completa"])
+                self.assertEqual(check["residui"], [])
+            self.assertEqual(worker.portal.billing_query("it", html_encode=flag)["htmlEncode"], text)
+
+    def test_invalid_html_encode(self):
+        from tools import aqp_sync as worker
+        query = [("language", "it"), ("asGuest", "false")]
+        for values in ([""], ["secret"], ["true", "false"], ["false", "false"]):
+            result = worker.query_check(query + [("htmlEncode", v) for v in values], {"method": PDF})
+            self.assertFalse(result["query_completa"])
+            self.assertIsNone(result["htmlEncode"])
+            self.assertNotIn("secret", json.dumps(result))
+        with self.assertRaises(ValueError):
+            worker.portal.billing_query("it", html_encode="false")
+        with self.assertRaises(ValueError):
+            worker.portal.Access(Mock(), html_encode=True)
