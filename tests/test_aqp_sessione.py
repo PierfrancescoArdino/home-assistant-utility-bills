@@ -692,3 +692,48 @@ class ChromiumCards(TestCase):
                 self.assertEqual(page.evaluate("a=>("+session.CARD+")(a).info.action", args), "ambiguo")
             finally:
                 browser.close()
+
+    def test_learn_separate_expander_and_reopen(self):
+        import os
+        executable = os.getenv("AQP_TEST_CHROMIUM")
+        if not executable:
+            self.skipTest("Set AQP_TEST_CHROMIUM for offline browser tests")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=executable, args=["--disable-gpu"])
+            try:
+                page = browser.new_page()
+                html = """<body>
+                    <aside><b>Invoice Number: 0000600000</b></aside>
+                    <article><header><b>Invoice Number: 0000600000</b>
+                    <button id="chevron"><svg width="20" height="20"><rect width="20" height="20"/></svg></button>
+                    </header><section style="max-height:0;overflow:hidden">
+                    <input type=checkbox>Additional details:<b>Invoice Number: 0000600000</b>
+                    <div>Download Invoice <a href="javascript:void(0);" onclick="window.downloads++">CLICK HERE</a></div>
+                    </section></article>
+                    <aside><b>Invoice Number: 0000600000</b></aside>
+                    <script>window.downloads=0;
+                    document.querySelector('button').addEventListener('click',()=>{
+                        document.querySelector('section').style.maxHeight='500px'
+                    });</script></body>"""
+                page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+                page.goto(session.PORTAL)
+                first, check = session.Check(), session.Check()
+                first.bills = check.bills = {("123","600000"): 1}
+                with patch("builtins.print", side_effect=lambda *a,**kw: page.locator("rect").click()):
+                    self.assertEqual(session.learn_opener(page, first), "ok")
+                self.assertEqual(first.open_key, ("123","600000"))
+                page.reload()
+                node, key = session.card_control(page, check, first)
+                self.assertTrue(check.report["controlli"]["espansione_eseguita"])
+                self.assertTrue(session.prepare_card_click(page, check, node, key))
+                node.click(timeout=2000)
+                self.assertEqual(page.evaluate("window.downloads"), 1)
+                self.assertFalse(page.locator("input").is_checked())
+                page.reload()
+                page.locator("#chevron").evaluate("el=>el.setAttribute('title','Paga ora')")
+                args = dict(numbers=["600000"],wanted=0,opener=first.opener)
+                self.assertEqual(page.evaluate("a=>("+session.CARD+")(a).info.action", args),
+                                 "apertura_non_identificata")
+            finally:
+                browser.close()

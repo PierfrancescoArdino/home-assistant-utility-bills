@@ -48,6 +48,8 @@ class Check:
     def __init__(self):
         self.report = {"http": {}, "forniture": 0, "righe": 0, "pdf_verificati": 0}
         self.sample = None
+        self.opener = None
+        self.open_key = None
         self.pending = deque()
         self.download = None
         self.routes = self.report["post_percorso"] = dict(standard=0, apex=0, aura=0,
@@ -743,7 +745,7 @@ def watch_click(page, check):
 
 # An invoice card consists of a summary followed by a collapsible details
 # panel. "CLICK HERE" is meaningful only in the invoice download field.
-CARD = r"""({numbers, wanted}) => {
+CARD = r"""({numbers, wanted, opener=null, clicked=null}) => {
     const clean = s => String(s || '').replace(/\s+/g,' ').trim();
     const text = el => clean(el.innerText || el.textContent);
     const parent = el => el.parentElement || el.getRootNode()?.host;
@@ -832,6 +834,47 @@ CARD = r"""({numbers, wanted}) => {
         }
     }
     info.locali = choices.length;
+    // Relate the demonstrated click to this card, not to the whole page.
+    if (opener || clicked) {
+        const miss = {node:null, info:{...info,action:'apertura_non_identificata'}};
+        if (hidden.length!==1 || choices.length!==1) return miss;
+        const titlePath = chain(choices[0]);
+        const card = chain(hidden[0][0]).find(p=>titlePath.includes(p));
+        if (!card || card===document.body || card===document.documentElement) return miss;
+        const ids = new Set((text(card).match(/\d+/g)||[]).map(canon).filter(n=>known.includes(n)));
+        if (ids.size>1) return miss;
+        function signature(el) {
+            const route = chain(el);
+            const end = route.indexOf(card);
+            if (end<1) return null;
+            const parts = [];
+            for (const p of route.slice(0,end)) {
+                if (p.matches('input,select,textarea,label,[role=checkbox],:disabled,[aria-disabled=true]') ||
+                    (p.form && p.type==='submit')) return null;
+                if (p.matches('a[href]') && !/^(?:#|javascript:\s*void\s*\(\s*0\s*\)\s*;?)$/i.test(
+                    clean(p.getAttribute('href')))) return null;
+                const marks = ['role','aria-label','title','icon-name','data-action'].map(k=>clean(p.getAttribute(k)));
+                const label = text(p);
+                if (/pagamento|paga ora|pay now|delete|elimina|modifica|annulla|revoca|download invoice/i.test(
+                    marks.join(' ')+' '+label)) return null;
+                const siblings = Array.from(p.parentNode.children).filter(x=>x.localName===p.localName);
+                parts.push([p.localName,siblings.indexOf(p),siblings.length,marks,label.length<80?label:'']);
+            }
+            return parts;
+        }
+        if (clicked) {
+            const path = signature(clicked);
+            return path ? {node:null,info,learned:path} : miss;
+        }
+        const matches = [];
+        for (const el of seen) {
+            if (el.localName!==opener[0][0] || !el.getClientRects().length ||
+                getComputedStyle(el).visibility!=='visible' || folded(el)) continue;
+            if (JSON.stringify(signature(el))===JSON.stringify(opener)) matches.push(el);
+        }
+        info.comandi = matches.length;
+        return matches.length===1 ? {node:matches[0],info:{...info,action:'espandi'}} : miss;
+    }
     // A title and its nested spans may all refer to the same toggle.
     const toggles = new Set();
     for (const el of choices) {
@@ -858,9 +901,55 @@ CARD = r"""({numbers, wanted}) => {
 }"""
 
 
+ARM_PANEL = r"""args => {
+    let path = null;
+    const listen = event => {
+        if (!event.isTrusted || event.button!==0) return;
+        const clicked = event.composedPath().find(p=>p instanceof Element);
+        if (!clicked) return;
+        const result = (CARD_SCAN)({...args,clicked});
+        if (result.learned) path = result.learned;
+    };
+    window.addEventListener('click',listen,true);
+    return () => path;
+}""".replace("CARD_SCAN", CARD)
+
+
+def learn_opener(page, first):
+    keys = list(first.bills)
+    args = {"numbers": [n for _, n in keys], "wanted": -1}
+    info = page.evaluate("a=>("+CARD+")(a).info", args)
+    if info["row"] < 0 or info["action"] != "espandi":
+        return "serve_prima_fattura_chiusa"
+    args["wanted"] = info["row"]
+    reader = page.evaluate_handle(ARM_PANEL, args)
+    try:
+        print("ORA apri solo i dettagli della prima fattura. Non scaricare il PDF.", flush=True)
+        for _ in range(240):
+            page.wait_for_timeout(500)
+            first.drain()
+            if not official(page.url) or list(first.bills) != keys or first.pdf:
+                return "storico_cambiato"
+            info = page.evaluate("a=>("+CARD+")(a).info", args)
+            if info["action"] == "scarica":
+                sample = reader.evaluate("read => read()")
+                if not sample:
+                    return "apertura_non_associata"
+                first.opener = sample
+                first.open_key = keys[args["wanted"]]
+                return "ok"
+        return "dettagli_non_aperti"
+    finally:
+        reader.dispose()
+
+
 def card_control(page, check, first):
     keys = list(check.bills)
     args = {"numbers": [n for _, n in keys], "wanted": -1}
+    if first.opener:
+        if first.open_key not in keys:
+            return None, None
+        args.update(wanted=keys.index(first.open_key), opener=first.opener)
     if first.pdf_key:
         if first.pdf_key not in keys:
             return None, None
@@ -1116,7 +1205,12 @@ def run_sync_test(pw, profile, executable, learn, automatic_check):
             if not official(page.url) or not check.bills or login_visible([page]):
                 return 1
             history_url = page.url
-            if learn:
+            if learn == "apertura":
+                outcome = learn_opener(page, first)
+                print(json.dumps({"apertura_manuale": outcome}), flush=True)
+                if outcome != "ok":
+                    return 1
+            elif learn:
                 outcome = learn_control(page, first)
                 print(json.dumps({"comando_manuale": outcome}), flush=True)
                 if outcome not in ("ok", "usa_dettagli_fattura"):
@@ -1150,6 +1244,8 @@ def profile_report(profile, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--impara-apertura", action="store_true",
+                        help="Con --test-sync mostra come aprire la prima fattura")
     parser.add_argument("--impara-download", action="store_true",
                         help="Con --test-sync riprova il comando di una fattura verificata manualmente")
     parser.add_argument("--test-sync", action="store_true",
@@ -1168,6 +1264,8 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     os.umask(0o077)
+    if args.impara_apertura and (not args.test_sync or args.impara_download):
+        parser.error("--impara-apertura richiede --test-sync senza --impara-download")
     if args.impara_download and not args.test_sync:
         parser.error("--impara-download richiede --test-sync")
     if args.test_sync and (args.test_schede or args.test_sessione or args.har or args.inbox or args.controlla_profilo):
@@ -1193,7 +1291,7 @@ def main():
         parser.error("Usa una directory privata con permessi 700.")
     if args.test_sync:
         with sync_playwright() as pw:
-            return sync_test(pw, args.profile, args.chromium, args.impara_download)
+            return sync_test(pw, args.profile, args.chromium, "apertura" if args.impara_apertura else args.impara_download)
     if args.test_schede:
         print("Accedi se necessario e apri le forniture. Poi lascia lavorare il browser.", flush=True)
         with sync_playwright() as pw:
