@@ -22,6 +22,10 @@ from .supplies import normalize_contract
 
 ENDPOINT = "https://my.aqp.it/webruntime/api/apex/execute"
 LIST_LIMIT = 4_000_000
+SESSION_ENDPOINT = "https://my.aqp.it/sfsites/c/_nc_external/system/security/session/SessionTimeServlet"
+SESSION_CHECK_INTERVAL = 15 * 60
+SESSION_RENEW_THRESHOLD = 60 * 60
+SESSION_RESPONSE_LIMIT = 4096
 LANGUAGES = frozenset({"it", "it_IT", "it-IT", "en", "en_US", "en-US", "en_GB", "en-GB"})
 
 
@@ -73,13 +77,49 @@ class DelegatedSession:
 SessionFactory = Callable[[], Awaitable[aiohttp.ClientSession | DelegatedSession]]
 
 
+async def _session_remaining(session: aiohttp.ClientSession, *, renew: bool = False) -> int:
+    """Check an already authorized dedicated session; never follow sign-in redirects."""
+    params = {"buster": str(time.time_ns() // 1_000_000)}
+    if renew:
+        params["updateTimedOutSession"] = "true"
+    async with session.get(SESSION_ENDPOINT, params=params, allow_redirects=False,
+                           headers={"Cache-Control": "no-cache", "Referer": "https://my.aqp.it/"}) as response:
+        if response.status in (401, 403) or 300 <= response.status < 400:
+            raise ReauthenticationRequired()
+        if response.status != 200:
+            raise RuntimeError("MyAQP session status unavailable")
+        if response.content_type == "text/html":
+            raise ReauthenticationRequired()
+        raw = bytearray()
+        async for part in response.content.iter_chunked(1024):
+            if len(raw) + len(part) > SESSION_RESPONSE_LIMIT:
+                raise ParseError("MyAQP session response too large")
+            raw.extend(part)
+    # Salesforce prefixes the JSON with an anti-hijacking guard. Never execute it.
+    try:
+        value = json.loads(raw.strip().removeprefix(b"while(1);").strip())
+    except (ValueError, RecursionError):
+        raise ParseError("Invalid MyAQP session response") from None
+    if not isinstance(value, dict) or type(value.get("sr")) is not int:
+        raise ParseError("Invalid MyAQP session timer")
+    if value["sr"] <= 0:
+        raise ReauthenticationRequired()
+    return value["sr"]
+
+
 class Access:
     """One dedicated session per account, owned and closed by this client."""
 
     def __init__(self, authorize: SessionFactory, *, renew: SessionFactory | None = None,
                  language: str | None = DEFAULT_LANGUAGE,
-                 html_encode: bool | None = DEFAULT_HTML_ENCODE):
-        # The provider must explicitly support renewal and supply a fresh session.
+                 html_encode: bool | None = DEFAULT_HTML_ENCODE,
+                 session_maintenance: bool = False):
+        # Both renewal mechanisms require explicit provider support. The optional
+        # idle-timer maintenance never extends the delegated grant's expiry.
+        if type(session_maintenance) is not bool:
+            raise ValueError("Invalid MyAQP session maintenance setting")
+        self._session_maintenance = session_maintenance
+        self._next_session_check = 0.0
         if html_encode is not None and language is None:
             raise ValueError("MyAQP language required with htmlEncode")
         self._query = (billing_query(language, html_encode=html_encode)
@@ -104,6 +144,7 @@ class Access:
             await self._close()
 
     async def _close(self):
+        self._next_session_check = 0.0
         self._expires_at = None
         session, self._session = self._session, None
         if session is not None:
@@ -122,13 +163,26 @@ class Access:
             self._expires_at = grant.expires_at
         else:
             self._session = grant
-            if self._account is not None:
+            if self._account is not None or self._session_maintenance:
                 raise ReauthenticationRequired()
         if self._session is None or self._session.closed:
             raise ReauthenticationRequired()
 
     def _due(self):
         return self._expires_at is not None and self._expires_at <= time.time() + 30
+
+    async def _maintain_session(self):
+        if not self._session_maintenance or time.monotonic() < self._next_session_check:
+            return
+        remaining = await _session_remaining(self._session)
+        if remaining <= SESSION_RENEW_THRESHOLD:
+            renewed = await _session_remaining(self._session, renew=True)
+            confirmed = await _session_remaining(self._session)
+            if (renewed <= remaining or renewed <= SESSION_RENEW_THRESHOLD
+                    or confirmed <= SESSION_RENEW_THRESHOLD or confirmed <= remaining):
+                raise RuntimeError("MyAQP session renewal not confirmed")
+            self.renewed = True
+        self._next_session_check = time.monotonic() + SESSION_CHECK_INTERVAL
 
     async def read(self, request: dict, limit: int):
         async with self._lock:
@@ -140,14 +194,19 @@ class Access:
                         await self._close()
                         await self._open(self._authorize)
                     if not self._due():
-                        try:
-                            return await self._read_once(request, limit)
-                        except _Expired:
-                            pass
+                        await self._maintain_session()
+                        if not self._due():
+                            try:
+                                return await self._read_once(request, limit)
+                            except _Expired:
+                                pass
                     if self._renew is None:
                         raise ReauthenticationRequired()
                     await self._close()
                     await self._open(self._renew)
+                    if self._due():
+                        raise ReauthenticationRequired()
+                    await self._maintain_session()
                     if self._due():
                         raise ReauthenticationRequired()
                     try:
