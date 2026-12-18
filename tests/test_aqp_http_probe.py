@@ -1,7 +1,7 @@
 """Offline tests for the MyAQP authenticated HTTP diagnostic."""
 import json
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from tools import aqp_http_probe as probe
 
@@ -129,3 +129,75 @@ class TestAccessLogin(IsolatedAsyncioTestCase):
                         await access.check_authenticated()
                     session.close.assert_awaited_once()
                     session.post.assert_called_once()
+
+
+class TestIndependentProbe(IsolatedAsyncioTestCase):
+    def cookie(self, name="example", domain="my.aqp.it", path="/", expiry=-1):
+        return dict(name=name, value="synthetic", domain=domain, path=path,
+                    expires=expiry, secure=True, httpOnly=True)
+
+    async def test_cookie_scope_and_expiry(self):
+        jar = probe.local_cookie_jar([
+            self.cookie("root", ".aqp.it"),
+            self.cookie("path", path="/webruntime"),
+            self.cookie("expired", expiry=1),
+            self.cookie("external", domain="other.invalid"),
+        ])
+        self.assertEqual(set(jar.filter_cookies(probe.URL(portal.ENDPOINT))), {"root", "path"})
+        self.assertEqual(set(jar.filter_cookies(probe.URL(portal.SESSION_ENDPOINT))), {"root"})
+        self.assertFalse(jar.filter_cookies(probe.URL("https://other.aqp.it/")))
+        self.assertFalse(jar.filter_cookies(probe.URL("http://my.aqp.it/")))
+
+    def sample(self):
+        return [{"AQP_Numero_Contratto__c": "123", "Account": {
+            "ParentId": "owner", "Parent": {"Id": "owner", "AQP_Business_Partner__c": "bp"},
+            "AQP_Conto_Contrattuale__c": "ca"}}]
+
+    async def check_case(self, *, mismatch=False, rejected=False, renew=False):
+        schema = supplies_schema()
+        schema.supplies(self.sample())
+        expected = dict(schema.records)
+        if mismatch:
+            expected = {"other": ("synthetic",)}
+        session = AsyncMock()
+        access = AsyncMock()
+        access.check_authenticated.return_value = True
+        access.read.return_value = self.sample()
+        if rejected:
+            access.check_authenticated.side_effect = portal.ReauthenticationRequired()
+        report = {"sessione_indipendente": False}
+        with patch.object(probe.aiohttp, "ClientSession") as factory, \
+                patch.object(portal, "Access") as access_factory, \
+                patch.object(portal, "_session_remaining",
+                             new_callable=AsyncMock) as timer_mock:
+            factory.return_value.__aenter__.return_value = session
+            access_factory.return_value.__aenter__.return_value = access
+            timer_mock.side_effect = [5000, 4900, 7200, 7199]
+            if rejected:
+                with self.assertRaises(portal.ReauthenticationRequired):
+                    await probe.independent_probe([self.cookie()], "synthetic",
+                                                  schema, expected, renew=renew, report=report)
+                access.read.assert_not_awaited()
+                timer_mock.assert_not_awaited()
+            else:
+                await probe.independent_probe([self.cookie()], "synthetic",
+                                              schema, expected, renew=renew, report=report)
+                self.assertEqual(timer_mock.await_count, 1 if mismatch or not renew else 4)
+                self.assertFalse(factory.call_args.kwargs["trust_env"])
+        self.assertNotIn("synthetic", json.dumps(report))
+        return report
+
+    async def test_same_supplies(self):
+        report = await self.check_case(renew=True)
+        self.assertEqual(report["esito"], "http_verificato_con_aiohttp")
+        self.assertTrue(report["sessione_indipendente"])
+        self.assertTrue(report["rinnovo_confermato"])
+
+    async def test_mismatch_never_renews(self):
+        report = await self.check_case(mismatch=True, renew=True)
+        self.assertEqual(report["esito"], "forniture_diverse")
+        self.assertFalse(report["sessione_indipendente"])
+
+    async def test_denial_never_reads_or_renews(self):
+        report = await self.check_case(rejected=True, renew=True)
+        self.assertFalse(report["sessione_indipendente"])
