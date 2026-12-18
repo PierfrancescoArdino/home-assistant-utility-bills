@@ -335,12 +335,33 @@ class GuidedDownload(TestCase):
         page = Mock(url=session.PORTAL)
         events = iter(data())
         page.goto.side_effect = lambda *a, **kw: send(check, [next(events)])
-        button = page.evaluate_handle.return_value.as_element.return_value
+        result = page.evaluate_handle.return_value
+        result.evaluate.return_value = {"stabili": 1}
+        button = result.get_property.return_value.as_element.return_value
         button.evaluate.return_value = first.sample
         button.click.side_effect = lambda **kw: send(check, [next(events)])
         outcome = session.automatic_invoice(page, check, first, session.PORTAL + "history")
         self.assertEqual(outcome, "fattura_diversa_dalla_riga")
         button.click.assert_called_once()
+
+    def test_guided_diagnostics_are_redacted(self):
+        first, check, page = session.Check(), session.Check(), Mock()
+        result = page.evaluate_handle.return_value
+        result.evaluate.return_value = {"stabili":2, "private":"secret", "nella_riga":3}
+        result.get_property.return_value.as_element.return_value = None
+        self.assertEqual(session.learned_control(page, check, first), (None, None))
+        self.assertEqual(check.report["controlli"], {"stabili":2,"nella_riga":3,"stato":"ambiguo"})
+        result.dispose.assert_called_once()
+
+    def test_guided_rechecks_identity(self):
+        first, check, page = session.Check(), session.Check(), Mock()
+        result = page.evaluate_handle.return_value
+        result.evaluate.return_value = {"stabili":1}
+        button = result.get_property.return_value.as_element.return_value
+        button.evaluate.return_value = False
+        self.assertEqual(session.learned_control(page, check, first), (None, None))
+        self.assertEqual(check.report["controlli"]["stato"], "cambiato")
+        button.click.assert_not_called()
 
     def test_dom_match_requires_unique_control(self):
         import shutil
@@ -365,9 +386,20 @@ listen({button:0,isTrusted:true,composedPath:()=>[make("600000","Documento")]});
 const sample=read();
 assert.equal(sample.state,"ok");
 const ok=make("600000","Documento");
+const icon=Object.assign(new Element(), {localName:"path",parentElement:ok,matches:()=>false});
+ok.matches=s=>s.startsWith("button,");
+const learnIcon=arm(numbers);
+listen({button:0,isTrusted:true,composedPath:()=>[icon,ok]});
+assert.deepEqual(learnIcon(),sample);
 const nodes=[make("600001","Documento"),make("600000","Paga"),ok];
 global.document={querySelectorAll:()=>nodes};
 assert.equal(find({sample,numbers}),ok);
+ok.getAttribute=k=>({title:"Documento",class:"lwc-abc89 slds-is-active hover"})[k];
+const probe=find({sample,numbers,diagnose:true});
+assert.equal(probe.element,ok);
+assert.equal(probe.stats.esatti,0);
+assert.equal(probe.stats.stabili,1);
+assert.equal(probe.stats.esclusi,1);
 nodes.push(make("600000","Documento"));
 assert.equal(find({sample,numbers}),null);
 """

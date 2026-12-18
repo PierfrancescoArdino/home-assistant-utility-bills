@@ -510,32 +510,69 @@ DESCRIBE = r"""(el, numbers) => {
     return {state:'ok', row, path};
 }"""
 
+# Pointer clicks often land on a path inside an SVG. Prefer the actual
+# control, but never walk out of the invoice cell to select a row action.
+ANCHOR = r"""el => {
+    let graphic = null;
+    for (let p=el,i=0; p && i<8; p=p.parentElement || p.getRootNode().host,i++) {
+        if (p.matches('tr,td,li,article,[role=row],[role=cell],body,html')) break;
+        if (p.matches('button,a,[role=button],[role=link],[onclick],lightning-button-icon')) return p;
+        if (p.localName==='svg') graphic=p;
+    }
+    return graphic || el;
+}"""
+
 ARM = r"""numbers => {
     let descriptor = null;
     function learn(event) {
         if (!event.isTrusted || event.button!==0) return;
         const el = event.composedPath().find(p => p instanceof Element);
         if (!el) return;
-        descriptor = (DESCRIBE)(el, numbers);
+        descriptor = (DESCRIBE)((ANCHOR)(el), numbers);
         window.removeEventListener('click', learn, true);
     }
     window.addEventListener('click', learn, true);
     return () => descriptor;
-}""".replace("DESCRIBE", DESCRIBE)
+}""".replace("DESCRIBE", DESCRIBE).replace("ANCHOR", ANCHOR)
 
-FIND = r"""({sample,numbers}) => {
+FIND = r"""({sample,numbers,diagnose=false}) => {
     const found = [];
+    const stats = {visibili:0, nella_riga:0, esatti:0, stabili:0, esclusi:0,
+                   senza_numero:0, azione_incerta:0, percorso_diverso:0};
+    const equal = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+    const stable = path => path.map(([tag,pos,attrs,text]) => {
+        const a = attrs.slice();
+        a[7] = a[7].split(/\s+/).filter(c => c &&
+            !/^(?:lwc-[a-z0-9]+|(?:is-|slds-is-)?(?:hover|active|focus|focused|pressed|selected))$/i.test(c)
+        ).sort().join(' ');
+        return [tag,pos,a,text];
+    });
+    const wanted = stable(sample.path);
     function scan(root) {
         for (const el of root.querySelectorAll('*')) {
             if (el.shadowRoot) scan(el.shadowRoot);
             if (el.localName!==sample.path[0][0] || !el.getClientRects().length ||
                 getComputedStyle(el).visibility!=='visible') continue;
+            stats.visibili++;
             const candidate = (DESCRIBE)(el, numbers);
-            if (JSON.stringify(candidate) === JSON.stringify(sample)) found.push(el);
+            if (candidate.state!=='ok') {
+                if (candidate.state==='numero_non_vicino') stats.senza_numero++;
+                else if (candidate.state==='azione_incerta') stats.azione_incerta++;
+                else stats.esclusi++;
+                continue;
+            }
+            if (candidate.row!==sample.row) continue;
+            stats.nella_riga++;
+            if (equal(candidate.path,sample.path)) stats.esatti++;
+            if (equal(stable(candidate.path),wanted)) {
+                stats.stabili++;
+                found.push(el);
+            } else stats.percorso_diverso++;
         }
     }
     scan(document);
-    return found.length === 1 ? found[0] : null;
+    const element = found.length === 1 ? found[0] : null;
+    return diagnose ? {element,stats} : element;
 }""".replace("DESCRIBE", DESCRIBE)
 
 
@@ -562,14 +599,29 @@ def learn_control(page, first):
 
 def learned_control(page, check, first):
     numbers = [n for _, n in check.bills]
-    handle = page.evaluate_handle(FIND, {"sample": first.sample, "numbers": numbers})
+    args = {"sample": first.sample, "numbers": numbers, "diagnose": True}
+    result = page.evaluate_handle(FIND, args)
+    try:
+        stats = result.evaluate("r => r.stats")
+        report = check.report["controlli"] = {
+            k: stats[k] for k in ("visibili", "nella_riga", "esatti", "stabili", "esclusi",
+                                  "senza_numero", "azione_incerta", "percorso_diverso")
+            if type(stats.get(k)) is int}
+        handle = result.get_property("element")
+    finally:
+        result.dispose()
     element = handle.as_element()
     if element is None or not element.is_visible() or not element.is_enabled():
+        report["stato"] = ("ambiguo" if report.get("stabili", 0) > 1 else
+                           "non_interagibile" if element is not None else "assente")
         handle.dispose()
         return None, None
-    if element.evaluate(DESCRIBE, numbers) != first.sample:
+    # Recompute uniqueness and identity after the visibility checks.
+    if not element.evaluate("(el,args) => (" + FIND + ")(args).element === el", args):
+        report["stato"] = "cambiato"
         handle.dispose()
         return None, None
+    report["stato"] = "univoco"
     return element, first.pdf_key
 
 
