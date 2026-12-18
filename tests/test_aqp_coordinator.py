@@ -218,3 +218,30 @@ class Lifecycle(IsolatedAsyncioTestCase):
             self.notice.async_dismiss.assert_called_once()
             await c.configure_aqp_http([])
             self.assertFalse(c.db["sources"]["aqp_http"]["active"])
+
+    async def test_edison_keeps_first_auth_reason_until_success(self):
+        edison = importlib.import_module("_aqp_coordinator.edison_portal")
+        c = self.c
+        sid = "edison_test"
+        source = dict(kind="portal", provider="edison", selected=[], active=True, name="Test")
+        c.db["sources"][sid] = source
+        c.db["source_health"][sid] = {"last_success": "prior"}
+        fresh = types.SimpleNamespace(secret={}, renewed=False)
+        rejected = types.SimpleNamespace(secret={}, renewed=True)
+        rejected.bills = Mock(side_effect=edison.EdisonAuthError("refresh_400"))
+        async def nothing():
+            for bill in ():
+                yield bill
+        fresh.bills = nothing
+        c._edison_client = AsyncMock(side_effect=[rejected, None, fresh])
+        c.edison_store = Mock(return_value=AsyncMock())
+        await c.poll(sid, source)
+        health = c.db["source_health"][sid]
+        self.assertEqual(health["auth_reason"], "refresh_400")
+        await c.poll(sid, source)
+        again = c.db["source_health"][sid]
+        self.assertEqual(again["auth_reason"], "refresh_400")
+        self.assertEqual(again["auth_detected_at"], health["auth_detected_at"])
+        self.assertEqual(again["last_success"], "prior")
+        await c.poll(sid, source)
+        self.assertNotIn("auth_reason", c.db["source_health"][sid])

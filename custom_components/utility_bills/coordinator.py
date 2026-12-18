@@ -367,6 +367,7 @@ class BillsCoordinator(DataUpdateCoordinator):
     async def poll(self, sid, source):
         now = datetime.now(timezone.utc).isoformat()
         state = "ok"
+        auth_reason = None
         if source.get("kind") == "aqp_http":
             try:
                 state = await self._poll_aqp_http(sid, source)
@@ -395,8 +396,10 @@ class BillsCoordinator(DataUpdateCoordinator):
                         async for uid, record, pdf in portals.pull(
                                 client, get_seen(self.db, sid), isolate_invalid=True):
                             await self._receive(sid, source, uid, record, pdf)
-                except portals.ReauthenticationRequired:
+                except portals.ReauthenticationRequired as exc:
                     if source.get("provider") == "edison" and "selected" in source:
+                        from .edison_portal import EdisonAuthError
+                        auth_reason = exc.reason if isinstance(exc, EdisonAuthError) else "access_denied"
                         if not client.secret.get("refresh_token") or client.renewed:
                             await self.edison_store(sid).async_remove()
                     self.portal_clients.pop(sid, None)
@@ -436,6 +439,14 @@ class BillsCoordinator(DataUpdateCoordinator):
             aqp_recovered = is_aqp and state == "ok" and notice
             if aqp_expired or aqp_recovered:
                 health["auth_notice"] = aqp_expired
+            if source.get("provider") == "edison" and "selected" in source:
+                if state == "auth_required":
+                    if auth_reason or "auth_reason" not in health:
+                        health.update(auth_reason=auth_reason or "credentials_missing",
+                                      auth_detected_at=now)
+                elif state == "ok":
+                    health.pop("auth_reason", None)
+                    health.pop("auth_detected_at", None)
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()

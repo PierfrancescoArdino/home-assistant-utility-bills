@@ -55,6 +55,14 @@ def contracts(payload):
     return result
 
 
+class EdisonAuthError(ReauthenticationRequired):
+    """Only fixed reason codes may cross into the ledger."""
+
+    def __init__(self, reason):
+        super().__init__()
+        self.reason = reason
+
+
 async def request(url, token=None, *, form=None, pdf=False):
     headers = {"Accept": "application/json"}
     if token is not None:
@@ -67,7 +75,8 @@ async def request(url, token=None, *, form=None, pdf=False):
         async with session.request("POST" if pdf or form else "GET", url, headers=headers,
                                    data=b"" if pdf else form, allow_redirects=False) as response:
             if response.status in (401, 403) or (form and response.status == 400):
-                raise ReauthenticationRequired
+                stage = "refresh" if form else "pdf" if pdf else "api"
+                raise EdisonAuthError(f"{stage}_{response.status}")
             if response.status != 200:
                 raise ValueError("provider unavailable")
             raw = bytearray()
@@ -94,7 +103,7 @@ async def renew(secret, save):
     if (not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", client_id)
             or not refresh_token or len(refresh_token) > 16384
             or any(c.isspace() for c in refresh_token)):
-        raise ReauthenticationRequired
+        raise EdisonAuthError("refresh_unavailable")
     if secret.get("portal_renewal") is True:
         endpoint = PORTAL_TOKEN_URL
     else:
@@ -103,10 +112,18 @@ async def renew(secret, save):
         if metadata.get("issuer") != ISSUER or metadata.get("token_endpoint") != endpoint:
             raise ValueError("issuer mismatch")
     await save({})  # A lost response must not trigger replay after a restart.
+    reason = "refresh_unconfirmed"
     try:
-        data = await request(endpoint, form={
-            "grant_type": "refresh_token", "client_id": client_id,
-            "refresh_token": refresh_token})
+        try:
+            data = await request(endpoint, form={
+                "grant_type": "refresh_token", "client_id": client_id,
+                "refresh_token": refresh_token})
+        except aiohttp.ClientConnectorError:
+            # Failed to connect, before any HTTP request could reach this endpoint.
+            # Do not restore on read timeout, disconnect or an ambiguous response.
+            await save(secret)
+            raise
+        reason = "refresh_invalid_response"
         token = data["access_token"]
         lifetime = data["expires_in"]
         next_refresh = data.get("refresh_token", refresh_token)
@@ -120,10 +137,15 @@ async def renew(secret, save):
         now = datetime.now(timezone.utc)
         updated = dict(secret, token=token, refresh_token=next_refresh,
                        expires_at=now.timestamp() + lifetime, last_renewal=now.isoformat())
+        reason = "refresh_storage_failed"
         await save(updated)
         return updated
+    except aiohttp.ClientConnectorError:
+        raise RuntimeError("Edison connection unavailable") from None
+    except EdisonAuthError:
+        raise
     except Exception:
-        raise ReauthenticationRequired from None
+        raise EdisonAuthError(reason) from None
 
 
 def day(raw):
