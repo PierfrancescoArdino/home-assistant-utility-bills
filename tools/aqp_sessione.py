@@ -14,11 +14,11 @@ from urllib.parse import urlsplit
 if __package__:
     from .aqp_test_locale import portal, response_body
     from .aqp_har_riepilogo import LOGIN_METHODS, body_object
-    from .myaqp import PORTAL, save_pdf, profile_path, portal_page, DOWNLOAD
+    from .myaqp import PORTAL, save_pdf, profile_path, portal_page
 else:
     from aqp_test_locale import portal, response_body
     from aqp_har_riepilogo import LOGIN_METHODS, body_object
-    from myaqp import PORTAL, save_pdf, profile_path, portal_page, DOWNLOAD
+    from myaqp import PORTAL, save_pdf, profile_path, portal_page
 
 from _aqp_local.aqp_schema import BillingSchema, SUPPLIES, HISTORY, PDF
 from _aqp_local.portals import validate_document
@@ -56,6 +56,7 @@ class Check:
         self.stop_at = float("inf")
         self.schema = None
         self.bills = {}
+        self.pdf_key = None
         self.pdf = None
 
     def observe(self, body, status, read):
@@ -65,6 +66,7 @@ class Check:
         self.report["http"][method] = status
         if method in LOGIN_METHODS:
             return  # Never read login responses or retain login parameters.
+        self.pdf_key = None
         self.pdf = None
         if method == SUPPLIES:
             self.schema = None
@@ -116,6 +118,7 @@ class Check:
         else:
             pdf = portal._document(result, portal.MAX_PDF)
             validate_document("aqp", bill, pdf)
+            self.pdf_key = (bill.contract, bill.number)
             self.pdf = pdf
             self.report["pdf_verificati"] += 1
             self.report["esito"] = "contratto_e_numero_pdf_verificati"
@@ -374,19 +377,97 @@ def wait_for_data(page, check, ready, seconds):
     return False
 
 
-def invoice_control(page):
-    # Only use explicit invoice actions, never generic buttons or payment links.
-    for target in page.locator("button,a[href],[role=button]").all():
-        if not target.is_visible() or not target.is_enabled():
-            continue
-        label = " ".join((target.get_attribute("aria-label") or target.get_attribute("title")
-                          or target.inner_text()).split())
-        if not DOWNLOAD.fullmatch(label):
-            continue
-        link = target.evaluate("(el) => el.tagName === 'A' ? el.href : ''")
-        if not link or official(link):
-            return target
-    return None
+CONTROLS = ("button,a,[role=button],[role=link],lightning-button-icon,lightning-icon,"
+            "[data-action],[onclick],img,svg,[title],[aria-label],[tabindex='0'],"
+            "[class*='download' i],[class*='scarica' i],[class*='pdf' i]")
+
+# Return indices and counters only. Keep page text and identifiers out of diagnostics.
+SCAN = r"""(elements, numbers) => {
+    const result = {visibili:0, con_numero:0, download:0, pdf:0, esclusi:0,
+                    riconosciuti:0, index:-1, row:-1};
+    const known = new Map(numbers.map((n,i) => [n.replace(/^0+(?=\d)/,''), i]));
+    const parent = el => el.parentElement || el.getRootNode().host;
+    const action = 'button,a,[role=button],[role=link],lightning-button-icon,[onclick],[data-action]';
+    const attrs = el => ['title','alt','aria-label','data-action','name','icon-name',
+        'data-key','class','href','xlink:href'].map(k => el.getAttribute(k)||'').join(' ');
+    const rows = new Map();
+    function rowFor(el) {
+        for (let p=parent(el), depth=0; p && depth<12; p=parent(p),depth++) {
+            if (p.matches('body,main,table,tbody,[role=grid]')) break;
+            if (!rows.has(p)) {
+                const text = p.innerText || p.textContent || '';
+                const ids = new Set((text.match(/\d+/g)||[]).map(n =>
+                    known.get(n.replace(/^0+(?=\d)/,''))).filter(i => i !== undefined));
+                rows.set(p, ids);
+            }
+            const ids = rows.get(p);
+            if (ids.size>1 || (!ids.size && p.matches('tr,[role=row],li,article'))) return -1;
+            if (ids.size===1 && (p.matches('tr,[role=row],li,article') ||
+                (p.innerText||p.textContent||'').length < 800)) return [...ids][0];
+        }
+        return -1;
+    }
+    for (const [index,el] of elements.entries()) {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height || getComputedStyle(el).visibility!=='visible') continue;
+        result.visibili++;
+        let root = el;
+        for (let p=el,i=0; p && i<6; p=parent(p),i++) {
+            if (p.matches(action)) { root=p; break; }
+            if (p.matches('tr,td,li,[role=row]')) break;
+        }
+        if (root.matches(':disabled,[aria-disabled=true],button[type=submit]') ||
+            (root.tagName==='BUTTON' && root.form && root.type==='submit')) continue;
+        const link = root.closest('a[href]');
+        if (link && (link.protocol!=='https:' || link.origin!==location.origin)) continue;
+        const text = (root.innerText || root.textContent || '').trim();
+        if (text.length>150) continue;
+        const labels = [text,root.getAttribute('title'),root.getAttribute('aria-label')];
+        const hints = [attrs(root),attrs(el),text,...Array.from(root.querySelectorAll(
+            'svg,use,img,lightning-icon,[title],[alt],[aria-label]'), attrs)].join(' ')
+            .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[_-]/g,' ');
+        if (/pagament|\bpaga|\bpay|bollettino|ricevuta|quietanza|avviso|modifica|elimina|invia|annulla|attiva|revoca|mandato|sollecito/.test(hints)) {
+            result.esclusi++; continue;
+        }
+        const row = rowFor(root);
+        if (row>=0) result.con_numero++;
+        const download = /\b(download|scarica|scaricare)\b/.test(hints);
+        const pdf = /\bpdf\b/.test(hints);
+        if (download) result.download++;
+        if (pdf) result.pdf++;
+        const explicit = labels.some(label => label &&
+            /^(scarica|download|visualizza)( (il|la|in|copia|pdf|della))* (fattura|bolletta)( pdf)?$/i.test(label.trim().replace(/\s+/g,' ')));
+        const docHint = /\b(fattura|bolletta|documento)\b/.test(hints);
+        const simple = !text || /^(download|scarica|pdf|visualizza)( pdf)?$/i.test(text);
+        if (!explicit && !(row>=0 && (download || pdf) && (docHint || simple) &&
+            (root.matches(action) || getComputedStyle(el).cursor==='pointer'))) continue;
+        result.riconosciuti++;
+        if (result.index<0 || (result.row<0 && row>=0)) {
+            result.index=index; result.row=row;
+        }
+    }
+    return result;
+}"""
+
+
+def invoice_control(page, check):
+    controls = page.locator(CONTROLS)
+    keys = list(check.bills)
+    stats = controls.evaluate_all(SCAN, [number for _, number in keys])
+    index, row = stats.pop("index"), stats.pop("row")
+    check.report["controlli"] = {key: stats[key] for key in
+        ("visibili", "con_numero", "download", "pdf", "esclusi", "riconosciuti")
+        if type(stats.get(key)) is int}
+    if index < 0:
+        return None, None
+    # Bind the click to the inspected DOM node even if the table reorders.
+    handle = controls.nth(index).element_handle(timeout=1500)
+    if not handle or not handle.is_visible() or not handle.is_enabled():
+        return None, None
+    single = handle.evaluate("(el, nums) => (" + SCAN + ")([el], nums)", [n for _, n in keys])
+    if single["index"] != 0 or single["row"] != row:
+        return None, None
+    return handle, keys[row] if row >= 0 else None
 
 
 def automatic_invoice(page, check, first, history_url):
@@ -406,7 +487,7 @@ def automatic_invoice(page, check, first, history_url):
     check.report["storico_coincidente"] = True
     target = None
     for _ in range(10):
-        target = invoice_control(page)
+        target, expected_key = invoice_control(page, check)
         if target is not None:
             break
         page.wait_for_timeout(500)
@@ -423,6 +504,8 @@ def automatic_invoice(page, check, first, history_url):
         return "pdf_non_verificato"
     if session_result(first, check) != "stesse_forniture" or set(check.bills) != set(first.bills):
         return "associazione_cambiata"
+    if expected_key is not None and check.pdf_key != expected_key:
+        return "fattura_diversa_dalla_riga"
     return "pdf_verificato_senza_login"
 
 
@@ -444,6 +527,7 @@ def sync_test(pw, profile, executable):
                 print(json.dumps({"esito_sync": outcome, "http": check.report["http"],
                                   "forniture": check.report["forniture"], "righe": check.report["righe"],
                                   "fase": check.report.get("fase"), "accesso": check.report.get("accesso"),
+                                  "controlli": check.report.get("controlli"),
                                   "file_browser": check.report.get("file_browser")}, indent=2))
                 return 0 if outcome == "pdf_verificato_senza_login" else 2
             page.bring_to_front()

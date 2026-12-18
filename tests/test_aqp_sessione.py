@@ -243,10 +243,10 @@ class SyncTrial(TestCase):
         events = iter(data())
         page.goto.side_effect = lambda *a, **kw: send(check, [next(events)])
         button = Mock()
-        button.get_attribute.return_value = "Scarica fattura"
-        button.evaluate.return_value = ""
+        page.locator.return_value.evaluate_all.return_value = {"index": 0, "row": 0}
+        page.locator.return_value.nth.return_value.element_handle.return_value = button
+        button.evaluate.return_value = {"index": 0, "row": 0}
         button.click.side_effect = lambda **kw: send(check, [next(events)])
-        page.locator.return_value.all.return_value = [button]
         result = session.automatic_invoice(page, check, first, session.PORTAL + "history")
         self.assertEqual(result, "pdf_verificato_senza_login")
         button.click.assert_called_once()
@@ -263,8 +263,50 @@ class SyncTrial(TestCase):
         self.assertEqual(result, "storico_diverso")
         page.locator.assert_not_called()
 
-    def test_skip_payment(self):
+    def test_rerender_before_click(self):
         page, button = Mock(), Mock()
-        button.get_attribute.return_value = "Paga fattura"
-        page.locator.return_value.all.return_value = [button]
-        self.assertIsNone(session.invoice_control(page))
+        check = session.Check()
+        send(check, data()[:2])
+        page.locator.return_value.evaluate_all.return_value = {"index": 2, "row": 1}
+        page.locator.return_value.nth.return_value.element_handle.return_value = button
+        button.evaluate.return_value = {"index": 0, "row": 2}
+        self.assertEqual(session.invoice_control(page, check), (None, None))
+        button.click.assert_not_called()
+
+    def test_no_button_exposes_only_counts(self):
+        page = Mock()
+        check = session.Check()
+        page.locator.return_value.evaluate_all.return_value = {"index": -1, "row": -1, "visibili": 7}
+        self.assertEqual(session.invoice_control(page, check), (None, None))
+        self.assertEqual(check.report["controlli"], {"visibili": 7})
+
+    def test_dom_scan(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required to execute the DOM matcher")
+        script = "const scan = " + session.SCAN + r"""
+const assert = require("node:assert/strict");
+global.getComputedStyle = () => ({visibility:"visible",cursor:"pointer"});
+function scanRow(label, icon, number="000600000", link=null) {
+    const row = {innerText:number, matches:s=>s.includes("tr"),parentElement:null};
+    const button = {
+        parentElement:row, innerText:label, tagName:"BUTTON",
+        getBoundingClientRect:()=>({width:24,height:24}),
+        matches:s=>s.startsWith("button,"),
+        closest:()=>link,
+        getAttribute:()=>null,
+        querySelectorAll:()=>[{getAttribute:k=>k==="icon-name"?icon:null}]
+    };
+    return scan([button],["600000","600001"]);
+}
+assert.equal(scanRow("Scarica fattura","").index,0);
+assert.equal(scanRow("","utility:download").row,0);
+assert.equal(scanRow("PDF","").index,0);
+assert.equal(scanRow("Paga fattura","utility:download").index,-1);
+assert.equal(scanRow("Scarica bollettino","pdf").index,-1);
+assert.equal(scanRow("","utility:download","888888").index,-1);
+assert.equal(scanRow("","utility:download","600000 600001").index,-1);
+assert.equal(scanRow("","utility:download","600000",{protocol:"javascript:"}).index,-1);
+"""
+        subprocess.run(["node", "-e", script], check=True)
