@@ -374,3 +374,114 @@ class TestDelegatedAccess(IsolatedAsyncioTestCase):
                 await access.read({}, 128)
             self.assertEqual(await access.read({}, 128), [1])
         renew.assert_awaited_once()
+
+
+class TestSessionMaintenance(IsolatedAsyncioTestCase):
+    @staticmethod
+    def timer(seconds, status=200):
+        response = Response(status=status)
+        response.content_type = "text/plain"
+        response.raw = b"while(1);\n" + json.dumps({"sp": max(0, seconds - 30),
+                                                    "sr": seconds}).encode()
+        return response
+
+    def grant(self, *responses, expiry=4e9):
+        session = Mock(closed=False, close=AsyncMock(),
+                       post=Mock(return_value=Response([1])))
+        session.get.side_effect = responses
+        return aqp.DelegatedSession(session, "account-a", expiry)
+
+    async def test_disabled_by_default(self):
+        grant = self.grant()
+        async with aqp.Access(AsyncMock(return_value=grant)) as access:
+            self.assertEqual(await access.read({}, 128), [1])
+            grant.session.get.assert_not_called()
+
+    async def test_requires_delegated_grant(self):
+        grant = self.grant()
+        async with aqp.Access(AsyncMock(return_value=grant.session),
+                              session_maintenance=True) as access:
+            with self.assertRaises(portals.ReauthenticationRequired):
+                await access.read({}, 128)
+            grant.session.get.assert_not_called()
+            grant.session.post.assert_not_called()
+
+    async def test_check_throttled_and_renewal_confirmed_in_place(self):
+        import asyncio
+        grant = self.grant(self.timer(5000), self.timer(3600),
+                           self.timer(7200), self.timer(7199))
+        async with aqp.Access(AsyncMock(return_value=grant),
+                              session_maintenance=True) as access:
+            self.assertEqual(await access.read({}, 128), [1])
+            self.assertEqual(await access.read({}, 128), [1])
+            self.assertEqual(grant.session.get.call_count, 1)
+            access._next_session_check = 0
+            self.assertEqual(await asyncio.gather(*(access.read({}, 128) for _ in range(3))),
+                             [[1], [1], [1]])
+            self.assertEqual(grant.session.get.call_count, 4)
+            self.assertEqual(access._expires_at, grant.expires_at)
+            self.assertTrue(access.renewed)
+            grant.session.close.assert_not_awaited()
+            for index, call in enumerate(grant.session.get.call_args_list):
+                self.assertEqual(call.args, (aqp.SESSION_ENDPOINT,))
+                self.assertFalse(call.kwargs["allow_redirects"])
+                params = call.kwargs["params"]
+                self.assertTrue(params["buster"].isdigit())
+                if index == 2:
+                    self.assertEqual(params["updateTimedOutSession"], "true")
+                else:
+                    self.assertNotIn("updateTimedOutSession", params)
+
+    async def test_denial_or_expired_timer_never_attempts_maintenance_renewal(self):
+        for response in (self.timer(0), self.timer(5000, 401),
+                         self.timer(5000, 403), self.timer(5000, 302)):
+            grant = self.grant(response)
+            async with aqp.Access(AsyncMock(return_value=grant),
+                                  session_maintenance=True) as access:
+                for _ in range(2):
+                    with self.assertRaises(portals.ReauthenticationRequired):
+                        await access.read({}, 128)
+                grant.session.get.assert_called_once()
+                grant.session.post.assert_not_called()
+
+    async def test_expired_delegation_not_extended_by_idle_timer(self):
+        grant = self.grant(expiry=1)
+        async with aqp.Access(AsyncMock(return_value=grant),
+                              session_maintenance=True) as access:
+            with self.assertRaises(portals.ReauthenticationRequired):
+                await access.read({}, 128)
+            grant.session.get.assert_not_called()
+            grant.session.post.assert_not_called()
+
+    async def test_no_false_success_if_renewal_not_persistent(self):
+        grant = self.grant(self.timer(3000), self.timer(7200), self.timer(2999))
+        async with aqp.Access(AsyncMock(return_value=grant),
+                              session_maintenance=True) as access:
+            with self.assertRaisesRegex(RuntimeError, "renewal not confirmed"):
+                await access.read({}, 128)
+            self.assertFalse(access.renewed)
+            self.assertEqual(grant.session.get.call_count, 3)
+            grant.session.post.assert_not_called()
+            grant.session.close.assert_not_awaited()
+
+    async def test_malformed_and_oversized_timers(self):
+        for raw in (b"not-json", b'while(1); {"sr":true}', b'{"sr":"7200"}',
+                    b" " * (aqp.SESSION_RESPONSE_LIMIT + 1)):
+            response = self.timer(5000)
+            response.raw = raw
+            grant = self.grant(response)
+            async with aqp.Access(AsyncMock(return_value=grant),
+                                  session_maintenance=True) as access:
+                with self.assertRaises(aqp.ParseError):
+                    await access.read({}, 128)
+                grant.session.get.assert_called_once()
+                grant.session.post.assert_not_called()
+
+    async def test_transient_network_failure_recovers(self):
+        grant = self.grant(OSError("private"), self.timer(5000))
+        async with aqp.Access(AsyncMock(return_value=grant),
+                              session_maintenance=True) as access:
+            with self.assertRaisesRegex(RuntimeError, "^MyAQP unavailable$"):
+                await access.read({}, 128)
+            self.assertEqual(await access.read({}, 128), [1])
+            grant.session.close.assert_not_awaited()
