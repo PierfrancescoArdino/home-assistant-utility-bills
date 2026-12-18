@@ -336,7 +336,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                 raise
             self._aqp_notice(SOURCE, False)
 
-    async def _poll_native(self, source):
+    async def _poll_native(self, source, stats=None):
         from .aqp_native import SOURCE, client
         from .supplies import find_supply
 
@@ -353,7 +353,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         try:
             async with portal.access, asyncio.timeout(120):
                 async for uid, record, pdf in portals.pull(
-                        portal, get_seen(self.db, SOURCE), isolate_invalid=True):
+                        portal, get_seen(self.db, SOURCE), isolate_invalid=True, stats=stats):
                     await self._receive(SOURCE, source, uid, record, pdf)
         except portals.ReauthenticationRequired:
             await store.async_save({k: secret[k] for k in ("accounts", "classes")})
@@ -428,9 +428,12 @@ class BillsCoordinator(DataUpdateCoordinator):
         sync_reason = "storage"
         scan_stats = {} if source.get("provider") == "edison" and "selected" in source else None
         if sid == "aqp_native" and source.get("provider") == "aqp":
+            scan_stats = {}
             try:
-                state = await self._poll_native(source)
-            except Exception:
+                state = await self._poll_native(source, stats=scan_stats)
+            except Exception as exc:
+                from .aqp_native import sync_failure
+                sync_reason = sync_failure(exc, scan_stats)
                 state = "error"
         elif source.get("kind") == "aqp_http":
             try:
@@ -523,6 +526,15 @@ class BillsCoordinator(DataUpdateCoordinator):
                 elif state == "ok":
                     health.pop("auth_reason", None)
                     health.pop("auth_detected_at", None)
+            if sid == "aqp_native" and source.get("provider") == "aqp":
+                if scan_stats:
+                    health["last_scan"] = scan_stats
+                else:
+                    health.pop("last_scan", None)
+                if state == "error":
+                    health["sync_reason"] = sync_reason
+                else:
+                    health.pop("sync_reason", None)
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()
