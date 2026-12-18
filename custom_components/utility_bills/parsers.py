@@ -82,9 +82,7 @@ def aqp(subject, page):
         raise ParseError('Unexpected PDF issuer')
     number = _get(r'Fattura n\.\s*(\d+)', page)
     issued = iso(_get(r'\bDel\s+('+DATE+r')', page))
-    due = iso(_get(r'IMPORTO DA PAGARE[^\n]*\n(?:[ \t]*\n){0,3}[^\n]*?entro il\s+('+DATE+r')', page))
-    if due != iso(_get(r'Scadenza\s+('+DATE+r')', page)):
-        raise ParseError('Conflicting due dates')
+    due = iso(_get(r'Scadenza\s+('+DATE+r')', page))
     def labeled_amount(label):
         values = {cents(v) for v in re.findall(label + r'\s*€\s*(' + MONEY + r')', page, re.I)}
         if len(values) != 1:
@@ -92,12 +90,30 @@ def aqp(subject, page):
         return values.pop()
 
     amount = labeled_amount('Totale fattura')
-    payable = labeled_amount('IMPORTO DA PAGARE')
+    credit = re.search(r'\bIMPORTO A CREDITO\b', page, re.I) is not None
+    deferred = re.search(r'Tale\s+importo\s+Le\s+sarà\s+addebitato\s+sulla\s+prossima\s+fattura', page, re.I) is not None
+    if credit:
+        if re.search(r'\bIMPORTO DA PAGARE\b', page, re.I):
+            raise ParseError('Conflicting AQP payment labels')
+        payable = labeled_amount('IMPORTO A CREDITO')
+        if (amount >= 0 or payable >= 0 or not re.search(
+                r'Tale\s+importo\s+a\s+Suo\s+credito\s+Le\s+sarà\s+detratto\s+dal\s+totale\s+della\s+prossima\s+fattura',
+                page, re.I)):
+            raise ParseError('Unconfirmed AQP credit')
+    else:
+        payable = labeled_amount('IMPORTO DA PAGARE')
+        payment_due = re.search(r'IMPORTO DA PAGARE[^\n]*\n(?:[ \t]*\n){0,3}[^\n]*?entro il\s+('+DATE+r')', page, re.I)
+        if payment_due:
+            if due != iso(payment_due[1]):
+                raise ParseError('Conflicting due dates')
+        elif not deferred or payable <= 0 or amount <= 0:
+            raise ParseError('Missing AQP payment due date')
     period = re.search(r'Periodo dal\s+('+DATE+r')\s+al\s+('+DATE+r')\s*-\s*([^\n]+)', page, re.I)
     if not period:
         raise ParseError('Missing billing period')
     return _record('aqp', 'water', number, issued, due, iso(period[1]), iso(period[2]), amount,
-                   reading_type=period[3].strip(), due_cents=payable)
+                   reading_type=period[3].strip(), due_cents=payable,
+                   **({'payment_deferred': True} if credit or deferred else {}))
 
 
 def extract_contract(provider, utility, pdf):
