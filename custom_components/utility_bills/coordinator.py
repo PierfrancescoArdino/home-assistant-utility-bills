@@ -425,6 +425,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         now = datetime.now(timezone.utc).isoformat()
         state = "ok"
         auth_reason = None
+        sync_reason = "storage"
         if sid == "aqp_native" and source.get("provider") == "aqp":
             try:
                 state = await self._poll_native(source)
@@ -468,7 +469,10 @@ class BillsCoordinator(DataUpdateCoordinator):
                     if source.get("provider") == "aqp":
                         await client.access.close()
                     state = "auth_required"
-                except Exception:
+                except Exception as exc:
+                    if source.get("provider") == "edison":
+                        from .edison_portal import sync_failure
+                        sync_reason = sync_failure(client, exc)
                     # Never log provider responses or signed URLs.
                     state = "error"
         else:
@@ -502,6 +506,10 @@ class BillsCoordinator(DataUpdateCoordinator):
             if aqp_expired or aqp_recovered:
                 health["auth_notice"] = aqp_expired
             if source.get("provider") == "edison" and "selected" in source:
+                if state == "error":
+                    health["sync_reason"] = sync_reason
+                else:
+                    health.pop("sync_reason", None)
                 if state == "auth_required":
                     if auth_reason or "auth_reason" not in health:
                         health.update(auth_reason=auth_reason or "credentials_missing",

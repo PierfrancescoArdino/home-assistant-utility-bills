@@ -212,7 +212,7 @@
       },
       "edison_login": {
         "title": "Edison · Connect or update",
-        "description": "Enter the access token without the Bearer prefix. For renewal, enter both the client ID and the latest refresh token. Saving an access token alone turns automatic renewal off.",
+        "description": "**Where to find the values**\n\n1. Before signing in to the Edison portal, open Chrome → F12 → Network → All. Enable Preserve log.\n2. Sign in, filter for `login` and select `/ping/clienti/v1/login` → Response.\n3. Copy only the two values below without quotation marks. If a later `/ping/as/token` request succeeded, use the pair from its latest response.\n\nKeep requests, responses and tokens private. Enter the values only in Home Assistant.",
         "data": {
           "name": "Display name",
           "start": "Import bills from",
@@ -222,7 +222,10 @@
           "portal_renewal": "Automatic renewal via the Edison portal"
         },
         "data_description": {
-          "portal_renewal": "Enable for Edison portal renewal. Use only one device for renewal."
+          "token": "Copy access_token without the Bearer prefix. Entering only this value disables renewal.",
+          "refresh_token": "Copy refresh_token from the same response to enable renewal.",
+          "client_id": "Leave blank to read it from access_token. If needed, open /ping/as/token → Payload → Form Data → client_id. The companyId field identifies a different value.",
+          "portal_renewal": "Enable for Edison portal tokens. Use only one device for renewal."
         }
       },
       "edison_select": {
@@ -382,7 +385,7 @@
       "aqp_select": "Select at least one supply.",
       "aqp_changed": "Check your selection and confirm closed or unknown-status supplies. Reopen settings if the data changed.",
       "edison_range": "Enter a name and a date within the last ten years, up to today.",
-      "edison_pair": "Renewal needs both the client ID and refresh token.",
+      "edison_pair": "Enter a refresh token for renewal. If the client ID cannot be detected, copy it from /ping/as/token → Payload → Form Data → client_id.",
       "edison_saved_expired": "Saved access is invalid. Reopen this account and select Update credentials.",
       "confirm_selection": "Check the box to save and start syncing.",
       "aqp_expired": "Access denied or expired. Sign in again.",

@@ -20,6 +20,45 @@ PORTAL_TOKEN_URL = "https://www.edisonenergia.it/ping/as/token"
 ISSUER = "https://auth.pingone.eu/441ba2d3-a435-4716-8b3c-f3c26a63ba2e/as"
 
 
+def client_id_hint(token):
+    """Treat the JWT claim as a form hint only. Edison validates the grant."""
+    if not isinstance(token, str) or len(token) > 16384:
+        return ""
+    try:
+        _, payload, _ = token.split(".")
+        raw = base64.b64decode(payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True)
+        claims = json.loads(raw)
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(claims, dict) or claims.get("iss") != ISSUER:
+        return ""
+    value = claims.get("client_id")
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", value) else ""
+
+
+def sync_failure(client, exc):
+    """Return bounded codes, never server text, identifiers or request URLs."""
+    stage = getattr(client, "stage", None)
+    if stage not in ("supplies", "renew", "selection", "history", "rows", "pdf", "import"):
+        stage = "sync"
+    if isinstance(exc, (TimeoutError, aiohttp.ClientError, OSError)):
+        code = "network"
+    elif isinstance(exc, KeyError):
+        key = exc.args[0] if exc.args else None
+        code = ("missing_" + key if key in ("bollette", "numtotalebollette", "numerobolletta",
+                                             "contratti", "codicecontratto") else "missing_field")
+    elif isinstance(exc, ValueError) and str(exc) in (
+            "wrong history", "incomplete page", "contract mismatch", "point mismatch",
+            "ambiguous bill", "changed supply", "bad PDF", "ambiguous response",
+            "provider unavailable", "unexpected response", "oversized"):
+        code = str(exc).lower().replace(" ", "_")
+    elif isinstance(exc, (ValueError, TypeError, AttributeError)):
+        code = "invalid_data"
+    else:
+        code = "failed"
+    return stage + "_" + code
+
+
 def fields(data):
     out = {}
     for key, value in data.items():
@@ -188,16 +227,20 @@ class Edison:
         self.renewed = False
 
     async def bills(self):
+        self.stage = "supplies"
         expires_at = self.secret.get("expires_at")
         try:
             if expires_at and expires_at <= datetime.now(timezone.utc).timestamp():
                 raise ReauthenticationRequired
             available = await discover_supplies(self.secret["token"])
         except ReauthenticationRequired:
+            self.stage = "renew"
             self.renewed = True
             self.secret = await renew(self.secret, self.save)
+            self.stage = "supplies"
             available = await discover_supplies(self.secret["token"])
         for item in self.selected:
+            self.stage = "selection"
             code = item["code"]
             if any(available[code][k] != item[k] for k in ("point", "utility")):
                 raise ValueError("changed supply")
@@ -214,8 +257,10 @@ class Edison:
         known = set()
         for index in range(50):
             query = urlencode(dict(inizioPeriodo=first, finePeriodo=end, numElemPagina=12, numPagina=index))
+            self.stage = "history"
             page = await request(ROOT + "verifiche/v1/recuperoListaBollette/" + code + "?" + query,
                                  self.secret["token"])
+            self.stage = "rows"
             if page.get("codicecontratto") and page["codicecontratto"] != code:
                 raise ValueError("wrong history")
             if any(page.get(k) and page[k].upper() != item["point"] for k in ("pod", "pdr")):
@@ -224,6 +269,7 @@ class Edison:
             if not 0 <= total <= 600 or len(rows) != min(12, total - index * 12):
                 raise ValueError("incomplete page")
             for raw in rows:
+                self.stage = "rows"
                 row = fields(raw)
                 for key in ("codicecontratto", "codicecontrattocommodity"):
                     if row.get(key) and row[key] != code:
@@ -243,6 +289,7 @@ class Edison:
                 return
 
     async def download(self, bill, *, max_bytes):
+        self.stage = "pdf"
         code, number = bill.document_id.split("/")
         url = ROOT + "downloads/v1/bolletta/" + number + "?" + urlencode(
             dict(flagSintesiDettaglio="S", tipologia="COMMODITY", codiceContratto=code))
@@ -250,6 +297,7 @@ class Edison:
         pdf = base64.b64decode(encoded, validate=True)
         if len(pdf) > max_bytes or not pdf.startswith(b"%PDF-") or not pdf.rstrip().endswith(b"%%EOF"):
             raise ValueError("bad PDF")
+        self.stage = "import"
         return pdf
 
     def validate(self, bill, pdf):

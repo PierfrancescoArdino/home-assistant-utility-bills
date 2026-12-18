@@ -212,7 +212,7 @@
       },
       "edison_login": {
         "title": "Edison · Collega o aggiorna",
-        "description": "Inserisci il token di accesso senza il prefisso Bearer. Per mantenere il rinnovo inserisci insieme il client ID e il refresh token più recente. Confermando solo il token di accesso, il rinnovo automatico viene disattivato.",
+        "description": "**Dove trovare i dati**\n\n1. Prima di accedere al portale Edison, apri Chrome → F12 → Network (Rete) → All (Tutte). Attiva Preserve log.\n2. Accedi e cerca `login`. Seleziona `/ping/clienti/v1/login` → Response (Risposta).\n3. Copia solo i due valori indicati sotto, senza virgolette. Se vedi anche `/ping/as/token` con esito positivo, usa la coppia della risposta più recente.\n\nNon condividere richieste, risposte o token. Inseriscili solo in Home Assistant.",
         "data": {
           "name": "Nome da mostrare",
           "start": "Importa le bollette a partire dal",
@@ -222,7 +222,10 @@
           "portal_renewal": "Rinnovo automatico tramite il portale Edison"
         },
         "data_description": {
-          "portal_renewal": "Attiva se usi il rinnovo tramite portale Edison. Usa un solo dispositivo per il rinnovo."
+          "token": "Copia access_token senza il prefisso Bearer. Con il solo access token il rinnovo viene disattivato.",
+          "refresh_token": "Copia refresh_token dalla stessa risposta per abilitare il rinnovo.",
+          "client_id": "Lascia vuoto per ricavarlo da access_token. Se richiesto, apri /ping/as/token → Payload → Form Data → client_id. Il campo companyId identifica un altro valore.",
+          "portal_renewal": "Attiva per i token del portale Edison. Affida il rinnovo a un solo dispositivo."
         }
       },
       "edison_select": {
@@ -382,7 +385,7 @@
       "aqp_select": "Seleziona almeno una fornitura.",
       "aqp_changed": "Controlla la selezione e conferma le forniture cessate o con stato ignoto. Se i dati sono cambiati, riapri la configurazione.",
       "edison_range": "Inserisci un nome e una data negli ultimi dieci anni, fino a oggi.",
-      "edison_pair": "Per il rinnovo servono sia il client ID sia il refresh token.",
+      "edison_pair": "Per il rinnovo inserisci il refresh token. Se il client ID non è rilevabile, copialo da /ping/as/token → Payload → Form Data → client_id.",
       "edison_saved_expired": "Accesso salvato non valido. Riapri l’account e scegli Aggiorna le credenziali.",
       "confirm_selection": "Seleziona la casella per salvare e avviare la sincronizzazione.",
       "aqp_expired": "Accesso rifiutato o scaduto. Accedi nuovamente.",

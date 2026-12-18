@@ -375,7 +375,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def _edison_form(self, step, user_input, *, reuse):
         from datetime import timedelta
-        from .edison_portal import discover_supplies
+        from .edison_portal import discover_supplies, client_id_hint
         from .portals import ReauthenticationRequired
 
         errors = {}
@@ -397,6 +397,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                     else:
                         secret = {k: user_input.get(k, "").strip()
                                   for k in ("token", "client_id", "refresh_token")}
+                        if secret["refresh_token"] and not secret["client_id"]:
+                            secret["client_id"] = client_id_hint(secret["token"])
                         secret["portal_renewal"] = user_input.get("portal_renewal", False)
                     if (bool(secret.get("client_id")) != bool(secret.get("refresh_token"))
                             or (secret.get("portal_renewal") and not secret.get("refresh_token"))):

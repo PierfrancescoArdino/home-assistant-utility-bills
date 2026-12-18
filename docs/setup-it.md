@@ -36,6 +36,25 @@ Sono disponibili parti uguali, percentuali e millesimi. Se gestisci soltanto 350
 
 In **Da verificare** controlla importo, periodo e riparto, poi premi **Approva**. Da quel momento la spesa entra nei conteggi globali e per appartamento. **Pagamento al fornitore** registra il totale effettivamente versato. **Registra rimborso** registra quanto ricevuto per l'appartamento selezionato. Un pagamento parziale lascia aperto il saldo. Per ridurre un importo registrato inserisci una nota. Una ricevuta già archiviata può essere riaperta dalla vista Archiviate.
 
+## Edison · Dove trovare i dati
+
+Apri **Impostazioni → Dispositivi e servizi → Utility Bills → Configura → Edison · Luce e gas**. Per un account già collegato scegli **Aggiorna le credenziali**. Conserva la data di inizio desiderata e controlla le forniture prima di confermare.
+
+1. Prima di accedere alla tua area clienti Edison in Chrome, premi **F12** e apri **Network (Rete) → All (Tutte)**. Attiva **Preserve log** per conservare le richieste durante i reindirizzamenti.
+2. Accedi normalmente. Filtra per `login` e apri **/ping/clienti/v1/login → Response (Risposta)**. Il pannello Payload del login contiene informazioni sensibili e non serve per questo passaggio.
+3. Copia in Home Assistant i singoli valori della tabella, senza virgolette. Se è già avvenuto un rinnovo, usa entrambi i token della risposta riuscita più recente a `/ping/as/token`.
+
+| Campo | Valore da usare |
+| --- | --- |
+| Access token | `access_token` senza prefisso `Bearer`. |
+| Refresh token | `refresh_token` della stessa risposta. |
+| OAuth client ID | Lascia vuoto. Se il token Edison contiene `client_id`, Utility Bills lo legge localmente. Se il modulo lo richiede, usa **/ping/as/token → Payload → Form Data → client_id** al successivo rinnovo. Evita `companyId`, `flowId` e `sessionToken`. |
+| Rinnovo automatico tramite il portale Edison | Attiva per i token ottenuti con questa procedura. Usa un solo dispositivo per il rinnovo. |
+
+Con il solo access token il collegamento dura fino alla scadenza. La scelta delle forniture conferma che il portale ha accettato l'accesso. Il rinnovo si verifica alla prima sostituzione del token. Dopo il salvataggio, usa **Controlla ora** per verificare anche la sincronizzazione delle fatture.
+
+Inserisci i valori solo nella tua istanza Home Assistant tramite una connessione sicura. Evita di condividere richieste, risposte, screenshot o file HAR. Non usare servizi esterni per decodificare i token. Cancella il registro di rete e disattiva **Preserve log** al termine.
+
 ## Google Drive
 
 1. In un progetto Google Cloud abilita **Google Drive API** e **Google Picker API**. Configura la schermata di consenso OAuth e gli utenti di prova, se usi la modalità Testing. Crea un client OAuth di tipo **Web application**. Con My Home Assistant attivo, registra il redirect `https://my.home-assistant.io/redirect/oauth`. Se usi un redirect locale, copia esattamente l'indirizzo mostrato da Home Assistant.

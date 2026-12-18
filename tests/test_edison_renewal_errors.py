@@ -46,3 +46,25 @@ class Renewal(IsolatedAsyncioTestCase):
                 await self.api.renew(self.grant, self.save)
         self.assertEqual(caught.exception.reason, "refresh_invalid_response")
         self.save.assert_awaited_once_with({})
+
+    def test_client_id_hint(self):
+        import base64
+        import json
+        def token(**claims):
+            body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+            return "header." + body + ".signature"
+        hint = self.api.client_id_hint
+        self.assertEqual(hint(token(iss=self.api.ISSUER, client_id="demo-id")), "demo-id")
+        for value in ("opaque", "a.%.c", "a.123.c", "x"*16385, token(client_id="demo"),
+                      token(iss=self.api.ISSUER, client_id="invalid value"),
+                      token(iss=self.api.ISSUER, client_id=["invalid"]),
+                      token(iss=self.api.ISSUER, companyId="wrong")):
+            self.assertEqual(hint(value), "")
+
+    def test_failure_codes_do_not_include_values(self):
+        client = types.SimpleNamespace(stage="rows")
+        for exc, code in [(KeyError("private"), "rows_missing_field"),
+                          (ValueError("incomplete page"), "rows_incomplete_page"),
+                          (ValueError("private"), "rows_invalid_data"),
+                          (TimeoutError("private"), "rows_network")]:
+            self.assertEqual(self.api.sync_failure(client, exc), code)
