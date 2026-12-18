@@ -23,7 +23,11 @@ LIST_LIMIT = 4_000_000
 LANGUAGES = frozenset({"it", "it_IT", "it-IT", "en", "en_US", "en-US", "en_GB", "en-GB"})
 
 
-def billing_query(language: str, *, html_encode: bool | None = None) -> dict[str, str]:
+DEFAULT_LANGUAGE = "it"
+DEFAULT_HTML_ENCODE = False
+
+
+def billing_query(language: str = DEFAULT_LANGUAGE, *, html_encode: bool | None = DEFAULT_HTML_ENCODE) -> dict[str, str]:
     """Only for the authenticated billing client, never for login."""
     if language not in LANGUAGES:
         raise ValueError("Unsupported MyAQP language")
@@ -62,7 +66,8 @@ class Access:
     """One dedicated session per account, owned and closed by this client."""
 
     def __init__(self, authorize: SessionFactory, *, renew: SessionFactory | None = None,
-                 language: str | None = None, html_encode: bool | None = None):
+                 language: str | None = DEFAULT_LANGUAGE,
+                 html_encode: bool | None = DEFAULT_HTML_ENCODE):
         # The provider must explicitly support renewal and supply a fresh session.
         if html_encode is not None and language is None:
             raise ValueError("MyAQP language required with htmlEncode")

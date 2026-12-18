@@ -124,8 +124,7 @@ def query_check(query, body):
                 "numerico" if value.isdecimal() else "altro")
         extras.append([label, kind])
     return dict(lingua=language, asGuest_false=guests == ["false"], htmlEncode=html_encode,
-                query_completa=bool(language and sorted(query) ==
-                                    sorted(portal.billing_query(language, html_encode=html_encode).items())),
+                query_completa=sorted(query) == sorted(portal.billing_query().items()),
                 residui=extras)
 
 
