@@ -1128,6 +1128,10 @@ def automatic_invoice(page, check, first, history_url):
     if (not official(page.url) or session_result(first, check) != "stesse_forniture"
             or set(check.bills) != set(first.bills)):
         return "storico_diverso"
+    return download_invoice(page, check, first)
+
+
+def download_invoice(page, check, first):
     check.step = "ricerca_comando"
     check.report["storico_coincidente"] = True
     if first.sample:
@@ -1256,6 +1260,8 @@ def run_sync_test(pw, profile, executable, learn, automatic_check):
             page.on("download", check.downloaded)
             if automatic:
                 outcome = automatic_invoice(page, check, first, history_url)
+                if outcome == "pdf_verificato_senza_login":
+                    check.history_url = history_url
                 print(json.dumps({"esito_sync": outcome, "http": check.report["http"],
                                   "forniture": check.report["forniture"], "righe": check.report["righe"],
                                   "fase": check.report.get("fase"), "accesso": check.report.get("accesso"),

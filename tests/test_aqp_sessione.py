@@ -830,12 +830,75 @@ class ChromiumCards(TestCase):
                 self.assertEqual(calls,[SUPPLIES,HISTORY,PDF])
                 self.assertEqual(check.report["controlli"]["azione"],"link_dettagli")
                 self.assertEqual(check.pdf_key,("00123","600000"))
+                from tools import aqp_sync as worker
+                with TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "config.json"
+                    inbox = Path(tmp) / "myaqp"
+                    inbox.mkdir()
+                    check.history_url = session.PORTAL + "history"
+                    worker.configure(path, check)
+                    for destination, count in [(None, 0), (inbox, 1), (inbox, 0)]:
+                        fresh = browser.new_page()
+                        fresh.route("**/*",route)
+                        result = worker.scan(fresh,json.loads(path.read_text()),path,destination)
+                        self.assertEqual(result["state"], "ok")
+                        self.assertEqual(result["depositati"], count)
+                        fresh.close()
+                    self.assertEqual(len(list(inbox.glob("*.pdf"))), 1)
+                    self.assertEqual(calls.count(PDF),3)
+                    calls.clear()
                 link = page.query_selector("a")
                 args = dict(numbers=["600000","600001"],wanted=0)
                 link.evaluate("el=>el.parentElement.append(el.cloneNode(true))")
                 self.assertFalse(link.evaluate(session.ACTIVATE_DOWNLOAD,args))
                 link.evaluate("el=>{el.nextSibling.remove();el.parentElement.firstChild.data='Pay now'}")
                 self.assertFalse(link.evaluate(session.ACTIVATE_DOWNLOAD,args))
-                self.assertEqual(calls.count(PDF),1)
+                self.assertEqual(calls.count(PDF),0)
             finally:
                 browser.close()
+
+
+class VerifiedWorker(TestCase):
+    def test_setup_preserves_ledger_and_rejects_another_supply(self):
+        from tools import aqp_sync as worker
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            check = session.Check()
+            send(check, data()[:2])
+            check.history_url = session.PORTAL + "history"
+            check.pdf_key = next(iter(check.bills))
+            check.pdf = RAW
+            worker.configure(path, check)
+            config = json.loads(path.read_text())
+            self.assertEqual(len(config["seen"]),36)
+            self.assertNotIn("private", path.read_text())
+            check.bills[("00123","654321")] = None
+            worker.configure(path, check)
+            self.assertEqual(json.loads(path.read_text()),config)
+            check.schema.records["00123"] = ("another",)
+            with self.assertRaises(ValueError):
+                worker.configure(path, check)
+            self.assertEqual(worker.deliver(None,check,config,path,None)["state"],"check_layout")
+
+    def test_reject_session_urls(self):
+        from tools import aqp_sync as worker
+        for url in ["https://example.org/",session.PORTAL+"history?access_token=secret",
+                    session.PORTAL+"secur/frontdoor.jsp",session.PORTAL+"history#secret"]:
+            with self.assertRaises(ValueError):
+                worker.validate_history(url)
+
+    def test_failed_delivery_does_not_skip_invoice(self):
+        from tools import aqp_sync as worker
+        check = session.Check()
+        send(check, data()[:2])
+        config = dict(binding=worker.binding(check),seen=[])
+        def download(page, actual, first):
+            actual.pdf_key = first.pdf_key
+            actual.pdf = RAW
+            return "pdf_verificato_senza_login"
+        with patch.object(session,"download_invoice",side_effect=download), \
+                patch.object(worker,"save_pdf",side_effect=OSError()), patch.object(worker,"atomic") as write:
+            with self.assertRaises(OSError):
+                worker.deliver(None,check,config,None,Path("/missing"))
+            write.assert_not_called()
+            self.assertEqual(config["seen"],[])

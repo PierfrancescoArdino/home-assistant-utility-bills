@@ -76,3 +76,27 @@ La prova di apertura osserva la pressione iniziale del mouse e il clic, così ri
 ## Link di download nella scheda chiusa
 
 Per il componente MyAQP `c-a-q-p_-p-c_selectable-card-list` usa il normale `--test-sync`, senza apprendimento. Se i dettagli chiusi contengono già un unico link “CLICK HERE” nel campo “Download Invoice” della fattura verificata, il test identifica la scheda dal numero, ricontrolla il link e ne attiva il comando DOM una sola volta. Non usa un indice fisso di fattura, non esegue il testo dell'attributo href e non ripete il clic se non osserva la risposta attesa. Il report indica `azione: link_dettagli` e in questo caso è normale che `espansione_eseguita` sia falsa. La prova non attiva la sincronizzazione periodica e non importa il PDF nel registro.
+
+## Sincronizzazione verificata con Utility Bills
+
+Il programma `tools/aqp_sync.py` riusa il profilo dedicato e la verifica PDF di `--test-sync`. Richiede le stesse dipendenze, un browser compatibile e una macchina accesa durante la sincronizzazione. Chiudi le altre finestre del profilo dedicato. Ogni profilo gestisce una sola fornitura. La configurazione conserva nel profilo privato l'indirizzo dello storico e le impronte della fornitura e delle fatture. Non condividere la directory.
+
+```bash
+browser="$(command -v google-chrome-beta)"
+profilo="$HOME/myaqp-chrome-test"
+python tools/aqp_sync.py setup --profile "$profilo" --chromium "$browser"
+python tools/aqp_sync.py check --profile "$profilo" --chromium "$browser"
+```
+
+Durante setup apri lo storico del contratto scelto una sola volta e attendi la verifica automatica. Il primo setup lascia in attesa la fattura verificata ed esclude le altre righe già presenti. Un nuovo setup della stessa fornitura aggiorna il percorso senza azzerare l'elenco. Il comando check prova la consegna senza scrivere nella cartella di Home Assistant o avanzare l'elenco. Il profilo del browser resta locale.
+
+Per consegnare i documenti abilita la sorgente MyAQP nelle opzioni della cartella PDF di Utility Bills e monta sul computer la cartella di ingresso. Sostituisci il percorso di esempio con la sottocartella myaqp già esistente del registro corretto.
+
+```bash
+inbox="/mnt/ha-config/utility_bills_inbox/ENTRY_ID/myaqp"
+python tools/aqp_sync.py sync --profile "$profilo" --chromium "$browser" --inbox "$inbox"
+```
+
+Con `--interval 360` il comando sync resta in esecuzione e ripete il controllo ogni sei ore. Senza questa opzione termina dopo un ciclo. Non eseguire contemporaneamente il vecchio worker sullo stesso profilo. Ogni ciclo consegna al massimo un PDF verificato. Le successive esecuzioni cercano le nuove fatture. Il deposito nella cartella precede l'importazione nel registro ed eventuali esportazioni configurate. Un documento presente nella cartella non prova che sia già stato acquisito dal registro.
+
+Se la sessione scade, il programma si ferma. Ripeti setup sullo stesso profilo e riavvia sync. Una pagina diversa, una fattura non raggiungibile nella vista corrente o una struttura inattesa possono richiedere un controllo manuale. Non sono previsti né il recupero integrale dello storico né il rinnovo automatico delle credenziali.
