@@ -50,17 +50,7 @@ Per un archivio di un appartamento, scegli la fornitura e **Quota rimborsata** c
 
 ## MyAQP sperimentale
 
-Il programma opzionale `tools/myaqp.py` si esegue su un computer con accesso alla cartella di ingresso di Home Assistant. Attiva **MyAQP** nelle opzioni della cartella PDF. Usa una directory privata per il profilo e indica come `--inbox` la sottocartella `myaqp` del registro, tramite il percorso montato **sul computer che esegue il programma**.
-
-```sh
-python -m venv ~/venv-myaqp
-~/venv-myaqp/bin/pip install playwright
-~/venv-myaqp/bin/python -m playwright install chromium
-~/venv-myaqp/bin/python tools/myaqp.py setup --profile ~/myaqp-private --inbox /mnt/ha-config/utility_bills_inbox/ENTRY_ID/myaqp
-~/venv-myaqp/bin/python tools/myaqp.py sync --profile ~/myaqp-private --inbox /mnt/ha-config/utility_bills_inbox/ENTRY_ID/myaqp --interval 360
-```
-
-Sostituisci `ENTRY_ID` e il percorso montato. In `setup` accedi personalmente sul portale ufficiale, completa l'eventuale verifica e apri la lista fatture per ciascun contratto. Con `sync` i documenti scaricabili dalla pagina vengono depositati nella cartella. Senza `--interval` viene eseguito un solo controllo. Quando la sessione scade, ripeti `setup`. Un elenco paginato può richiedere la registrazione di più URL. Il rilevamento dei comandi del portale è sperimentale e richiede una verifica su una sessione reale. [Portale MyAQP](https://my.aqp.it/)
+Il client MyAQP usa HTTP diretto. Segui la [verifica delle chiamate HTTP](aqp-sessione.md) per controllare una cattura locale. L’autenticazione autonoma è ancora da verificare. Nel frattempo puoi importare i PDF tramite la cartella di ingresso o il caricamento manuale.
 
 ## Automazioni e migrazione
 

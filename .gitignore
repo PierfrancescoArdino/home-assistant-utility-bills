@@ -7,3 +7,6 @@ __pycache__/
 *.zip
 # Private MyAQP browser profiles, including legacy literal tilde paths
 myaqp-private/
+*.[hH][aA][rR]
+aqp-verified.json
+myaqp-chrome-test/
