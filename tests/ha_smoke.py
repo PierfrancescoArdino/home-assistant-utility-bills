@@ -126,6 +126,32 @@ async def smoke():
             sid = data["supplies"][0]["id"]
             assert data["supplies"][0]["provider"] == "aqp"
             assert (await ws("utility_bills/aqp_check", supply_id=sid))["missing"] == "1"
+            # Exercise the MyAQP bridge with a synthetic connection, no external traffic.
+            import hashlib
+            import json
+            import time
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "aqp_home"})
+            form = await post(resource, {"next_step_id": "aqp_http"})
+            assert form["step_id"] == "aqp_http"
+            directory = f"/config/utility_bills_inbox/{entry_id}/aqp_http"
+            assert form["description_placeholders"]["path"] == directory
+            key = hashlib.sha256(b"utility-bills/aqp/123456").hexdigest()
+            await asyncio.to_thread(subprocess.run, ["docker", "exec", "-i", "utility-ha",
+                "tee", directory + "/connection.json"],
+                input=json.dumps({"state": "waiting_selection", "checked": time.time(),
+                                  "available": [key]}).encode(),
+                stdout=subprocess.DEVNULL, check=True)
+            form = await post(resource, {})
+            assert {f["name"] for f in form["data_schema"]} >= {"supplies", "confirm"}
+            form = await post(resource, {"supplies": [sid], "confirm": True})
+            assert form["type"] == "create_entry"
+            await ready()
+            selection = await asyncio.to_thread(subprocess.check_output,
+                ["docker", "exec", "utility-ha", "cat", directory + "/selection.json"])
+            assert json.loads(selection)["selected"] == [key]
+            assert any(row["id"] == "aqp_http" for row in (await ledger())["sources"])
             properties = [p["id"] for p in data["properties"]]
             await ws("utility_bills/rule", supply_id=sid, revision=0, data={"mode": "percent",
                 "effective": "2023-01-01", "members": [{"property_id": p, "weight": w, "recover": 100}

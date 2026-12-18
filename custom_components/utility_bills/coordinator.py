@@ -201,15 +201,19 @@ class BillsCoordinator(DataUpdateCoordinator):
             raise ValueError("Local contracts changed")
         if state in ("ok", "syncing", "waiting_selection") and not set(links.values()) <= set(remote):
             raise ValueError("Remote contracts changed")
-        files = await self.hass.async_add_executor_job(
+        files, invalid = await self.hass.async_add_executor_job(
             manager.invoice_files, self.aqp_directory, get_seen(self.db, sid), set(links.values()))
         for uid, key, pdf in files:
-            record = await self.hass.async_add_executor_job(parse_pdf, pdf)
-            if (record.get("provider") != "aqp" or record.get("utility") != "water"
-                    or manager.fingerprint(record["contract_id"]) != key):
-                raise ValueError("Mismatched AQP PDF")
+            try:
+                record = await self.hass.async_add_executor_job(parse_pdf, pdf)
+                if (record.get("provider") != "aqp" or record.get("utility") != "water"
+                        or manager.fingerprint(record["contract_id"]) != key):
+                    raise ValueError("Mismatched AQP PDF")
+            except (ValueError, KeyError, TypeError):
+                invalid = True
+                continue
             await self._receive(sid, source, uid, record, pdf)
-        return state
+        return "error" if invalid and state != "auth_required" else state
 
     async def _async_update_data(self):
         return await self._refresh_sources()

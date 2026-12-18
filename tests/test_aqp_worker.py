@@ -61,7 +61,7 @@ class TestWorker(IsolatedAsyncioTestCase):
         self.select()
         await self.w.step(15)
         self.assertEqual(self.w.client.downloads, ["600000"])
-        self.assertEqual(len(bridge.invoice_files(self.folder, set(), [self.key])), 1)
+        self.assertEqual(len(bridge.invoice_files(self.folder, set(), [self.key])[0]), 1)
         self.w.client.rows.append("600002")
         await self.w.step(900)
         self.assertEqual(self.timer.await_count, 2)
@@ -115,8 +115,9 @@ class TestWorker(IsolatedAsyncioTestCase):
         await self.w.step(0)
         self.assertEqual(len(self.w.client.downloads), 2)
         next(self.folder.glob("*.pdf")).write_bytes(b"bad")
-        with self.assertRaises(ValueError):
-            bridge.invoice_files(self.folder, set(), [self.key])
+        good, invalid = bridge.invoice_files(self.folder, set(), [self.key])
+        self.assertTrue(invalid)
+        self.assertEqual(len(good), 1)
 
     async def test_history_can_be_enabled_later(self):
         self.select()

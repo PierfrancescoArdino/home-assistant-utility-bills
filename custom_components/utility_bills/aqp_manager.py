@@ -121,6 +121,7 @@ def invoice_files(directory, seen, selected):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Missing MyAQP directory")
     result = []
+    invalid = False
     total = 0
     for path in sorted(directory.glob("*.pdf")):
         if path.is_symlink() or not re.fullmatch("[a-f0-9]{64}-[a-f0-9]{64}\\.pdf", path.name):
@@ -129,13 +130,15 @@ def invoice_files(directory, seen, selected):
         if contract not in selected or uid in seen:
             continue
         if not path.is_file() or not 0 < path.stat().st_size <= MAX_PDF:
+            invalid = True
             continue
         with path.open("rb") as stream:
             raw = stream.read(MAX_PDF + 1)
         if len(raw) > MAX_PDF or hashlib.sha256(raw).hexdigest() != uid:
-            raise ValueError("MyAQP file changed")
+            invalid = True
+            continue
         result.append((uid, contract, raw))
         total += len(raw)
         if total >= MAX_PDF or len(result) >= 25:
             break
-    return result
+    return result, invalid
