@@ -459,16 +459,17 @@
         }
       },
       "connection_actions": {
-        "title": "{name} · {status}",
+        "title": "Gestisci collegamento",
         "menu_options": {
           "edit_connection": "Modifica o rinnova accesso",
           "toggle_connection": "Sospendi o riattiva",
           "aqp_disconnect": "Scollega portale diretto"
-        }
+        },
+        "description": "**{name}** · {status}"
       },
       "toggle_connection": {
-        "title": "{name}",
-        "description": "La sospensione conserva le bollette e interrompe la sincronizzazione.",
+        "title": "Sincronizzazione",
+        "description": "**{name}**\n\nLa sospensione conserva le bollette e interrompe la sincronizzazione.",
         "data": {
           "active": "Sincronizzazione attiva"
         }

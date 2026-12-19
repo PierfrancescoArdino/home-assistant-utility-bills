@@ -459,16 +459,17 @@
         }
       },
       "connection_actions": {
-        "title": "{name} · {status}",
+        "title": "Manage connection",
         "menu_options": {
           "edit_connection": "Edit or sign in again",
           "toggle_connection": "Pause or resume",
           "aqp_disconnect": "Disconnect direct portal"
-        }
+        },
+        "description": "**{name}** · {status}"
       },
       "toggle_connection": {
-        "title": "{name}",
-        "description": "Pausing stops synchronization and preserves bills.",
+        "title": "Synchronization",
+        "description": "**{name}**\n\nPausing stops synchronization and preserves bills.",
         "data": {
           "active": "Enable synchronization"
         }

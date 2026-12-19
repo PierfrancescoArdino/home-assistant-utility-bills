@@ -47,6 +47,13 @@ select{border:1px solid var(--divider-color,#8883);border-radius:11px}
 .tools button:first-child{background:var(--accent);color:white}
 strong{font-variant-numeric:tabular-nums}
 footer:empty{display:none}
+dialog{background:var(--card-background-color,#fff);color:var(--primary-text-color,#202124);border:none;border-radius:18px;padding:16px;width:min(760px,94vw);max-width:94vw;max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:rgba(0,0,0,.52)}
+dialog header{justify-content:space-between}
+dialog iframe{border:0;display:block;width:100%;height:62dvh;margin-top:12px}
+dialog .row{padding-block:14px}
+dialog a[download]{background:var(--accent);color:white}
+dialog .tools{margin:0}
 option{background:var(--card-background-color,white)}
 button:disabled{opacity:.55}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
@@ -82,9 +89,22 @@ const types={
   connections:['Collegamenti','connection']
 };
 class View extends HTMLElement{
-  constructor(){super();this.attachShadow({mode:'open'});this.seq=0;}
+  constructor(){
+    super();this.attachShadow({mode:'open'});this.seq=0;
+    this.shadowRoot.addEventListener('change',e=>{
+      const k=e.target.dataset?.field;
+      if(!k)return;
+      this.opts[k]=e.target.value;
+      if(k!=='mese')this.opts.mese='';
+      this.draw();
+    });
+    this.shadowRoot.addEventListener('click',e=>{
+      const b=e.target.closest?.('button[data-action]');
+      if(b){e.stopPropagation();this.act(b);}
+    });
+  }
   setConfig(c){
-    this.c={...c};this.opts={anno:c.year?String(c.year):'',criterio:c.basis||'issued',grafico:c.chart||'bars',misura:'EUR',gruppo:'provider',mese:''};
+    this.dismiss();this.c={...c};this.opts={anno:c.year?String(c.year):'',criterio:c.basis||'issued',grafico:c.chart||'bars',misura:'EUR',gruppo:'provider',mese:''};
     this.d=null;this.error='';this.open=false;this.load();
   }
   getCardSize(){return 4;}
@@ -92,7 +112,7 @@ class View extends HTMLElement{
     const changed=h.connection!==this.h?.connection||h.user?.id!==this.h?.user?.id||h.user?.is_admin!==this.h?.user?.is_admin;
     const state=h.states?.[this.c?.meter];
     this.h=h;
-    if(changed){this.d=null;this.load();}
+    if(changed){this.dismiss();this.d=null;this.load();}
     else if(this.kind==='estimate' && state!==this.state)this.draw();
     this.state=state;
     if(this.child)this.child.hass=h;
@@ -100,9 +120,9 @@ class View extends HTMLElement{
   connectedCallback(){
     this.load();
     clearInterval(this.timer);
-    this.timer=setInterval(()=>{if(!document.hidden&&!this.open)this.load();},60000);
+    this.timer=setInterval(()=>{if(!document.hidden&&!this.open&&!this.dialog)this.load();},60000);
   }
-  disconnectedCallback(){clearInterval(this.timer);this.seq++;}
+  disconnectedCallback(){clearInterval(this.timer);this.seq++;this.dismiss();}
   async load(force=false){
     if(!this.isConnected||!this.h||!this.c)return;
     const n=++this.seq;
@@ -127,8 +147,6 @@ class View extends HTMLElement{
     const body=this.error?escape(this.error)+button('retry','Riprova'):!this.d?'Caricamento…':this[this.kind]();
     const root=this.shadowRoot;
     root.innerHTML=`<style>${css}</style><ha-card><header><ha-icon icon="mdi:${icon}"></ha-icon>${escape(this.caption)}</header>${body}<footer role="status">${escape(this.note)}</footer></ha-card>`;
-    root.onchange=e=>{const k=e.target.dataset.field;if(k){this.opts[k]=e.target.value;this.opts.mese='';this.draw();}};
-    root.onclick=e=>{const b=e.target.closest('button[data-action]');if(b)this.act(b);};
     this.child=null;
     if(this.open&&this.d&&!this.error){
       const child=this.child=document.createElement('utility-bills-card');
@@ -136,19 +154,69 @@ class View extends HTMLElement{
       child.hass=this.h;root.querySelector('ha-card').append(child);
     }
   }
+  dismiss(){
+    const dialog=this.dialog;
+    this.dialog=null;
+    if(dialog){dialog.close();dialog.remove();}
+    if(this.pdfUrl){URL.revokeObjectURL(this.pdfUrl);this.pdfUrl=null;}
+  }
+  panel(title){
+    this.dismiss();
+    const d=this.dialog=document.createElement('dialog');
+    d.setAttribute('aria-label',title);
+    d.innerHTML='<header><span>'+escape(title)+'</span>'+button('close','Chiudi')+'</header><section></section>';
+    d.addEventListener('close',()=>{if(this.dialog===d)this.dismiss();},{once:true});
+    this.shadowRoot.append(d);
+    d.showModal();
+    return d;
+  }
+  history(){
+    const d=this.panel('Storico · '+this.caption);
+    d.querySelector('section').innerHTML='<small>Fatture approvate · '+this.rows.length+'</small>'+
+      this.rows.map((r,i)=>'<div class="row"><div><b>'+date(r.issued)+' · '+money(this.cost(r))+
+        '</b><small>'+date(r.period_start)+' – '+date(r.period_end)+'</small></div>'+
+        (r.has_pdf?button('invoice:'+i,'Apri PDF'):'PDF non disponibile')+'</div>').join('');
+  }
+  async preview(index,fromHistory){
+    const r=this.rows[index];
+    if(!r?.has_pdf)return;
+    const d=this.panel('Bolletta · '+date(r.issued));
+    const section=d.querySelector('section');
+    section.innerHTML='<div class="tools">'+(fromHistory?button('history','Torna allo storico'):'')+
+      '</div><p role="status">Caricamento PDF…</p>';
+    const status=section.querySelector('p');
+    try{
+      const data=await this.h.callWS({type:'utility_bills/pdf',invoice:r.key});
+      if(this.dialog!==d||!d.open)return;
+      const raw=atob(data.base64);
+      if(!raw.slice(0,1024).includes('%PDF-'))throw Error('Invalid PDF');
+      const blob=new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'application/pdf'});
+      const url=this.pdfUrl=URL.createObjectURL(blob);
+      const download=document.createElement('a'),tab=document.createElement('a');
+      download.href=tab.href=url;
+      download.download='bolletta-'+r.issued+'.pdf';download.textContent='Scarica PDF';
+      tab.target='_blank';tab.rel='noopener noreferrer';tab.textContent='Apri in una scheda';
+      section.querySelector('.tools').append(download,tab);
+      status.remove();
+      const frame=document.createElement('iframe');
+      frame.title='Anteprima PDF';frame.src=url;section.append(frame);
+    }catch{
+      status.textContent='Impossibile aprire il PDF. Riprova.';
+      status.insertAdjacentHTML('afterend',button(fromHistory?'invoice:'+index:'pdf','Riprova'));
+    }
+  }
   async act(b){
     const a=b.dataset.action;
+    if(a==='close')return this.dismiss();
+    if(a==='history'&&this.kind==='supply')return this.history();
+    if(a==='pdf')return this.preview(0,false);
+    if(a.startsWith('invoice:'))return this.preview(Number(a.slice(8)),true);
     if(a==='retry')return this.load(true);
     if(a==='history'){this.open=!this.open;if(!this.open)return this.load(true);this.draw();return;}
     if(a.startsWith('month')){this.opts.mese=a.slice(5);this.draw();return;}
     b.disabled=true;
     try{
-      if(a==='pdf'){
-        const data=await this.h.callWS({type:'utility_bills/pdf',invoice:this.rows[0].key});
-        const link=document.createElement('a');
-        link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))],{type:'application/pdf'}));
-        link.download='bolletta.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-      }else if(a.startsWith('sync:')){
+      if(a.startsWith('sync:')){
         await this.h.callService('utility_bills','sync',{source_id:a.slice(5)});
         this.note='Controllo completato. Verifica lo stato del collegamento.';await this.load(true);
       }
@@ -288,11 +356,11 @@ class Editor extends HTMLElement{
     if(kind==='statistics')form+=field('basis','Riferimento',[['issued','Emissione'],['period','Competenza']])+field('chart','Grafico',[['bars','Barre'],['line','Linea'],['ring','Anello']])+field('year','Anno');
     if(kind==='property')form+=field('notify_service','Azione notify');
     this.shadowRoot.innerHTML=`<style>${css}label{display:grid;gap:4px;margin:10px 0;min-width:0}</style>${form}`;
-    this.shadowRoot.onchange=e=>{
+    this.shadowRoot.querySelectorAll('[data-field]').forEach(field=>field.onchange=e=>{
       const k=e.target.dataset.field;
       if(e.target.value)this.c[k]=e.target.value;else delete this.c[k];
       this.dispatchEvent(new CustomEvent('config-changed',{detail:{config:{...this.c}},bubbles:true,composed:true}));
-    };
+    });
   }
 }
 window.customCards=window.customCards||[];

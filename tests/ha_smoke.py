@@ -329,11 +329,38 @@ async def browser_check(token):
                   const before=view.shadowRoot.querySelector('strong').textContent;
                   const sel=view.shadowRoot.querySelector('[data-field=criterio]');
                   sel.value='period';sel.dispatchEvent(new Event('change',{bubbles:true}));
-                  if(!before || view.shadowRoot.querySelectorAll('.chart button').length!==12)
+                  if(view.opts.criterio!=='period' || !before || view.shadowRoot.querySelectorAll('.chart button').length!==12)
                     throw Error('Chart not rendered');
                 }
               }
             }""")
+            card = page.locator("utility-supply-card")
+            modal = card.locator("dialog[open]")
+            await card.locator('[data-action="history"]').click(timeout=5000)
+            await modal.get_by_text("Fatture approvate · 1").wait_for(timeout=5000)
+            await modal.locator('[data-action="invoice:0"]').click()
+            await modal.locator('iframe[src^="blob:"]').wait_for(timeout=5000)
+            async with page.expect_download(timeout=5000) as pending:
+                await modal.locator("a[download]").click()
+            download = await pending.value
+            assert (await download.path()).read_bytes().startswith(b"%PDF-")
+            await modal.get_by_text("Torna allo storico").click()
+            await modal.get_by_text("Chiudi").click()
+            assert not await modal.count()
+            await card.locator('[data-action="pdf"]').click()
+            await modal.locator("a[download]").wait_for(timeout=5000)
+            await page.keyboard.press("Escape")
+            await modal.wait_for(state="detached", timeout=5000)
+            await card.evaluate("""v => {
+                const original=v.hassForTest=v.h;
+                v.h={...original,callWS:async()=>{throw Error('offline')}};
+            }""")
+            await card.locator('[data-action="pdf"]').click()
+            await modal.get_by_text("Riprova", exact=True).wait_for(timeout=5000)
+            await card.evaluate("v => {v.h=v.hassForTest}")
+            await modal.get_by_text("Riprova", exact=True).click()
+            await modal.locator("a[download]").wait_for(timeout=5000)
+            await modal.get_by_text("Chiudi").click()
             assert not errors, errors
         finally:
             await browser.close()
