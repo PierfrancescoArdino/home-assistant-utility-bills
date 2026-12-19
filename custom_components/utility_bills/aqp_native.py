@@ -8,7 +8,8 @@ import aiohttp
 
 from .aqp_portal import (Access, DelegatedSession, MyAQP, SESSION_RENEW_THRESHOLD,
                          _session_remaining)
-from .aqp_schema import BillingSchema, HISTORY, PDF, SUPPLIES
+from .aqp_schema import BillingSchema, HISTORY, PDF, SUPPLIES, history_date
+from .supplies import normalize_contract
 from .portals import ReauthenticationRequired
 
 SOURCE = "aqp_native"
@@ -36,8 +37,38 @@ def credentials(values, previous=None):
                 maintain=values.get("maintain") is True)
 
 
-def client(secret, selected=()):
-    schema = BillingSchema(secret["accounts"], secret["classes"])
+def last_year(today):
+    """Rolling calendar year, including the boundary and handling leap days."""
+    try:
+        return today.replace(year=today.year - 1)
+    except ValueError:
+        return today.replace(year=today.year - 1, day=28)
+
+
+def known_invoice_dates(rows):
+    """Use confirmed originals only, including archived/removed invoices."""
+    result = {}
+    conflicts = set()
+    for _, row in rows:
+        number = str(row.get("number", ""))
+        contract = normalize_contract(row.get("contract_id"))
+        issued = history_date(row.get("issued"))
+        if (row.get("provider") != "aqp" or row.get("utility") != "water"
+                or not row.get("document") or not contract or not number.isdigit() or not issued):
+            continue
+        key = (contract, number.lstrip("0") or "0")
+        previous = result.setdefault(contract, {}).get(key[1])
+        if previous is not None and previous != issued:
+            conflicts.add(key)
+        result[contract][key[1]] = issued
+    for contract, number in conflicts:
+        result[contract].pop(number, None)
+    return result
+
+
+def client(secret, selected=(), *, issued_since=None, known_issued=None):
+    schema = BillingSchema(secret["accounts"], secret["classes"],
+                           issued_since=issued_since, known_issued=known_issued)
 
     async def authorize():
         session = aiohttp.ClientSession(
