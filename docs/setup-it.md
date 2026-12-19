@@ -1,10 +1,22 @@
-# Configurare Utility Bills 0.4.0
+# Configurare Utility Bills 0.5.3
+
+## Impostazioni in cinque sezioni
+
+Al primo avvio puoi indicare un immobile. In **Configura** trovi le seguenti sezioni.
+
+- **Immobili** gestisce case e appartamenti. Dopo aver aggiunto un immobile puoi collegare una fonte oppure associare un contratto.
+- **Forniture e quote** serve per le utenze via email e le ripartizioni. Con un solo immobile attivo le nuove forniture sono inizialmente a suo carico senza rimborso. Per configurare un rimborso modifica la fornitura. Per più immobili indica il soggetto che rimborsa e seleziona chi sostiene la spesa residua. Per quote personalizzate usa le regole della scheda.
+- **Connessioni** permette di scegliere Edison, MyAQP o email. Per Edison seleziona i contratti rilevati dal portale. Per MyAQP registra il numero di contratto e poi collega la sessione. Controlla il primo esito nella scheda Bollette.
+- **Archivio e Google Drive** mostra il collegamento facoltativo. Le destinazioni si scelgono dalla scheda Bollette.
+- **Impostazioni avanzate** raccoglie diagnostica, vecchi connettori e profilo entità. Prima di applicare il profilo essenziale a un registro esistente controlla i riferimenti in plance e automazioni. Disattiva il profilo e conferma per riabilitare le entità gestite dall'integrazione.
+
+La scheda nasconde l'inserimento manuale salvo abilitazione esplicita di `allow_manual: true`. La correzione dei documenti da verificare resta disponibile.
 
 ## Registro e dashboard
 
 1. Installa questa versione da HACS come repository personalizzato di tipo **Integrazione**, oppure copia la cartella `custom_components/utility_bills` del ramo desiderato nella directory `custom_components` di Home Assistant. Riavvia Home Assistant. Per un aggiornamento, effettua prima un backup che comprenda la configurazione e gli originali.
 2. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Utility Bills** e crea il registro locale. Se avevi già la 0.3.3, Home Assistant apre il registro esistente.
-3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=0.4.0`. La voce Risorse può richiedere la modalità avanzata del profilo.
+3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=0.5.3`. La voce Risorse può richiedere la modalità avanzata del profilo.
 4. Aggiungi alla plancia una scheda manuale. Un amministratore può gestire il registro e scaricare i PDF originali.
 
 ```yaml
@@ -38,7 +50,7 @@ In **Da verificare** controlla importo, periodo e riparto, poi premi **Approva**
 
 ## Edison · Dove trovare i dati
 
-Apri **Impostazioni → Dispositivi e servizi → Utility Bills → Configura → Edison · Luce e gas**. Per un account già collegato scegli **Aggiorna le credenziali**. Conserva la data di inizio desiderata e controlla le forniture prima di confermare.
+Apri **Impostazioni → Dispositivi e servizi → Utility Bills → Configura → Connessioni → Edison · Luce e gas**. Per un account già collegato scegli **Aggiorna le credenziali**. Conserva la data di inizio desiderata e controlla le forniture prima di confermare.
 
 1. Prima di accedere alla tua area clienti Edison in Chrome, premi **F12** e apri **Network (Rete) → All (Tutte)**. Attiva **Preserve log** per conservare le richieste durante i reindirizzamenti.
 2. Accedi normalmente. Filtra per `login` e apri **/ping/clienti/v1/login → Response (Risposta)**. Il pannello Payload del login contiene informazioni sensibili e non serve per questo passaggio.

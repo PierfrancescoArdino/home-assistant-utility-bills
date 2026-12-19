@@ -3,7 +3,10 @@
     "step": {
       "user": {
         "title": "Utility Bills",
-        "description": "Crea il registro locale. Sorgenti e archivi si possono collegare in seguito."
+        "description": "Dai un nome al primo immobile, oppure lascia il campo vuoto per aggiungerlo in seguito. Dopo il salvataggio apri Configura → Connessioni per collegare il portale o la casella email.",
+        "data": {
+          "home": "Primo immobile (es. Casa)"
+        }
       },
       "drive": {
         "title": "Google Drive",
@@ -22,7 +25,8 @@
     },
     "error": {
       "cannot_connect": "Connessione o apertura etichetta Gmail non riuscita.",
-      "invalid_picker": "Inserisci il numero del progetto Google Cloud e la chiave API di Picker."
+      "invalid_picker": "Inserisci il numero del progetto Google Cloud e la chiave API di Picker.",
+      "invalid_home": "Usa al massimo 100 caratteri."
     },
     "abort": {
       "single_instance_allowed": "È supportata una sola configurazione.",
@@ -36,17 +40,13 @@
       "init": {
         "title": "Bollette · Impostazioni",
         "menu_options": {
-          "add_supply": "Aggiungi fornitura",
-          "choose_supply": "Modifica o disattiva fornitura",
-          "add_source": "Aggiungi sorgente email",
-          "choose_source": "Modifica o disattiva sorgente email",
-          "add_property": "Aggiungi immobile",
-          "choose_property": "Modifica immobile",
-          "link_property": "Collega immobile a una fornitura",
-          "folder_source": "Cartella di ingresso PDF",
-          "edison_account": "Edison · Luce e gas",
-          "aqp_home": "MyAQP · Acqua"
-        }
+          "homes": "Immobili",
+          "contracts": "Forniture e quote",
+          "connections": "Connessioni",
+          "archive": "Archivio e Google Drive",
+          "advanced": "Impostazioni avanzate"
+        },
+        "description": "Prima configurazione? Aggiungi un immobile, poi collega Edison, MyAQP o la posta da Connessioni. Per le bollette via email registra anche la fornitura."
       },
       "choose_supply": {
         "title": "Seleziona fornitura",
@@ -59,15 +59,18 @@
         "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
           "name": "Nome fornitura",
-          "provider": "Codice fornitore (windtre, aqp, edison…)",
+          "provider": "Fornitore",
           "utility": "Tipo di utenza",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile che rimborsa la quota",
+          "property_id": "Chi rimborsa la spesa",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)",
-          "others": "Immobili a cui assegnare il costo residuo"
+          "others": "Immobili che sostengono il costo residuo"
+        },
+        "data_description": {
+          "others": "Il residuo viene diviso in parti uguali. Per una spesa propria lascia il rimborso a zero e seleziona il tuo immobile."
         }
       },
       "edit_supply": {
@@ -75,15 +78,18 @@
         "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
           "name": "Nome fornitura",
-          "provider": "Codice fornitore (windtre, aqp, edison…)",
+          "provider": "Fornitore",
           "utility": "Tipo di utenza",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile che rimborsa la quota",
+          "property_id": "Chi rimborsa la spesa",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)",
-          "others": "Immobili a cui assegnare il costo residuo"
+          "others": "Immobili che sostengono il costo residuo"
+        },
+        "data_description": {
+          "others": "Il residuo viene diviso in parti uguali. Per una spesa propria lascia il rimborso a zero e seleziona il tuo immobile."
         }
       },
       "add_source": {
@@ -147,15 +153,18 @@
         "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
         "data": {
           "name": "Nome fornitura",
-          "provider": "Codice fornitore (windtre, aqp, edison…)",
+          "provider": "Fornitore",
           "utility": "Tipo di utenza",
           "contract_id": "Identificativo contratto (POD, PDR, numero contratto)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile che rimborsa la quota",
+          "property_id": "Chi rimborsa la spesa",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)",
-          "others": "Immobili a cui assegnare il costo residuo"
+          "others": "Immobili che sostengono il costo residuo"
+        },
+        "data_description": {
+          "others": "Il residuo viene diviso in parti uguali. Per una spesa propria lascia il rimborso a zero e seleziona il tuo immobile."
         }
       },
       "property_next": {
@@ -164,7 +173,8 @@
         "menu_options": {
           "new_property_supply": "Aggiungi nuova fornitura",
           "link_existing_supply": "Collega fornitura esistente",
-          "finish_property": "Termina"
+          "finish_property": "Termina",
+          "connections": "Connessioni"
         }
       },
       "link_property": {
@@ -239,9 +249,12 @@
         "title": "Edison · Appartamenti e quote",
         "description": "**{supply}**\n\nSe il rimborso è del 50%, scegli chi rimborsa, scrivi 50 e assegna il resto a un altro appartamento. Per dividere solo i costi, lascia vuoto il primo appartamento, indica 0 e seleziona gli appartamenti sotto. Il residuo viene diviso in parti uguali fino al 100%.",
         "data": {
-          "property_id": "Immobile che rimborsa la quota",
+          "property_id": "Chi rimborsa la spesa",
           "percent": "Quota da rimborsare (%)",
-          "others": "Immobili a cui assegnare il costo residuo"
+          "others": "Immobili che sostengono il costo residuo"
+        },
+        "data_description": {
+          "others": "Il residuo viene diviso in parti uguali. Per una spesa propria lascia il rimborso a zero e seleziona il tuo immobile."
         }
       },
       "edison_confirm": {
@@ -275,13 +288,11 @@
       },
       "aqp_home": {
         "title": "MyAQP · Acqua",
-        "description": "Aggiungi la fornitura acqua e collega il portale diretto. In alternativa configura la posta IMAP dal menu principale.",
+        "description": "Aggiungi il contratto acqua, poi collega il portale. Se ricevi le bollette per email puoi usare la connessione IMAP.",
         "menu_options": {
-          "aqp_local": "Verifica i PDF salvati",
           "aqp_edit": "Modifica fornitura e quote",
           "aqp_add": "Aggiungi fornitura acqua",
           "aqp_account": "Scegli le forniture del portale",
-          "aqp_http": "Sincronizzazione HTTP locale",
           "aqp_native": "Portale diretto · collega o rinnova",
           "aqp_disconnect": "Scollega portale diretto"
         }
@@ -300,10 +311,13 @@
           "contract_id": "Numero contratto AQP (da 6 a 20 cifre)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile che rimborsa la quota",
+          "property_id": "Chi rimborsa la spesa",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)",
-          "others": "Immobili a cui assegnare il costo residuo"
+          "others": "Immobili che sostengono il costo residuo"
+        },
+        "data_description": {
+          "others": "Il residuo viene diviso in parti uguali. Per una spesa propria lascia il rimborso a zero e seleziona il tuo immobile."
         }
       },
       "aqp_details": {
@@ -314,10 +328,13 @@
           "contract_id": "Numero contratto AQP (da 6 a 20 cifre)",
           "percent": "Quota da rimborsare (%)",
           "active": "Attiva associazione automatica",
-          "property_id": "Immobile che rimborsa la quota",
+          "property_id": "Chi rimborsa la spesa",
           "assign_history": "Associa anche le bollette storiche senza immobile (incluse rimosse)",
           "comment": "Descrizione o nota (es. condominio)",
-          "others": "Immobili a cui assegnare il costo residuo"
+          "others": "Immobili che sostengono il costo residuo"
+        },
+        "data_description": {
+          "others": "Il residuo viene diviso in parti uguali. Per una spesa propria lascia il rimborso a zero e seleziona il tuo immobile."
         }
       },
       "edison_manage": {
@@ -369,6 +386,54 @@
         "data": {
           "confirm": "Confermo"
         }
+      },
+      "homes": {
+        "title": "Immobili",
+        "menu_options": {
+          "choose_property": "Modifica immobile",
+          "add_property": "Aggiungi immobile"
+        }
+      },
+      "contracts": {
+        "title": "Forniture e quote",
+        "menu_options": {
+          "choose_supply": "Modifica o disattiva fornitura",
+          "link_property": "Collega immobile a una fornitura",
+          "add_supply": "Aggiungi fornitura"
+        },
+        "description": "Per le forniture Edison usa Connessioni. Qui puoi cambiare il riparto o aggiungere un contratto ricevuto via email."
+      },
+      "connections": {
+        "title": "Connessioni",
+        "menu_options": {
+          "edison_account": "Edison · Luce e gas",
+          "aqp_home": "MyAQP · Acqua",
+          "choose_source": "Modifica o disattiva sorgente email",
+          "add_source": "Aggiungi sorgente email"
+        },
+        "description": "**Connessioni attive**\n\n{status}"
+      },
+      "advanced": {
+        "title": "Impostazioni avanzate",
+        "menu_options": {
+          "entity_profile": "Entità visibili",
+          "edison_test": "Verifica accesso Edison",
+          "aqp_local": "Verifica PDF MyAQP",
+          "folder_source": "Cartella PDF precedente",
+          "aqp_http": "Connettore MyAQP esterno precedente"
+        }
+      },
+      "entity_profile": {
+        "title": "Impostazioni avanzate",
+        "description": "Il profilo essenziale mantiene costi, rimborsi, scadenze e connessioni attive. Disattiva le entità secondarie anche se presenti nelle plance. Disattiva il profilo per riabilitarle. Le disattivazioni manuali sono rispettate.",
+        "data": {
+          "compact": "Profilo essenziale",
+          "confirm": "Applica alle entità esistenti"
+        }
+      },
+      "archive": {
+        "title": "Archivio e Google Drive",
+        "description": "I PDF originali restano nel registro locale.\n\n**Google Drive · {status}**\n\n[Collega Google Drive](https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills) se non è già collegato. Scegli le cartelle dalla scheda Bollette → Impostazioni → Google Drive. Premi Invia per tornare al menu."
       }
     },
     "error": {
@@ -446,13 +511,13 @@
         "name": "Quote da definire"
       },
       "supply_count": {
-        "name": "Forniture"
+        "name": "Forniture attive"
       },
       "property_count": {
-        "name": "Immobili"
+        "name": "Immobili attivi"
       },
       "source_count": {
-        "name": "Fonti di importazione"
+        "name": "Connessioni attive"
       },
       "source_errors": {
         "name": "Errori delle fonti"
@@ -482,10 +547,10 @@
         "name": "Scadenza ultima bolletta"
       },
       "processed": {
-        "name": "Documenti elaborati"
+        "name": "Elementi elaborati"
       },
       "last_success": {
-        "name": "Ultima sincronizzazione riuscita"
+        "name": "Ultimo controllo riuscito"
       },
       "managed_cost": {
         "name": "Spesa immobili gestiti"
@@ -499,7 +564,7 @@
         "name": "Problemi di importazione"
       },
       "connected": {
-        "name": "Connessione IMAP"
+        "name": "Connessione"
       }
     },
     "button": {

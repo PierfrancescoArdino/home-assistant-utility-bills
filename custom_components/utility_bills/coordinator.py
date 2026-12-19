@@ -124,6 +124,14 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.store.async_save(updated)
             self.db = updated
 
+        if self.config.get("first_home") and not self.db.get("first_home_created"):
+            updated = deepcopy(self.db)
+            if not updated["properties"]:
+                save_property(updated, {"name": self.config["first_home"], "active": True})
+            updated["first_home_created"] = True
+            await self.store.async_save(updated)
+            self.db = updated
+
         if not self.db.get("bands_backfilled_v1"):
             updated = deepcopy(self.db)
             await self.hass.async_add_executor_job(self._backfill_bands, updated["invoices"])

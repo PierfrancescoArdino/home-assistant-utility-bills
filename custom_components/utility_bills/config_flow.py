@@ -66,8 +66,11 @@ class ConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
         await self.async_set_unique_id("utility_bills_ledger")
         self._abort_if_unique_id_configured()
         if user_input is not None:
-            return self.async_create_entry(title="Utility Bills", data={"kind":"ledger"})
-        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
+            name = user_input.get("home", "").strip()
+            if len(name) <= 100:
+                return self.async_create_entry(title="Utility Bills", data={"kind":"ledger", "first_home": name})
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Optional("home"): str}),
+            errors={"base": "invalid_home"} if user_input is not None else {})
 
     @staticmethod
     @callback
@@ -85,20 +88,65 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason='drive_options')
         if not hasattr(self.config_entry, 'runtime_data'):
             return self.async_abort(reason='not_loaded')
+        return self.async_show_menu(step_id="init", menu_options=[
+            "homes", "contracts", "connections", "archive", "advanced"])
+
+    async def async_step_homes(self, user_input=None):
+        opts = ["choose_property"] if self.coordinator.db["properties"] else []
+        return self.async_show_menu(step_id="homes", menu_options=opts + ["add_property"])
+
+    async def async_step_contracts(self, user_input=None):
         db = self.coordinator.db
-        options = ["edison_account", "aqp_home"]
+        opts = []
         if db["supplies"]:
-            options.append("choose_supply")
+            opts.append("choose_supply")
             if db["properties"]:
-                options.append("link_property")
-        options.append("add_supply")
-        if db["properties"]:
-            options.append("choose_property")
-        options.append("add_property")
-        if any(s.get("kind", "imap") == "imap" for s in db["sources"].values()):
-            options.append("choose_source")
-        options.extend(["add_source", "folder_source"])
-        return self.async_show_menu(step_id="init", menu_options=options)
+                opts.append("link_property")
+        return self.async_show_menu(step_id="contracts", menu_options=opts + ["add_supply"])
+
+    async def async_step_connections(self, user_input=None):
+        sources = self.coordinator.db["sources"]
+        opts = ["edison_account", "aqp_home"]
+        if any(s.get("kind", "imap") == "imap" for s in sources.values()):
+            opts.append("choose_source")
+        opts.append("add_source")
+        lines = []
+        for sid, source in sources.items():
+            if not source["active"] or source.get("kind") in ("folder", "myaqp"):
+                continue
+            state = self.coordinator.db["source_health"].get(sid, {}).get("state")
+            label = {"ok": "OK", "auth_required": "Accedi" if self._it else "Sign in",
+                     "error": "Errore" if self._it else "Error"}.get(state, "…")
+            kind = source.get("provider", "email").upper()
+            lines.append(f"- {kind} · {label}")
+        return self.async_show_menu(step_id="connections", menu_options=opts,
+            description_placeholders={"status": "\n".join(lines) or "—"})
+
+    async def async_step_archive(self, user_input=None):
+        linked = any(e.data.get("kind") == "drive" for e in self.hass.config_entries.async_entries(DOMAIN))
+        if user_input is not None:
+            return await self.async_step_init()
+        return self.async_show_form(step_id="archive", data_schema=vol.Schema({}),
+            description_placeholders={"status": ("Collegato" if self._it else "Linked") if linked
+                else ("Da collegare" if self._it else "Not linked")})
+
+    async def async_step_advanced(self, user_input=None):
+        from .aqp_setup import local_supplies
+        opts = ["entity_profile", "edison_test"]
+        if local_supplies(self.coordinator.db):
+            opts.append("aqp_local")
+        return self.async_show_menu(step_id="advanced", menu_options=opts + ["folder_source", "aqp_http"])
+
+    async def async_step_entity_profile(self, user_input=None):
+        if user_input is not None:
+            if user_input.get("confirm"):
+                from .profile import apply_profile
+                apply_profile(self.hass, self.config_entry, user_input["compact"])
+                return self.async_create_entry(title="", data=dict(self.config_entry.options,
+                    compact=user_input["compact"]))
+            return await self.async_step_init()
+        return self.async_show_form(step_id="entity_profile", data_schema=vol.Schema({
+            vol.Required("compact", default=True): bool, vol.Required("confirm", default=False): bool}))
 
     @property
     def _it(self):
@@ -108,14 +156,14 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         from .aqp_setup import local_supplies
 
         c = self.coordinator
-        options = ["aqp_native", "aqp_http"]
+        options = ["aqp_native"] if local_supplies(c.db) else []
         if "aqp_native" in c.db["sources"]:
             options.append("aqp_disconnect")
         if any(s.get("provider") == "aqp" and k in c.portal_clients
                for k, s in c.db["sources"].items()):
             options.append("aqp_account")
         if local_supplies(c.db):
-            options.extend(["aqp_local", "aqp_edit"])
+            options.append("aqp_edit")
         options.append("aqp_add")
         return self.async_show_menu(step_id="aqp_home", menu_options=options)
 
@@ -469,6 +517,11 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_edison_map(self, user_input=None):
         errors = {}
+        homes = [k for k,v in self.coordinator.db["properties"].items() if v["active"]]
+        if len(homes) == 1 and user_input is None:
+            while self._queue:
+                self._mapping[self._queue.pop(0)["code"]] = dict(property_id="", percent="0.00",
+                    shared_properties={homes[0]: "100.00"})
         if user_input is not None:
             try:
                 percent, links = self._split(user_input)
@@ -642,7 +695,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         }),errors=errors)
 
     async def async_step_property_next(self,user_input=None):
-        options=['new_property_supply','finish_property']
+        options=["connections", "new_property_supply", "finish_property"]
         if self.coordinator.db['supplies']:
             options.insert(1,'link_existing_supply')
         return self.async_show_menu(step_id='property_next',menu_options=options)
@@ -725,6 +778,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return await self.async_step_edit_supply()
         options = []
         for sid, supply in supplies.items():
+            if supply.get("provider") == "unconfigured" and not supply["active"]:
+                continue
             name = supply["name"]
             contract = supply.get("contract_id")
             if contract:
@@ -733,6 +788,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             if not supply["active"]:
                 name += " · Disattivata" if self._it else " · Disabled"
             options.append({"value": sid, "label": name})
+        if not options:
+            return await self.async_step_add_supply()
         return self.async_show_form(step_id='choose_supply', data_schema=vol.Schema({
             vol.Required('supply_id'): selector.SelectSelector(selector.SelectSelectorConfig(options=options)),
         }))
@@ -745,6 +802,10 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         previous = self.coordinator.db["supplies"].get(sid, {})
         if aqp and sid and (previous.get("provider") != "aqp" or previous.get("utility") != "water"):
             return self.async_abort(reason="aqp_no_supply")
+        homes = [k for k,v in self.coordinator.db["properties"].items() if v["active"]]
+        simple = not sid and len(homes) == 1
+        if simple and user_input is not None:
+            user_input = dict(user_input, property_id="", percent="0", others=homes)
         if aqp and user_input is not None:
             user_input = dict(user_input, provider="aqp", utility="water")
         defaults = user_input if user_input is not None else dict(previous)
@@ -777,7 +838,9 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         properties=[{'value':'','label':'—'}]+[{'value':pid,'label':p['name']+(' [inactive]' if not p['active'] else '')} for pid,p in self.coordinator.db['properties'].items()]
         fields = {
             vol.Required('name', default=defaults.get('name','')): str,
-            vol.Required('provider', default=defaults.get('provider','')): str,
+            vol.Required('provider', default=defaults.get('provider','windtre')): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[{"value": k, "label": v} for k,v in (
+                    ("windtre","WINDTRE"),("edison","Edison"),("aqp","Acquedotto Pugliese"))],custom_value=True)),
             vol.Required('utility',default=canonical_utility(defaults.get('utility','electricity'))):selector.SelectSelector(selector.SelectSelectorConfig(options=list(TYPES),custom_value=True,translation_key='utility_type')),
             vol.Optional('comment',default=defaults.get('comment','')):str,
             vol.Optional('contract_id', default=defaults.get('contract_id','')): str,
@@ -785,8 +848,10 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             **self._extra_properties(defaults),
             vol.Optional('assign_history',default=False):bool,
             vol.Required('percent', default=defaults.get('percent','0.00')): str,
-            vol.Required('active', default=defaults.get('active',False)): bool,
+            vol.Required('active', default=defaults.get('active',True)): bool,
         }
+        if simple:
+            fields = {k:v for k,v in fields.items() if k.schema not in ("property_id","others","percent","assign_history")}
         if aqp:
             fields = {key: value for key, value in fields.items() if key.schema not in ("provider", "utility")}
         return self.async_show_form(step_id=step, data_schema=vol.Schema(fields), errors=errors)

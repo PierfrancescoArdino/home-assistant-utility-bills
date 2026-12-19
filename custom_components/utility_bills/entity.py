@@ -2,6 +2,26 @@
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.core import callback
+from .profile import enabled
+
+
+def display_name(obj, scope, italian):
+    name = obj["name"]
+    if scope == "supply":
+        provider = obj["provider"]
+        kind = obj["utility"]
+        if name == f"{provider.upper()} {kind}" or (provider == "edison" and
+                obj.get("contract_id") and obj["contract_id"] in name):
+            types = {"electricity": "Luce" if italian else "Electricity",
+                     "gas": "Gas", "water": "Acqua" if italian else "Water"}
+            return ("Edison" if provider == "edison" else provider.upper()) + " · " + types.get(kind, kind)
+    if scope == "source":
+        if name == "Primary mailbox":
+            return "Email · Principale" if italian else "Email · Primary"
+        if obj.get("kind") == "portal":
+            return ("Portale · " if italian else "Portal · ") + ("MyAQP" if obj["id"] == "aqp_native" else name)
+    return name
+
 
 DOMAIN='utility_bills'
 REGISTRY={'property':'properties','supply':'supplies','source':'sources'}
@@ -13,6 +33,8 @@ class BillsEntity(CoordinatorEntity):
         self.object_id=object_id
         self.key=key
         self._entry_id=entry_id
+        if coordinator.config.get("compact", True):
+            self._attr_entity_registry_enabled_default = enabled(coordinator.data, scope, object_id, key)
         # The original global sensor unique IDs are unchanged.
         self._attr_unique_id=f'{entry_id}_{key}' if scope=='global' else f'{entry_id}_{scope}_{object_id}_{key}'
 
@@ -27,7 +49,7 @@ class BillsEntity(CoordinatorEntity):
         else:
             obj=data[REGISTRY[self.scope]][self.object_id]
         return DeviceInfo(identifiers={(DOMAIN,f'{self._entry_id}_{self.scope}_{self.object_id}')},
-                          name=obj['name'],manufacturer='Utility Bills',
+                          name=display_name(obj,self.scope,self.coordinator.hass.config.language.startswith('it')),manufacturer='Utility Bills',
                           model={'property':'Property','supply':'Supply','source':'Document source'}[self.scope],
                           via_device=(DOMAIN,self._entry_id),entry_type=DeviceEntryType.SERVICE)
 

@@ -27,8 +27,6 @@ class BillsSensor(BillsEntity,SensorEntity):
         super().__init__(coordinator,entry_id,scope,object_id,key)
         self._attr_translation_key=key
         # Existing registry IDs and global names remain compatible.
-        if scope=='global' and key in GLOBAL:
-            self._attr_name=label
         if key in MONEY:
             self._attr_device_class=SensorDeviceClass.MONETARY
             self._attr_native_unit_of_measurement='EUR'
@@ -39,8 +37,6 @@ class BillsSensor(BillsEntity,SensorEntity):
             self._attr_device_class=SensorDeviceClass.TIMESTAMP
         if scope=='source' or (scope=='global' and key in DIAGNOSTIC):
             self._attr_entity_category=EntityCategory.DIAGNOSTIC
-        if scope=='property' and key in ('month_cost',):
-            self._attr_entity_registry_enabled_default=False
 
     @property
     def native_value(self):
@@ -48,8 +44,8 @@ class BillsSensor(BillsEntity,SensorEntity):
         key=self.key
         if self.scope=='global':
             counts={'errors':data['errors'],'unassigned_count':sum(r.get('percent') is None and r['status']=='review' for r in data['invoices'].values()),
-                    'supply_count':len(data['supplies']),'property_count':len(data['properties']),
-                    'source_count':len(data['sources']),'source_errors':sum(s['active'] and s['health']['state'] in SOURCE_FAILURES for s in data['sources']),
+                    'supply_count':sum(s['active'] for s in data['supplies'].values()),'property_count':sum(p['active'] for p in data['properties'].values()),
+                    'source_count':sum(s['active'] for s in data['sources']),'source_errors':sum(s['active'] and s['health']['state'] in SOURCE_FAILURES for s in data['sources']),
                     'last_sync':data.get('last_sync')}
             value=counts[key] if key in counts else self.metric.get(key)
         else:

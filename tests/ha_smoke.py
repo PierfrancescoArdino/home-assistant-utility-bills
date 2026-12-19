@@ -73,6 +73,8 @@ async def smoke():
             async def configure(step, values, finish=False):
                 form = await post(OPTIONS, {"handler": entry_id})
                 resource = OPTIONS + "/" + form["flow_id"]
+                section = {"folder_source": "advanced", "add_property": "homes"}[step]
+                form = await post(resource, {"next_step_id": section})
                 form = await post(resource, {"next_step_id": step})
                 assert form["step_id"] == step
                 form = await post(resource, values)
@@ -85,6 +87,7 @@ async def smoke():
             assert (await ledger())["sources"] == []
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "connections"})
             form = await post(resource, {"next_step_id": "edison_account"})
             form = await post(resource, {"account": "test"})
             assert form["step_id"] == "edison_test"
@@ -96,6 +99,7 @@ async def smoke():
             assert (await ledger())["sources"] == []
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "connections"})
             form = await post(resource, {"next_step_id": "edison_account"})
             form = await post(resource, {"account": "new"})
             assert form["step_id"] == "edison_login"
@@ -107,9 +111,21 @@ async def smoke():
                 assert response.status in (200, 204)
             for name in ("Casa", "Appartamento fittato"):
                 await configure("add_property", {"name": name, "active": True}, finish=True)
+            form = await post(OPTIONS, {"handler": entry_id})
+            assert form["menu_options"] == ["homes","contracts","connections","archive","advanced"]
+            resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id":"archive"})
+            assert form["step_id"] == "archive"
+            form = await post(resource, {})
+            form = await post(resource, {"next_step_id":"advanced"})
+            form = await post(resource, {"next_step_id":"entity_profile"})
+            form = await post(resource, {"compact":True,"confirm":True})
+            assert form["type"] == "create_entry"
+            await ready()
             ids = [p["id"] for p in (await ledger())["properties"]]
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "connections"})
             form = await post(resource, {"next_step_id": "aqp_home"})
             assert form["step_id"] == "aqp_home"
             form = await post(resource, {"next_step_id": "aqp_add"})
@@ -128,6 +144,7 @@ async def smoke():
             assert (await ws("utility_bills/aqp_check", supply_id=sid))["missing"] == "1"
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "connections"})
             form = await post(resource, {"next_step_id": "aqp_home"})
             form = await post(resource, {"next_step_id": "aqp_native"})
             assert form["step_id"] == "aqp_native"
@@ -141,7 +158,7 @@ async def smoke():
             import time
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
-            form = await post(resource, {"next_step_id": "aqp_home"})
+            form = await post(resource, {"next_step_id": "advanced"})
             form = await post(resource, {"next_step_id": "aqp_http"})
             assert form["step_id"] == "aqp_http"
             directory = f"/config/utility_bills_inbox/{entry_id}/aqp_http"
@@ -245,6 +262,8 @@ async def browser_check(token):
             await page.get_by_role("button", name="Impostazioni").click()
             await page.get_by_role("button", name="Google Drive", exact=True).click()
             await page.get_by_text("Aggiungi nuovamente Utility Bills", exact=False).wait_for()
+            assert not await page.get_by_role("button", name="Nuova bolletta").count()
+            await page.locator("utility-bills-card").evaluate("card => card.setConfig({allow_manual:true})")
             await page.get_by_role("button", name="Nuova bolletta").click()
             await page.get_by_role("combobox", name="Scegli fornitura").select_option(label="Acqua comune")
             await page.locator("form").get_by_role("button", name="Chiudi").click()

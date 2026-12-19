@@ -154,24 +154,24 @@ class UtilityBillsCard extends HTMLElement {
     if(this.config.show_providers===false)return;
     const r=this.result, grid=this.el('div','','provider-grid');
     let open;
-    for(const id of ['edison','aqp']){
+    for(const id of ['edison','aqp','imap']){
       const rows=r.supplies.filter(s=>s.provider===id&&this.visibleSupply(s));
-      const accounts=(r.sources||[]).filter(s=>['portal','aqp_http'].includes(s.kind)&&
+      const accounts=id==='imap'?(r.sources||[]).filter(s=>s.active&&s.kind==='imap'):(r.sources||[]).filter(s=>['portal','aqp_http'].includes(s.kind)&&
         (s.provider===id||(!s.provider&&s.id?.startsWith(id+'_')))&&
         (!this.propertyId||!s.supply_ids?.length||s.supply_ids.some(k=>rows.some(row=>row.id===k))));
-      if(!rows.length&&(!accounts.length||this.propertyId))continue;
-      const isWater=id==='aqp', title=isWater?'MyAQP':'Edison';
+      if(!rows.length&&(!accounts.length||(this.propertyId&&id!=='imap')))continue;
+      const isWater=id==='aqp', title=id==='imap'?'Email':isWater?'MyAQP':'Edison';
       const review=rows.reduce((n,s)=>n+(s.bills?.review||0),0);
       const failures=accounts.filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health?.state));
       const state=failures[0]||accounts.find(s=>s.active)||accounts[0];
-      const status=state?this.sourceState(state):this.tr('Solo PDF','PDF only');
+      const status=state?this.sourceState(state):this.tr('Da collegare','Not linked');
       const expanded=this.expandedProvider===id;
       const tile=this.button('',()=>{
         this.expandedProvider=expanded?null:id;this.providerPanel();
         area.querySelector('[data-provider="'+id+'"]')?.focus({preventScroll:true});
       },'provider-tile '+id);
       tile.dataset.provider=id;tile.setAttribute('aria-expanded',String(expanded));
-      const mark=this.el('span','','mark');mark.append(this.icon(isWater?'water-outline':'lightning-bolt-outline'));
+      const mark=this.el('span','','mark');mark.append(this.icon(id==='imap'?'email-outline':isWater?'water-outline':'lightning-bolt-outline'));
       const label=this.el('span','','provider-label');
       const caption=this.el('strong',title);
       const sub=this.el('span',status,failures.length?'warn':state?.active&&state.health?.state==='ok'?'good':'muted');
@@ -187,13 +187,13 @@ class UtilityBillsCard extends HTMLElement {
     const panel=this.el('section','','provider-panel '+id);area.append(panel);
     panel.setAttribute('aria-label',title);
     const heading=this.el('div','','toolbar');
-    heading.append(this.el('h3',isWater?'Acquedotto Pugliese':this.tr('Edison · Luce e gas','Edison · Electricity and gas')));
+    heading.append(this.el('h3',id==='imap'?'Email · IMAP':isWater?'Acquedotto Pugliese':this.tr('Edison · Luce e gas','Edison · Electricity and gas')));
     const link=this.el('a',this.tr('Gestisci','Manage'),'manage');
     link.href='/config/integrations/integration/utility_bills';
     link.append(this.icon('arrow-top-right'));heading.append(link);panel.append(heading);
     if(!accounts.length){
-      panel.append(this.el('p',isWater?this.tr('Portale non collegato. Aggiungi un PDF per leggere i dati della bolletta e controllarli prima di salvarla.','Portal not connected. Add a PDF to read the bill details and review them before saving.'):
-        this.tr('Portale non collegato. Apri Gestisci, scegli Configura e poi Edison · Luce e gas.','Portal not connected. Open Manage, choose Configure and select Edison · Electricity and gas.')));
+      panel.append(this.el('p',isWater?this.tr('Apri Gestisci → Configura → Connessioni → MyAQP.','Open Manage → Configure → Connections → MyAQP.'):
+        this.tr('Portale non collegato. Apri Gestisci, scegli Configura → Connessioni → Edison · Luce e gas.','Portal not connected. Open Manage, choose Configure → Connections → Edison · Electricity and gas.')));
     }
     for(const account of accounts){
       const line=this.el('div','','account'),info=this.el('div');
@@ -201,9 +201,10 @@ class UtilityBillsCard extends HTMLElement {
       const h=account.health||{};
       if(h.last_success)info.append(this.el('div',this.tr('Ultimo controllo riuscito · ','Last successful check · ')+this.dateLabel(h.last_success,true),'muted'));
       if(h.last_renewal)info.append(this.el('div',this.tr('Ultimo rinnovo · ','Last renewal · ')+this.dateLabel(h.last_renewal,true),'muted'));
+      if(h.state==='error'&&/^pdf_http_[0-9]{3}$/.test(h.sync_reason||''))info.append(this.el('p',this.tr('PDF non disponibile · HTTP ','PDF unavailable · HTTP ')+h.sync_reason.slice(-3),'warn'));
       if(h.state==='error')info.append(this.el('p',this.tr('Riprova con Controlla ora. Le bollette salvate restano disponibili.','Try Check now again. Your saved bills are still available.'),'warn'));
-      if(h.state==='auth_required')info.append(this.el('p',isWater?this.tr('Accesso scaduto. I PDF salvati restano disponibili.','Access expired. Saved PDFs are still available.'):
-        this.tr('Apri Gestisci → Configura → Edison → account → Aggiorna le credenziali.','Open Manage → Configure → Edison → account → Update credentials.'),'warn'));
+      if(h.state==='auth_required')info.append(this.el('p',id==='imap'?this.tr('Configura → Connessioni → Modifica email','Configure → Connections → Edit email'):isWater?this.tr('Accesso scaduto. I PDF salvati restano disponibili.','Access expired. Saved PDFs are still available.'):
+        this.tr('Apri Gestisci → Configura → Connessioni → Edison → account → Aggiorna le credenziali.','Open Manage → Configure → Connections → Edison → account → Update credentials.'),'warn'));
       line.append(info);
       if(account.active&&h.state!=='auth_required'){
         const sync=this.button(this.t('sync'),async()=>{
@@ -248,7 +249,7 @@ class UtilityBillsCard extends HTMLElement {
         });
         buttons.append(check);
       }
-      if(isWater&&supply.active)buttons.append(this.button(this.tr('Aggiungi PDF','Add PDF'),()=>{
+      if(this.config.allow_manual===true&&isWater&&supply.active)buttons.append(this.button(this.tr('Aggiungi PDF','Add PDF'),()=>{
         if(this.manualBox.childNodes.length){this.manualBox.scrollIntoView({block:'nearest'});return;}
         this.showManual(null,supply);
       },'primary'));
@@ -284,7 +285,8 @@ class UtilityBillsCard extends HTMLElement {
     report.prepend(this.icon('whatsapp'));report.title=this.t('report');
     const settings=this.button('',()=>this.showSettings(),'options');settings.append(this.icon('cog-outline'));
     settings.title=this.t('preferences');settings.setAttribute('aria-label',settings.title);
-    tools.append(add,report,settings);
+    if(this.config.allow_manual===true)tools.append(add);
+    tools.append(report,settings);
     this.providers=this.el('div','','providers');
     this.metrics=this.el('div','','metrics');const filters=this.el('div','','filters');
     this.tabs=this.el('div','','tabs');
@@ -346,7 +348,7 @@ class UtilityBillsCard extends HTMLElement {
   }
   render(){
     const r=this.result;this.metrics.replaceChildren();
-    for(const [label,value] of [['cost',this.money(r.totals.cost_cents??0)],...(!this.propertyId?[['managedCost',this.money(r.totals.managed_cost??0)]]:[]),['outstanding',this.money(r.totals.outstanding)],['pending',this.money(r.totals.pending_cost??r.totals.review)],['reimbursed',this.money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
+    for(const [label,value] of [['cost',this.money(r.totals.cost_cents??0)],...(!this.propertyId&&r.totals.managed_cost!==r.totals.cost_cents?[['managedCost',this.money(r.totals.managed_cost??0)]]:[]),['outstanding',this.money(r.totals.outstanding)],['pending',this.money(r.totals.pending_cost??r.totals.review)],['reimbursed',this.money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
       if((label==='errors'||label==='sourceErrors')&&Number(value)===0)continue;
       const m=this.el('div','','metric');m.classList.toggle('balance',label==='outstanding');m.append(this.el('small',this.t(label)),this.el('strong',value));this.metrics.append(m);
     }
@@ -493,6 +495,7 @@ class UtilityBillsCard extends HTMLElement {
       const effective=this.field(this.t('effective'),invoice?.period_start||today(),'date');
       const external=this.field(this.t('external'),'','checkbox');
       const rows=[];
+      editor.append(this.el('p',this.tr('Il peso determina la quota di costo. Il rimborso è la percentuale di quella quota da recuperare. Per casa propria indica 0% di rimborso.','Weight sets the cost share. Reimbursement is the percentage of that share to recover. Enter 0% for your own home.'),'muted'));
       editor.append(mode);if(!invoice)editor.append(effective.root);
       for(const prop of properties){
         const member=rule?.members?.[prop.id];
@@ -506,7 +509,21 @@ class UtilityBillsCard extends HTMLElement {
         line.append(include.root,weight.root,recover.root);editor.append(line);
         rows.push({prop,include,weight,recover});include.input.onchange=()=>refresh();
       }
-      function refresh(){for(const r of rows){r.weight.input.disabled=!r.include.input.checked||mode.value==='equal';r.recover.input.disabled=!r.include.input.checked;}}
+      const summary=this.el('p','','muted');
+      summary.setAttribute('aria-live','polite');editor.append(summary);
+      const refresh=()=>{
+        let total=0;
+        for(const r of rows){
+          r.weight.input.disabled=!r.include.input.checked||mode.value==='equal';
+          r.recover.input.disabled=!r.include.input.checked;
+          if(r.include.input.checked)total+=Number(r.weight.input.value.replace(',','.'));
+        }
+        const target=mode.value==='percent'?100:1000;
+        summary.textContent=mode.value==='equal'?this.tr('Il costo è diviso in parti uguali.','Cost is split equally.'):
+          this.tr('Costo assegnato · ','Allocated cost · ')+Number(total.toFixed(5))+' / '+target;
+        summary.className=mode.value!=='equal'&&total>target?'warn':'muted';
+      };
+      for(const row of rows)row.weight.input.oninput=refresh;
       refresh();
       if(rule)external.input.checked=Object.values(rule.members).reduce((a,r)=>a+Number(r.weight),0)<rule.denominator;
       editor.append(external.root,this.button(this.t('saveRule'),async()=>{
@@ -582,7 +599,12 @@ class UtilityBillsCard extends HTMLElement {
   }
   async driveSettings(body,supplies){
     body.replaceChildren();
-    if(!this.result.drive_connected){body.append(this.el('p',this.t('driveHelp')));return;}
+    if(!this.result.drive_connected){
+      const link=this.el('a',this.tr('Collega Google Drive','Connect Google Drive'),'manage');
+      link.href='https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills';
+      link.target='_blank';link.rel='noopener noreferrer';
+      body.append(link,this.el('p',this.t('driveHelp')));return;
+    }
     const it = (this._hass?.language || 'en').startsWith('it');
     const loading = this.el('p', it ? 'Caricamento delle cartelle…' : 'Loading folders…');
     body.append(loading);
@@ -731,7 +753,8 @@ class UtilityBillsEditor extends HTMLElement {
       for(const p of data.properties)property.add(new Option(p.name,p.id));
       property.value=this.config.property_id||'';property.disabled=false;
     }).catch(()=>{property.title=it?'Accesso amministratore richiesto':'Administrator access required';});
-    field('show_providers',it?'Mostra Edison e MyAQP':'Show Edison and MyAQP','checkbox',true);
+    field('show_providers',it?'Mostra connessioni':'Show connections','checkbox',true);
+    field('allow_manual',it?'Inserimento manuale e PDF':'Manual entry and PDF upload','checkbox',false);
     field('show_metrics',it?'Mostra riepilogo importi':'Show balance summary','checkbox',true);
     field('compact',it?'Vista compatta':'Compact layout','checkbox',false);
     field('notify_service',it?'Azione notify (es. mobile_app_iphone_di_pier)':'Notify action (e.g. mobile_app_phone)','text');

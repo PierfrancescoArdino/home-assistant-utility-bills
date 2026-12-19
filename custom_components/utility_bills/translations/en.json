@@ -3,7 +3,10 @@
     "step": {
       "user": {
         "title": "Utility Bills",
-        "description": "Create the local ledger. Add sources and destinations later."
+        "description": "Name your first property or leave it blank to add it later. After saving, open Configure → Connections to connect a portal or mailbox.",
+        "data": {
+          "home": "First property (e.g. Home)"
+        }
       },
       "drive": {
         "title": "Google Drive",
@@ -22,7 +25,8 @@
     },
     "error": {
       "cannot_connect": "Cannot connect or open the Gmail label.",
-      "invalid_picker": "Enter the Google Cloud project number and Picker API key."
+      "invalid_picker": "Enter the Google Cloud project number and Picker API key.",
+      "invalid_home": "Use up to 100 characters."
     },
     "abort": {
       "single_instance_allowed": "Only one configuration is supported.",
@@ -36,17 +40,13 @@
       "init": {
         "title": "Bills · Settings",
         "menu_options": {
-          "add_supply": "Add supply",
-          "choose_supply": "Edit or disable supply",
-          "add_source": "Add email source",
-          "choose_source": "Edit or disable email source",
-          "add_property": "Add property",
-          "choose_property": "Edit property",
-          "link_property": "Link property to a supply",
-          "folder_source": "PDF inbox folder",
-          "edison_account": "Edison · Electricity and gas",
-          "aqp_home": "MyAQP · Water"
-        }
+          "homes": "Properties",
+          "contracts": "Supplies and shares",
+          "connections": "Connections",
+          "archive": "Archive and Google Drive",
+          "advanced": "Advanced settings"
+        },
+        "description": "Getting started? Add a property, then connect Edison, MyAQP or email under Connections. For email bills, register the supply too."
       },
       "choose_supply": {
         "title": "Select supply",
@@ -59,15 +59,18 @@
         "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
           "name": "Supply name",
-          "provider": "Provider code (windtre, aqp, edison…)",
+          "provider": "Provider",
           "utility": "Utility type",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "percent": "Recoverable share (%)",
+          "percent": "Reimbursable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Reimbursing property",
+          "property_id": "Who reimburses the expense",
           "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)",
-          "others": "Properties sharing the remaining cost"
+          "others": "Properties sharing the remaining expense"
+        },
+        "data_description": {
+          "others": "The remainder is split equally. For your own expense use zero reimbursement and select your property."
         }
       },
       "edit_supply": {
@@ -75,15 +78,18 @@
         "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
           "name": "Supply name",
-          "provider": "Provider code (windtre, aqp, edison…)",
+          "provider": "Provider",
           "utility": "Utility type",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "percent": "Recoverable share (%)",
+          "percent": "Reimbursable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Reimbursing property",
+          "property_id": "Who reimburses the expense",
           "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)",
-          "others": "Properties sharing the remaining cost"
+          "others": "Properties sharing the remaining expense"
+        },
+        "data_description": {
+          "others": "The remainder is split equally. For your own expense use zero reimbursement and select your property."
         }
       },
       "add_source": {
@@ -147,15 +153,18 @@
         "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
         "data": {
           "name": "Supply name",
-          "provider": "Provider code (windtre, aqp, edison…)",
+          "provider": "Provider",
           "utility": "Utility type",
           "contract_id": "Exact contract identifier (POD, PDR, contract number)",
-          "percent": "Recoverable share (%)",
+          "percent": "Reimbursable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Reimbursing property",
+          "property_id": "Who reimburses the expense",
           "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)",
-          "others": "Properties sharing the remaining cost"
+          "others": "Properties sharing the remaining expense"
+        },
+        "data_description": {
+          "others": "The remainder is split equally. For your own expense use zero reimbursement and select your property."
         }
       },
       "property_next": {
@@ -164,7 +173,8 @@
         "menu_options": {
           "new_property_supply": "Add new supply",
           "link_existing_supply": "Link existing supply",
-          "finish_property": "Finish"
+          "finish_property": "Finish",
+          "connections": "Connections"
         }
       },
       "link_property": {
@@ -239,9 +249,12 @@
         "title": "Edison · Properties and shares",
         "description": "**{supply}**\n\nFor a 50% reimbursement, choose the paying property, enter 50 and allocate the rest to a different property. For costs only, leave the first property blank, enter 0 and select the properties below. The remaining cost is split equally up to 100%.",
         "data": {
-          "property_id": "Reimbursing property",
-          "percent": "Reimbursement share (%)",
-          "others": "Properties sharing the remaining cost"
+          "property_id": "Who reimburses the expense",
+          "percent": "Reimbursable share (%)",
+          "others": "Properties sharing the remaining expense"
+        },
+        "data_description": {
+          "others": "The remainder is split equally. For your own expense use zero reimbursement and select your property."
         }
       },
       "edison_confirm": {
@@ -275,13 +288,11 @@
       },
       "aqp_home": {
         "title": "MyAQP · Water",
-        "description": "Add a water supply and connect the direct portal. Alternatively configure IMAP from the main menu.",
+        "description": "Add the water contract and then connect the portal. For bills received by email use IMAP.",
         "menu_options": {
-          "aqp_local": "Check saved PDFs",
           "aqp_edit": "Edit supply and shares",
           "aqp_add": "Add a water supply",
           "aqp_account": "Choose portal supplies",
-          "aqp_http": "Local HTTP sync",
           "aqp_native": "Direct portal · connect or renew",
           "aqp_disconnect": "Disconnect direct portal"
         }
@@ -298,12 +309,15 @@
         "data": {
           "name": "Supply name",
           "contract_id": "AQP contract number (6–20 digits)",
-          "percent": "Recoverable share (%)",
+          "percent": "Reimbursable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Reimbursing property",
+          "property_id": "Who reimburses the expense",
           "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)",
-          "others": "Properties sharing the remaining cost"
+          "others": "Properties sharing the remaining expense"
+        },
+        "data_description": {
+          "others": "The remainder is split equally. For your own expense use zero reimbursement and select your property."
         }
       },
       "aqp_details": {
@@ -312,12 +326,15 @@
         "data": {
           "name": "Supply name",
           "contract_id": "AQP contract number (6–20 digits)",
-          "percent": "Recoverable share (%)",
+          "percent": "Reimbursable share (%)",
           "active": "Enable automatic matching",
-          "property_id": "Reimbursing property",
+          "property_id": "Who reimburses the expense",
           "assign_history": "Assign historical bills with no property (including removed)",
           "comment": "Description or note (e.g. communal electricity)",
-          "others": "Properties sharing the remaining cost"
+          "others": "Properties sharing the remaining expense"
+        },
+        "data_description": {
+          "others": "The remainder is split equally. For your own expense use zero reimbursement and select your property."
         }
       },
       "edison_manage": {
@@ -369,6 +386,54 @@
         "data": {
           "confirm": "Confirm"
         }
+      },
+      "homes": {
+        "title": "Properties",
+        "menu_options": {
+          "choose_property": "Edit property",
+          "add_property": "Add property"
+        }
+      },
+      "contracts": {
+        "title": "Supplies and shares",
+        "menu_options": {
+          "choose_supply": "Edit or disable supply",
+          "link_property": "Link property to a supply",
+          "add_supply": "Add supply"
+        },
+        "description": "Use Connections for Edison. Here you can adjust shares or add a contract received by email."
+      },
+      "connections": {
+        "title": "Connections",
+        "menu_options": {
+          "edison_account": "Edison · Electricity and gas",
+          "aqp_home": "MyAQP · Water",
+          "choose_source": "Edit or disable email source",
+          "add_source": "Add email source"
+        },
+        "description": "**Active connections**\n\n{status}"
+      },
+      "advanced": {
+        "title": "Advanced settings",
+        "menu_options": {
+          "entity_profile": "Visible entities",
+          "edison_test": "Check Edison access",
+          "aqp_local": "Check MyAQP PDFs",
+          "folder_source": "Legacy PDF folder",
+          "aqp_http": "Legacy MyAQP external connector"
+        }
+      },
+      "entity_profile": {
+        "title": "Advanced settings",
+        "description": "Compact mode keeps costs, reimbursements, due dates and active connections. It disables secondary entities even if dashboards reference them. Turn it off to re-enable them. Manually disabled entities are preserved.",
+        "data": {
+          "compact": "Compact profile",
+          "confirm": "Apply to existing entities"
+        }
+      },
+      "archive": {
+        "title": "Archive and Google Drive",
+        "description": "Original PDFs stay in local storage.\n\n**Google Drive · {status}**\n\n[Connect Google Drive](https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills) if not linked. Set the folders in Bills → Settings → Google Drive. Submit to go back."
       }
     },
     "error": {
@@ -446,13 +511,13 @@
         "name": "Unassigned bills"
       },
       "supply_count": {
-        "name": "Supplies"
+        "name": "Active supplies"
       },
       "property_count": {
-        "name": "Properties"
+        "name": "Active properties"
       },
       "source_count": {
-        "name": "Import sources"
+        "name": "Active sources"
       },
       "source_errors": {
         "name": "Source errors"
@@ -482,10 +547,10 @@
         "name": "Latest bill due"
       },
       "processed": {
-        "name": "Processed documents"
+        "name": "Items processed"
       },
       "last_success": {
-        "name": "Last successful synchronization"
+        "name": "Last successful check"
       },
       "managed_cost": {
         "name": "Managed property cost"
@@ -499,7 +564,7 @@
         "name": "Import problems"
       },
       "connected": {
-        "name": "IMAP connection"
+        "name": "Connection"
       }
     },
     "button": {
