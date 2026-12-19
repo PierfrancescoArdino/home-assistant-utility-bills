@@ -41,7 +41,7 @@ async def smoke():
         session.headers["Authorization"] = "Bearer " + token
         flow = await post(FLOW, {"handler": "utility_bills"})
         assert flow["step_id"] == "user", flow.get("reason")
-        created = await post(FLOW + "/" + flow["flow_id"], {})
+        created = await post(FLOW + "/" + flow["flow_id"], {"home": "Casa"})
         assert created["type"] == "create_entry", created.get("reason")
         entry_id = created["result"]["entry_id"]
 
@@ -84,6 +84,18 @@ async def smoke():
                 await ready()
 
             await ready()
+            assert [p["name"] for p in (await ledger())["properties"]] == ["Casa"]
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            assert form["step_id"] == "first_connection"
+            form = await post(resource, {"next_step_id":"aqp_add"})
+            assert not {"percent", "others", "property_id"} & {f["name"] for f in form["data_schema"]}
+            async with session.delete(URL + resource) as response:
+                assert response.status in (200, 204)
+            form = await post(OPTIONS, {"handler": entry_id})
+            form = await post(OPTIONS + "/" + form["flow_id"], {"next_step_id":"skip_intro"})
+            assert form["type"] == "create_entry"
+            await ready()
             assert (await ledger())["sources"] == []
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
@@ -109,7 +121,7 @@ async def smoke():
             assert form["errors"]["base"] == "edison_auth" and "invalid token" not in str(form)
             async with session.delete(URL + resource) as response:
                 assert response.status in (200, 204)
-            for name in ("Casa", "Appartamento fittato"):
+            for name in ("Appartamento fittato",):
                 await configure("add_property", {"name": name, "active": True}, finish=True)
             form = await post(OPTIONS, {"handler": entry_id})
             assert form["menu_options"] == ["homes","contracts","connections","archive","advanced"]

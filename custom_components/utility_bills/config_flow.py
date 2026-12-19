@@ -88,8 +88,17 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason='drive_options')
         if not hasattr(self.config_entry, 'runtime_data'):
             return self.async_abort(reason='not_loaded')
+        db = self.coordinator.db
+        if (self.config_entry.data.get("first_home") and not self.config_entry.options.get("guided_done")
+                and not db["sources"] and not db["supplies"] and not getattr(self, "_skip_intro", False)):
+            self._skip_intro = True
+            return self.async_show_menu(step_id="first_connection",
+                menu_options=["edison_account", "aqp_add", "add_source", "skip_intro"])
         return self.async_show_menu(step_id="init", menu_options=[
             "homes", "contracts", "connections", "archive", "advanced"])
+
+    async def async_step_skip_intro(self, user_input=None):
+        return self.async_create_entry(title="", data=dict(self.config_entry.options, guided_done=True))
 
     async def async_step_homes(self, user_input=None):
         opts = ["choose_property"] if self.coordinator.db["properties"] else []
@@ -146,7 +155,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                     compact=user_input["compact"]))
             return await self.async_step_init()
         return self.async_show_form(step_id="entity_profile", data_schema=vol.Schema({
-            vol.Required("compact", default=True): bool, vol.Required("confirm", default=False): bool}))
+            vol.Required("compact", default=self.config_entry.options.get("compact", True)): bool, vol.Required("confirm", default=False): bool}))
 
     @property
     def _it(self):
@@ -834,6 +843,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             except (ValueError, KeyError):
                 errors.setdefault('base', 'invalid_supply')
             else:
+                if step == "aqp_add" and getattr(self, "_skip_intro", False):
+                    return self.async_show_menu(step_id="first_water", menu_options=["aqp_native","skip_intro"])
                 return self.async_create_entry(title='', data=dict(self.config_entry.options))
         properties=[{'value':'','label':'—'}]+[{'value':pid,'label':p['name']+(' [inactive]' if not p['active'] else '')} for pid,p in self.coordinator.db['properties'].items()]
         fields = {

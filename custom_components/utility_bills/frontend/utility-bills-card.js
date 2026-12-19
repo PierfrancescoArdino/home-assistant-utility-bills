@@ -561,7 +561,7 @@ class UtilityBillsCard extends HTMLElement {
       if(inv.external_cents)breakdown.append(this.el('div',this.t('externalAmount')+' · '+this.money(inv.external_cents)));
       box.append(breakdown);
     }
-    if(canEdit && !inv.has_pdf){
+    if(this.config.allow_manual===true && canEdit && !inv.has_pdf){
       const attachment=this.field(this.t('attach'),'','file');attachment.input.accept='.pdf,application/pdf';
       attachment.input.onchange=()=>this.run(async()=>{const f=attachment.input.files[0];if(!f)return;
         await this.ws('attach',{invoice:inv.key,revision:inv.revision||0,pdf:await this.encodePdf(f)});await this.load();});

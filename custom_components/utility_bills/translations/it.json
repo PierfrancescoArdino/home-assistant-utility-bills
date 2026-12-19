@@ -56,7 +56,7 @@
       },
       "add_supply": {
         "title": "Nuova fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
+        "description": "Inserisci il contratto esatto. Con un solo immobile attivo il costo viene assegnato interamente a quell’immobile senza rimborso. Puoi modificare le quote in seguito.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Fornitore",
@@ -150,7 +150,7 @@
       },
       "new_property_supply": {
         "title": "Nuova fornitura",
-        "description": "Una regola attiva richiede un identificativo esatto e una quota fra 0 e 100. Le bollette già allocate non cambiano. Disattiva una fornitura per archiviarla.\n\nIndica la quota da rimborsare e seleziona gli altri immobili. Il residuo viene diviso in parti uguali fino al 100%. Per soli costi propri lascia vuoto il primo campo immobile, indica 0 e seleziona gli immobili sotto.",
+        "description": "Inserisci il contratto esatto. Con un solo immobile attivo il costo viene assegnato interamente a quell’immobile senza rimborso. Puoi modificare le quote in seguito.",
         "data": {
           "name": "Nome fornitura",
           "provider": "Fornitore",
@@ -305,7 +305,7 @@
       },
       "aqp_add": {
         "title": "Nuova fornitura acqua",
-        "description": "Usa il numero di contratto sulla bolletta. Disattiva l’associazione automatica per i contratti cessati. Le bollette già assegnate restano invariate.\n\nSe il rimborso è del 50%, scegli chi rimborsa, scrivi 50 e assegna il resto a un altro appartamento. Per dividere solo i costi, lascia vuoto il primo appartamento, indica 0 e seleziona gli appartamenti sotto. Il residuo viene diviso in parti uguali fino al 100%.",
+        "description": "Inserisci il contratto esatto. Con un solo immobile attivo il costo viene assegnato interamente a quell’immobile senza rimborso. Puoi modificare le quote in seguito.",
         "data": {
           "name": "Nome fornitura",
           "contract_id": "Numero contratto AQP (da 6 a 20 cifre)",
@@ -434,6 +434,23 @@
       "archive": {
         "title": "Archivio e Google Drive",
         "description": "I PDF originali restano nel registro locale.\n\n**Google Drive · {status}**\n\n[Collega Google Drive](https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills) se non è già collegato. Scegli le cartelle dalla scheda Bollette → Impostazioni → Google Drive. Premi Invia per tornare al menu."
+      },
+      "first_connection": {
+        "title": "Collega la prima utenza",
+        "description": "Con un solo immobile le nuove forniture sono a suo carico al 100%, senza rimborso. Puoi cambiare le quote in Forniture e quote. Per le bollette via email aggiungi anche la fornitura dopo il collegamento.",
+        "menu_options": {
+          "edison_account": "Edison",
+          "aqp_add": "MyAQP",
+          "add_source": "Email · IMAP",
+          "skip_intro": "Configura più tardi"
+        }
+      },
+      "first_water": {
+        "title": "Contratto salvato",
+        "menu_options": {
+          "aqp_native": "Collega MyAQP",
+          "skip_intro": "Termina"
+        }
       }
     },
     "error": {

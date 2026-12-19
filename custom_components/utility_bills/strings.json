@@ -56,7 +56,7 @@
       },
       "add_supply": {
         "title": "New supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
+        "description": "Enter the exact contract. With one active property all costs are initially assigned to it without reimbursement. You can edit the shares later.",
         "data": {
           "name": "Supply name",
           "provider": "Provider",
@@ -150,7 +150,7 @@
       },
       "new_property_supply": {
         "title": "New supply",
-        "description": "An active rule requires an exact identifier and a share from 0 to 100. Already allocated bills are unchanged. Disable a supply to archive it.\n\nEnter the reimbursement percentage. The other properties split the remainder equally up to 100%. For own costs only, leave the reimbursing property blank, enter 0 and select the other properties.",
+        "description": "Enter the exact contract. With one active property all costs are initially assigned to it without reimbursement. You can edit the shares later.",
         "data": {
           "name": "Supply name",
           "provider": "Provider",
@@ -305,7 +305,7 @@
       },
       "aqp_add": {
         "title": "New water supply",
-        "description": "Use the contract number printed on the bill. Disable automatic matching for closed contracts. Already assigned bills stay unchanged.\n\nFor a 50% reimbursement, choose the paying property, enter 50 and allocate the rest to a different property. For costs only, leave the first property blank, enter 0 and select the properties below. The remaining cost is split equally up to 100%.",
+        "description": "Enter the exact contract. With one active property all costs are initially assigned to it without reimbursement. You can edit the shares later.",
         "data": {
           "name": "Supply name",
           "contract_id": "AQP contract number (6–20 digits)",
@@ -434,6 +434,23 @@
       "archive": {
         "title": "Archive and Google Drive",
         "description": "Original PDFs stay in local storage.\n\n**Google Drive · {status}**\n\n[Connect Google Drive](https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills) if not linked. Set the folders in Bills → Settings → Google Drive. Submit to go back."
+      },
+      "first_connection": {
+        "title": "Connect your first utility",
+        "description": "New supplies for one property default to 100% own cost without reimbursement. Change shares in Supplies and shares. For email bills, add the supply after connecting.",
+        "menu_options": {
+          "edison_account": "Edison",
+          "aqp_add": "MyAQP",
+          "add_source": "Email · IMAP",
+          "skip_intro": "Set up later"
+        }
+      },
+      "first_water": {
+        "title": "Contract saved",
+        "menu_options": {
+          "aqp_native": "Connect MyAQP",
+          "skip_intro": "Finish"
+        }
       }
     },
     "error": {
