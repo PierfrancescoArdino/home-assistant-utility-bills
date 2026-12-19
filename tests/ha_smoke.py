@@ -315,6 +315,8 @@ async def browser_check(token):
                 const tag = 'utility-'+kind+'-card';
                 await customElements.whenDefined(tag);
                 const view = document.createElement(tag);
+                // hui-card sets this property even when the dashboard is not being edited.
+                view.preview = false;
                 const editor = customElements.get(tag).getConfigElement();
                 for (const el of [view,editor]) {
                   el.setConfig({supply_id:data.items[0].supply_id});
@@ -347,7 +349,7 @@ async def browser_check(token):
             await modal.get_by_text("Torna allo storico").click()
             await modal.get_by_text("Chiudi").click()
             assert not await modal.count()
-            await card.locator('[data-action="pdf"]').click()
+            await card.get_by_role("button", name="PDF ultima bolletta").click()
             await modal.locator("a[download]").wait_for(timeout=5000)
             await page.keyboard.press("Escape")
             await modal.wait_for(state="detached", timeout=5000)
@@ -355,7 +357,7 @@ async def browser_check(token):
                 const original=v.hassForTest=v.h;
                 v.h={...original,callWS:async()=>{throw Error('offline')}};
             }""")
-            await card.locator('[data-action="pdf"]').click()
+            await card.get_by_role("button", name="PDF ultima bolletta").click()
             await modal.get_by_text("Riprova", exact=True).wait_for(timeout=5000)
             await card.evaluate("v => {v.h=v.hassForTest}")
             await modal.get_by_text("Riprova", exact=True).click()

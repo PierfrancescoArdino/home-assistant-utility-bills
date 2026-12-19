@@ -177,7 +177,7 @@ class View extends HTMLElement{
         '</b><small>'+date(r.period_start)+' – '+date(r.period_end)+'</small></div>'+
         (r.has_pdf?button('invoice:'+i,'Apri PDF'):'PDF non disponibile')+'</div>').join('');
   }
-  async preview(index,fromHistory){
+  async #openInvoicePdf(index,fromHistory){
     const r=this.rows[index];
     if(!r?.has_pdf)return;
     const d=this.panel('Bolletta · '+date(r.issued));
@@ -209,8 +209,8 @@ class View extends HTMLElement{
     const a=b.dataset.action;
     if(a==='close')return this.dismiss();
     if(a==='history'&&this.kind==='supply')return this.history();
-    if(a==='pdf')return this.preview(0,false);
-    if(a.startsWith('invoice:'))return this.preview(Number(a.slice(8)),true);
+    if(a==='pdf')return this.#openInvoicePdf(0,false);
+    if(a.startsWith('invoice:'))return this.#openInvoicePdf(Number(a.slice(8)),true);
     if(a==='retry')return this.load(true);
     if(a==='history'){this.open=!this.open;if(!this.open)return this.load(true);this.draw();return;}
     if(a.startsWith('month')){this.opts.mese=a.slice(5);this.draw();return;}
@@ -239,7 +239,7 @@ class View extends HTMLElement{
     ${p&&valid(r)&&valid(p)&&r.consumption_unit===p.consumption_unit&&!r.usage_adjustment&&!p.usage_adjustment?
        row('Variazione consumo',(+r.consumption>+p.consumption?'+':'')+fmt(+r.consumption- +p.consumption,3)+' '+r.consumption_unit):''}
     ${p?row('Rispetto alla precedente',(delta>0?'+':'')+money(delta)):''}
-    <div class="tools">${r.has_pdf?button('pdf','Apri PDF'):''}${button('history',this.open?'Chiudi':'Storico',this.open)}</div>`;
+    <div class="tools">${r.has_pdf?button('pdf','PDF ultima bolletta'):''}${button('history',this.open?'Chiudi':'Storico',this.open)}</div>`;
   }
   property(){
     const t=this.d.totals,p=this.d.properties.find(x=>x.id===this.c.property_id);
