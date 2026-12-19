@@ -1,5 +1,6 @@
 """MyAQP billing fields. No login, session or profile data in the ledger."""
 import re
+from datetime import date, datetime
 
 from .aqp_portal import Supply
 from .parsers import ParseError
@@ -17,10 +18,54 @@ def identifier(value):
     return str(value)
 
 
+def history_date(value):
+    """Recognize unambiguous date representations, not invoice numbers or balances."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    for pattern, fmt in ((r"\d{4}-\d{2}-\d{2}", "%Y-%m-%d"),
+                         (r"\d{8}", "%Y%m%d"),
+                         (r"\d{2}/\d{2}/\d{4}", "%d/%m/%Y"),
+                         (r"\d{2}\.\d{2}\.\d{4}", "%d.%m.%Y")):
+        if re.fullmatch(pattern, value):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                return None
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?(?:Z|\+00:00)?", value):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def verified_issue_dates(rows, known):
+    """Calibrate history date columns against actual previously parsed invoice PDFs.
+
+    Never infer a date from the invoice number. Unknown or conflicting columns
+    leave the row eligible for normal PDF validation rather than silently dropping it.
+    """
+    anchors = [(row, known[number]) for row, number in rows if number in known]
+    if len({issued for _, issued in anchors}) < 2:
+        return known.copy()
+    fields = set(anchors[0][0])
+    for row, issued in anchors:
+        fields = {field for field in fields if history_date(row.get(field)) == issued}
+    dates = known.copy()
+    for row, number in rows:
+        if number in dates or not fields:
+            continue
+        values = {history_date(row.get(field)) for field in fields}
+        if len(values) == 1 and None not in values:
+            dates[number] = values.pop()
+    return dates
+
+
 class BillingSchema:
     """One instance per account and serial billing scan. Use portal-provided classes."""
 
-    def __init__(self, account_ids, classes):
+    def __init__(self, account_ids, classes, *, issued_since=None, known_issued=None):
         if not isinstance(account_ids, list) or not account_ids:
             raise ParseError("Missing AQP account")
         self.accounts = [identifier(item) for item in account_ids]
@@ -28,6 +73,9 @@ class BillingSchema:
         self.records = {}
         self.current = None
         self.listed = set()
+        self.issued_since = issued_since
+        self.known_issued = known_issued or {}
+        self.history_stats = dict(history_rows=0, before_cutoff=0, unknown_issue_dates=0)
 
     def request(self, method, params):
         cls = self.classes.get(method)
@@ -78,12 +126,28 @@ class BillingSchema:
             raise ParseError("Invalid AQP history")
         bills = []
         seen = set()
+        numbered = []
         for row in rows:
             number = identifier(row["XBLNR"])
             canonical = number.lstrip("0") or "0"
             if not number.isdigit() or canonical in seen:
                 raise ParseError("Ambiguous AQP invoice")
             seen.add(canonical)
+            numbered.append((row, canonical))
+        if self.issued_since is not None:
+            dates = verified_issue_dates(numbered, self.known_issued.get(key, {}))
+            self.history_stats["history_rows"] += len(numbered)
+        else:
+            dates = {}
+        for row, canonical in numbered:
+            number = identifier(row["XBLNR"])
+            issued = dates.get(canonical)
+            if self.issued_since is not None:
+                if issued is None:
+                    self.history_stats["unknown_issue_dates"] += 1
+                elif issued < self.issued_since:
+                    self.history_stats["before_cutoff"] += 1
+                    continue
             bills.append(RemoteBill(key, "water", number, number))
         self.listed = {pair for pair in self.listed if pair[0] != key}
         self.listed.update((key, bill.number) for bill in bills)
