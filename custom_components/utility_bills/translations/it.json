@@ -445,6 +445,9 @@
           "aqp_native": "Collega MyAQP",
           "skip_intro": "Termina"
         }
+      },
+      "skip_intro": {
+        "title": "Configura più tardi"
       }
     },
     "error": {

@@ -445,6 +445,9 @@
           "aqp_native": "Connect MyAQP",
           "skip_intro": "Finish"
         }
+      },
+      "skip_intro": {
+        "title": "Set up later"
       }
     },
     "error": {
