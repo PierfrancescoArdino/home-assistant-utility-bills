@@ -472,6 +472,12 @@
         "data": {
           "active": "Enable synchronization"
         }
+      },
+      "aqp_new": {
+        "title": "Add another MyAQP account"
+      },
+      "edit_connection": {
+        "title": "Edit or sign in again"
       }
     },
     "error": {

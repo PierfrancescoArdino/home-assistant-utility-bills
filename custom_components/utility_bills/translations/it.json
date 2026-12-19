@@ -472,6 +472,12 @@
         "data": {
           "active": "Sincronizzazione attiva"
         }
+      },
+      "aqp_new": {
+        "title": "Aggiungi un altro account MyAQP"
+      },
+      "edit_connection": {
+        "title": "Modifica o rinnova accesso"
       }
     },
     "error": {

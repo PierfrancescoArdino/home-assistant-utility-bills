@@ -266,6 +266,12 @@ class Lifecycle(IsolatedAsyncioTestCase):
         store.async_save.assert_not_awaited()
         await c.configure_native(secret, choices, ["water"], True)
         self.assertNotIn("fake-", repr(c.db))
+        with self.assertRaises(ValueError):
+            await c.configure_native(secret, choices, ["water"], True, sid="aqp_native_" + "a"*32)
+        await c.set_source_active(n.SOURCE, False)
+        self.assertFalse(c.db["sources"][n.SOURCE]["active"])
+        await c.set_source_active(n.SOURCE, True)
+        self.assertTrue(c.db["sources"][n.SOURCE]["active"])
         store.async_load.return_value = store.async_save.await_args.args[0]
         source = c.db["sources"][n.SOURCE]
         async def poll():

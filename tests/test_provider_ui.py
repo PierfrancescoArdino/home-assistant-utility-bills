@@ -65,7 +65,7 @@ class TestProviderUI(TestCase):
         for file in ("strings.json", "translations/it.json", "translations/en.json"):
             options = json.loads((ROOT / file).read_text())["options"]
             steps = options["step"]
-            for parent in ("init", "edison_manage", "aqp_home"):
+            for parent in ("init", "edison_manage", "aqp_home", "connection_actions", "connections"):
                 for key in steps[parent]["menu_options"]:
                     self.assertTrue(steps[key]["title"])
             for step in ("aqp_add", "aqp_details"):
