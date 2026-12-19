@@ -44,9 +44,13 @@
           "contracts": "Supplies and shares",
           "connections": "Connections",
           "archive": "Archive and Google Drive",
-          "advanced": "Advanced settings"
+          "advanced": "Advanced settings",
+          "edison_account": "Edison",
+          "aqp_add": "MyAQP",
+          "add_source": "Email · IMAP",
+          "skip_intro": "Set up later"
         },
-        "description": "Getting started? Add a property, then connect Edison, MyAQP or email under Connections. For email bills, register the supply too."
+        "description": "{guide}"
       },
       "choose_supply": {
         "title": "Select supply",
@@ -434,16 +438,6 @@
       "archive": {
         "title": "Archive and Google Drive",
         "description": "Original PDFs stay in local storage.\n\n**Google Drive · {status}**\n\n[Connect Google Drive](https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills) if not linked. Set the folders in Bills → Settings → Google Drive. Submit to go back."
-      },
-      "first_connection": {
-        "title": "Connect your first utility",
-        "description": "New supplies for one property default to 100% own cost without reimbursement. Change shares in Supplies and shares. For email bills, add the supply after connecting.",
-        "menu_options": {
-          "edison_account": "Edison",
-          "aqp_add": "MyAQP",
-          "add_source": "Email · IMAP",
-          "skip_intro": "Set up later"
-        }
       },
       "first_water": {
         "title": "Contract saved",

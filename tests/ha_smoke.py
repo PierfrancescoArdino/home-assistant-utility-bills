@@ -28,6 +28,8 @@ async def smoke():
 
         async def post(path, body):
             async with session.post(URL + path, json=body) as response:
+                if response.status >= 400 and path.startswith(OPTIONS):
+                    raise AssertionError((response.status, (await response.text())[:300]))
                 response.raise_for_status()
                 return await response.json()
 
@@ -87,7 +89,7 @@ async def smoke():
             assert [p["name"] for p in (await ledger())["properties"]] == ["Casa"]
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
-            assert form["step_id"] == "first_connection"
+            assert "skip_intro" in form["menu_options"]
             form = await post(resource, {"next_step_id":"aqp_add"})
             assert not {"percent", "others", "property_id"} & {f["name"] for f in form["data_schema"]}
             async with session.delete(URL + resource) as response:

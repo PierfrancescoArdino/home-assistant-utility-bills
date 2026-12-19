@@ -92,10 +92,17 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         if (self.config_entry.data.get("first_home") and not self.config_entry.options.get("guided_done")
                 and not db["sources"] and not db["supplies"] and not getattr(self, "_skip_intro", False)):
             self._skip_intro = True
-            return self.async_show_menu(step_id="first_connection",
-                menu_options=["edison_account", "aqp_add", "add_source", "skip_intro"])
-        return self.async_show_menu(step_id="init", menu_options=[
+            return self.async_show_menu(step_id="init", description_placeholders={"guide":
+                "Scegli una connessione. Le nuove forniture saranno interamente a carico del primo immobile, senza rimborso. Potrai cambiare le quote in seguito." if self._it else
+                "Select a connection. New supplies default to the first property without reimbursement. You can edit shares later."}, menu_options=[
+                "edison_account", "aqp_add", "add_source", "skip_intro"])
+        return self.async_show_menu(step_id="init", description_placeholders={"guide":
+            "Gestisci immobili e quote. Per collegare Edison, MyAQP o la posta scegli Connessioni." if self._it else
+            "Manage properties and shares. Choose Connections for Edison, MyAQP or email."}, menu_options=[
             "homes", "contracts", "connections", "archive", "advanced"])
+
+    async def async_step_first_water(self, user_input=None):
+        return self.async_show_menu(step_id="first_water", menu_options=["aqp_native","skip_intro"])
 
     async def async_step_skip_intro(self, user_input=None):
         return self.async_create_entry(title="", data=dict(self.config_entry.options, guided_done=True))
@@ -844,7 +851,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                 errors.setdefault('base', 'invalid_supply')
             else:
                 if step == "aqp_add" and getattr(self, "_skip_intro", False):
-                    return self.async_show_menu(step_id="first_water", menu_options=["aqp_native","skip_intro"])
+                    return await self.async_step_first_water()
                 return self.async_create_entry(title='', data=dict(self.config_entry.options))
         properties=[{'value':'','label':'—'}]+[{'value':pid,'label':p['name']+(' [inactive]' if not p['active'] else '')} for pid,p in self.coordinator.db['properties'].items()]
         fields = {

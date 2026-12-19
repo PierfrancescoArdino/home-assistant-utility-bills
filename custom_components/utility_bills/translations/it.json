@@ -44,9 +44,13 @@
           "contracts": "Forniture e quote",
           "connections": "Connessioni",
           "archive": "Archivio e Google Drive",
-          "advanced": "Impostazioni avanzate"
+          "advanced": "Impostazioni avanzate",
+          "edison_account": "Edison",
+          "aqp_add": "MyAQP",
+          "add_source": "Email · IMAP",
+          "skip_intro": "Configura più tardi"
         },
-        "description": "Prima configurazione? Aggiungi un immobile, poi collega Edison, MyAQP o la posta da Connessioni. Per le bollette via email registra anche la fornitura."
+        "description": "{guide}"
       },
       "choose_supply": {
         "title": "Seleziona fornitura",
@@ -434,16 +438,6 @@
       "archive": {
         "title": "Archivio e Google Drive",
         "description": "I PDF originali restano nel registro locale.\n\n**Google Drive · {status}**\n\n[Collega Google Drive](https://my.home-assistant.io/redirect/config_flow_start/?domain=utility_bills) se non è già collegato. Scegli le cartelle dalla scheda Bollette → Impostazioni → Google Drive. Premi Invia per tornare al menu."
-      },
-      "first_connection": {
-        "title": "Collega la prima utenza",
-        "description": "Con un solo immobile le nuove forniture sono a suo carico al 100%, senza rimborso. Puoi cambiare le quote in Forniture e quote. Per le bollette via email aggiungi anche la fornitura dopo il collegamento.",
-        "menu_options": {
-          "edison_account": "Edison",
-          "aqp_add": "MyAQP",
-          "add_source": "Email · IMAP",
-          "skip_intro": "Configura più tardi"
-        }
       },
       "first_water": {
         "title": "Contratto salvato",
