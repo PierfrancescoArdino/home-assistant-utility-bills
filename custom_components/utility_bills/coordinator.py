@@ -337,7 +337,7 @@ class BillsCoordinator(DataUpdateCoordinator):
             self._aqp_notice(SOURCE, False)
 
     async def _poll_native(self, source, stats=None):
-        from .aqp_native import SOURCE, client
+        from .aqp_native import SOURCE, client, last_year, known_invoice_dates
         from .supplies import find_supply
 
         store = self.aqp_native_store()
@@ -349,15 +349,24 @@ class BillsCoordinator(DataUpdateCoordinator):
                                                        contract_id=k)) for k in contracts}
         if not contracts or None in linked or linked != set(source["selected"]):
             raise ValueError("MyAQP supply changed")
-        portal = client(secret, contracts)
+        cutoff = last_year(dt_util.now().date())
+        portal = client(secret, contracts, issued_since=cutoff,
+                        known_issued=known_invoice_dates(all_rows(self.db)))
         try:
             async with portal.access, asyncio.timeout(120):
                 async for uid, record, pdf in portals.pull(
                         portal, get_seen(self.db, SOURCE), isolate_invalid=True, stats=stats):
+                    if record is not None and date.fromisoformat(record["issued"]) < cutoff:
+                        if stats is not None:
+                            stats["outside_window_after_pdf"] = stats.get("outside_window_after_pdf", 0) + 1
+                        continue
                     await self._receive(SOURCE, source, uid, record, pdf)
         except portals.ReauthenticationRequired:
             await store.async_save({k: secret[k] for k in ("accounts", "classes")})
             return "auth_required"
+        finally:
+            if stats is not None:
+                stats.update(portal.schema.history_stats, issued_since=cutoff.isoformat())
         return "ok"
 
     def edison_store(self, sid):
