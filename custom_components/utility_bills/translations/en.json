@@ -418,7 +418,7 @@
           "add_source": "Add email source",
           "manage_connection": "Manage connections"
         },
-        "description": "**Active connections**\n\n{status}"
+        "description": "**Active connections**\n\n{status}\n\nManage connections to edit, pause or resume an account. Find secondary entities under Advanced settings."
       },
       "advanced": {
         "title": "Advanced settings",
@@ -431,8 +431,8 @@
         }
       },
       "entity_profile": {
-        "title": "Advanced settings",
-        "description": "Compact mode keeps costs, reimbursements, due dates and active connections. It disables secondary entities even if dashboards reference them. Turn it off to re-enable them. Manually disabled entities are preserved.",
+        "title": "Entity visibility",
+        "description": "**{active} enabled · {automatic} disabled by integration · {other} otherwise disabled**\n\nEssential mode keeps amounts, due dates, relevant reimbursements and connection health. Secondary counters, diagnostic actions and inactive sources may be disabled. Bills remain available. Clear essential mode and select Apply to enable secondary entities. Manual overrides are preserved. Without Apply you return to the menu.",
         "data": {
           "compact": "Compact profile",
           "confirm": "Apply to existing entities"
@@ -459,7 +459,7 @@
         }
       },
       "connection_actions": {
-        "title": "{name}",
+        "title": "{name} · {status}",
         "menu_options": {
           "edit_connection": "Edit or sign in again",
           "toggle_connection": "Pause or resume",

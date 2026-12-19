@@ -120,5 +120,8 @@ def reconcile(db, record, pdf, origin, uid, write_pdf, *, allocation=None, actor
         row["document"] = write_pdf(key, pdf)
         row["pdf_sha256"] = record["pdf_sha256"]
         event(row, "attach_original", actor)
+    if pdf and row.get("pdf_sha256") == record["pdf_sha256"] and origin != "manual":
+        from .consumption import enrich
+        enrich(row, pdf)
     add_provenance(row, origin, uid)
     return key

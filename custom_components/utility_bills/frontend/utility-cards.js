@@ -27,11 +27,13 @@ function ledger(h,property_id='',force=false){
   m.set(property_id,{time:Date.now(),data});
   return data;
 }
+const adjustment = "Conguaglio con consumi già fatturati. Il volume indica l’intero periodo ed è escluso dal prezzo medio.";
 const css=`
 :host{display:block;min-width:0;--accent:var(--primary-color,#168ba3)}
 *{box-sizing:border-box}
 ha-card{display:block;padding:18px;overflow:hidden;font-size:14px;line-height:1.45;color:var(--primary-text-color);overflow-wrap:anywhere}
 header,.row,.tools,.legend{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header ha-icon{padding:9px;border-radius:13px;background:color-mix(in srgb,var(--accent) 12%,transparent)}
 header{margin-bottom:14px;font-weight:600;font-size:16px}
 ha-icon{color:var(--accent);--mdc-icon-size:22px}
 .row{justify-content:space-between;padding:9px 0;border-top:1px solid var(--divider-color,#8883)}
@@ -41,6 +43,10 @@ footer{margin:12px 0 0}
 .tools{margin:12px 0 0}
 button,select,a,input{font:inherit;font-size:13px;border:0;border-radius:12px;padding:9px 12px;color:var(--primary-text-color);background:var(--secondary-background-color,#8882);cursor:pointer;max-width:100%;text-decoration:none}
 button:hover,a:hover,.on{background:var(--accent);color:var(--text-primary-color,white)}
+select{border:1px solid var(--divider-color,#8883);border-radius:11px}
+.tools button:first-child{background:var(--accent);color:white}
+strong{font-variant-numeric:tabular-nums}
+footer:empty{display:none}
 option{background:var(--card-background-color,white)}
 button:disabled{opacity:.55}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
@@ -112,7 +118,11 @@ class View extends HTMLElement{
   cost(r){return this.c.property_id?r.view_cost_cents:r.amount_cents;}
   draw(){
     if(!this.c||!this.h)return;
-    const [label,icon]=types[this.kind];
+    const [label,defaultIcon]=types[this.kind];
+    const utility=this.d?.supplies?.find(s=>s.id===this.c.supply_id)?.utility;
+    const [icon,color]=({electricity:['lightning-bolt','#b16815'],gas:['fire','#c65139'],water:['water','#167db0']})[utility]||[defaultIcon,''];
+    if(color)this.style.setProperty('--accent',color);
+    else this.style.removeProperty('--accent');
     this.caption=this.c.title||label;
     const body=this.error?escape(this.error)+button('retry','Riprova'):!this.d?'Caricamento…':this[this.kind]();
     const root=this.shadowRoot;
@@ -155,7 +165,11 @@ class View extends HTMLElement{
     return `<strong>${money(this.cost(r))}</strong><small>${date(r.period_start)} – ${date(r.period_end)}</small>
     ${row('Emissione',date(r.issued))}${row('Scadenza',date(r.due))}
     ${row('Consumo fornitura',valid(r)?fmt(r.consumption,3)+' '+r.consumption_unit:'Non disponibile')}
-    ${this.c.property_id?row('Totale fattura',money(r.amount_cents)):row('Quota da ripartire',money(r.share_cents))}
+    ${r.usage_estimated?'<small>Il volume comprende una lettura stimata.</small>':''}
+    ${r.usage_adjustment?'<small>'+adjustment+'</small>':''}
+    ${this.c.property_id?row('Totale fattura',money(r.amount_cents)):(r.share_cents!==r.amount_cents?row('Quota rimborsabile',money(r.share_cents)):'')}
+    ${p&&valid(r)&&valid(p)&&r.consumption_unit===p.consumption_unit&&!r.usage_adjustment&&!p.usage_adjustment?
+       row('Variazione consumo',(+r.consumption>+p.consumption?'+':'')+fmt(+r.consumption- +p.consumption,3)+' '+r.consumption_unit):''}
     ${p?row('Rispetto alla precedente',(delta>0?'+':'')+money(delta)):''}
     <div class="tools">${r.has_pdf?button('pdf','Apri PDF'):''}${button('history',this.open?'Chiudi':'Storico',this.open)}</div>`;
   }
@@ -165,7 +179,7 @@ class View extends HTMLElement{
     if(!this.c.title)this.caption=p?.name||'Tutte le utenze';
     return `<strong>${money(t.cost_cents)}</strong><small>Spesa registrata · ${t.count} bollette</small>
     ${row('Anno corrente',money(t.year_cost))}${row('Mese corrente',money(t.month_cost))}
-    ${row('Da rimborsare',money(t.outstanding))}${row('Rimborsato',money(t.reimbursed))}
+    ${t.outstanding||t.reimbursed?row('Da rimborsare',money(t.outstanding))+row('Rimborsato',money(t.reimbursed)):''}
     ${t.review_count?row('Da verificare',t.review_count):''}
     ${this.c.details===false?'':button('history',this.open?'Chiudi':'Bollette e resoconto',this.open)}`;
   }
@@ -174,7 +188,8 @@ class View extends HTMLElement{
     const status={ok:'Aggiornato',auth_required:'Accesso richiesto',error:'Errore',not_checked:'Da verificare',paused:'In pausa'};
     return sources.map(s=>{
       const state=s.active?s.health?.state:'paused';
-      return `<div class="row"><div><b>${escape(s.name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(status[state]||'Da verificare')} · ${date(s.health?.last_success)}</small></div>
+      const name=s.name==='Primary mailbox'?'Email · Principale':s.name==='MyAQP HTTP'?'Acquedotto Pugliese':s.name;
+      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(status[state]||'Da verificare')} · ${date(s.health?.last_success)}</small></div>
       ${s.active&&state!=='auth_required'?button('sync:'+s.id,'Aggiorna'):''}</div>`;
     }).join('')+'<div class="tools"><a href="/config/integrations/integration/utility_bills">Gestisci accessi</a></div>';
   }
@@ -182,7 +197,7 @@ class View extends HTMLElement{
     const s=this.d.supplies.find(x=>x.id===this.c.supply_id);
     if(!s)return 'Seleziona una fornitura nell’editor.';
     const meter=this.h.states?.[this.c.meter],unit=meter?.attributes?.unit_of_measurement;
-    const rows=this.rows.slice(0,12);
+    const rows=this.rows.filter(r=>!r.usage_adjustment).slice(0,12);
     if(!rows.length||!rows.every(r=>valid(r)&&r.consumption_unit===unit)||!(+meter?.state>=0)||!Number.isFinite(+meter?.state))
       return 'Servono un contatore mensile e consumi fatturati nella stessa unità.';
     const volume=sum(rows,r=>+r.consumption);
@@ -196,10 +211,13 @@ class View extends HTMLElement{
   }
   statistics(){
     const o=this.opts,units=[...new Set(this.rows.filter(valid).map(r=>r.consumption_unit))];
+    const priceUnits=units.filter(u=>this.rows.some(r=>valid(r)&&!r.usage_adjustment&&r.consumption_unit===u));
+    if(o.misura!=='EUR'&&!units.includes(o.misura)&&!priceUnits.some(u=>'price:'+u===o.misura))o.misura='EUR';
     const monthly=new Map(),prices=o.misura.startsWith('price:'),unit=prices?o.misura.slice(6):o.misura;
     const currency=o.misura==='EUR', missing=this.rows.filter(r=>!valid(r)).length;
     const render=v=>currency?money(v):prices?(v==null?'—':fmt(v/100,4)+' €/'+escape(unit)):fmt(v,2)+' '+escape(unit);
     for(const r of this.rows){
+      if(prices&&r.usage_adjustment)continue;
       if(!currency&&(!valid(r)||r.consumption_unit!==unit))continue;
       let fraction=0,allocated=0;
       for(const [m,w] of portions(r,o.criterio==='period')){
@@ -228,7 +246,7 @@ class View extends HTMLElement{
     const series=[...groups.values()].map(xs=>[o.gruppo==='provider'?xs[0].r.provider.toUpperCase():title(xs[0].r),aggregate(xs)]);
     const controls=`<div class="tools">${select('anno',years.map(y=>[y,y]),o.anno)}
     ${select('criterio',[['issued','Emissione'],['period','Competenza']],o.criterio)}
-    ${select('misura',[['EUR','Spesa'],...units.flatMap(u=>[[u,u],['price:'+u,'€/'+u]])],o.misura)}
+    ${select('misura',[['EUR','Spesa'],...units.map(u=>[u,u]),...priceUnits.map(u=>['price:'+u,'€/'+u])],o.misura)}
     ${select('grafico',[['bars','Barre'],['line','Linea'],...(!prices?[['ring','Anello']]:[])],prices&&o.grafico==='ring'?'bars':o.grafico)}
     ${select('gruppo',[['provider','Fornitore'],['supply','Fornitura']],o.gruppo)}</div>`;
     const names='Gen Feb Mar Apr Mag Giu Lug Ago Set Ott Nov Dic'.split(' ');
@@ -245,6 +263,7 @@ class View extends HTMLElement{
     <small>${o.mese===''?'Anno':names[+o.mese]} ${escape(o.anno)} · ${o.criterio==='period'?'Ripartizione giornaliera stimata':'Data di emissione'}</small>
     ${controls}${chart}${select('mese',[['','Tutto l’anno'],...names.map((n,i)=>[String(i),n])],o.mese)}
     ${series.map(([k,v],i)=>`<div class="legend"><span><i class="dot" style="background:${colors[i%colors.length]}"></i>${escape(k)}</span><b>${render(v)}</b></div>`).join('')}
+    ${!currency&&this.rows.some(r=>r.usage_adjustment&&r.consumption_unit===unit)?'<footer>'+adjustment+'</footer>':''}
     <footer>${currency?'Solo fatture approvate.':(missing?missing+' fatture senza consumi escluse. ':'')+'Consumi dell’intera fornitura.'}</footer>`;
   }
 }
@@ -288,4 +307,3 @@ for(const [kind,[name]] of Object.entries(types)){
   });
   window.customCards.push({type:tag,name:'Utility Bills · '+name,preview:true,description:name+' · Utility Bills'});
 }
-

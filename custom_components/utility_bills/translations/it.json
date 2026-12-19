@@ -418,7 +418,7 @@
           "add_source": "Aggiungi sorgente email",
           "manage_connection": "Gestisci collegamenti"
         },
-        "description": "**Connessioni attive**\n\n{status}"
+        "description": "**Connessioni attive**\n\n{status}\n\nApri Gestisci collegamenti per modificare, sospendere o riattivare un account. Le entità secondarie si gestiscono in Impostazioni avanzate → Entità visibili."
       },
       "advanced": {
         "title": "Impostazioni avanzate",
@@ -431,8 +431,8 @@
         }
       },
       "entity_profile": {
-        "title": "Impostazioni avanzate",
-        "description": "Il profilo essenziale mantiene costi, rimborsi, scadenze e connessioni attive. Disattiva le entità secondarie anche se presenti nelle plance. Disattiva il profilo per riabilitarle. Le disattivazioni manuali sono rispettate.",
+        "title": "Visibilità delle entità",
+        "description": "**{active} attive · {automatic} disabilitate dall’integrazione · {other} disabilitate per altri motivi**\n\nIl profilo essenziale lascia attivi importi, scadenze, rimborsi pertinenti e stato dei collegamenti. I contatori secondari, i comandi diagnostici e le fonti inattive possono apparire disabilitati. Le fatture restano disponibili.\n\nPer mostrare anche le entità secondarie, togli la spunta a Profilo essenziale e seleziona Applica. Le disattivazioni manuali restano invariate. Senza Applica si torna al menu.",
         "data": {
           "compact": "Profilo essenziale",
           "confirm": "Applica alle entità esistenti"
@@ -459,7 +459,7 @@
         }
       },
       "connection_actions": {
-        "title": "{name}",
+        "title": "{name} · {status}",
         "menu_options": {
           "edit_connection": "Modifica o rinnova accesso",
           "toggle_connection": "Sospendi o riattiva",

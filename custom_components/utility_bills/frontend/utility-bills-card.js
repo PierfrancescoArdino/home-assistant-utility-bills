@@ -854,4 +854,4 @@ class UtilityBandsCard extends HTMLElement {
 if(!customElements.get('utility-bands-card'))customElements.define('utility-bands-card',UtilityBandsCard);
 if(!window.customCards.some(c=>c.type==='utility-bands-card'))window.customCards.push({type:'utility-bands-card',name:'Bollette · Consumi per fascia',description:'Storico F1, F2 e F3 dalle bollette approvate'});
 
-if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=0.9.0');
+if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=0.9.1');

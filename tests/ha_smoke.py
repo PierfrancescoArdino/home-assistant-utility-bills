@@ -197,6 +197,28 @@ async def smoke():
             await ws("utility_bills/rule", supply_id=sid, revision=0, data={"mode": "percent",
                 "effective": "2023-01-01", "members": [{"property_id": p, "weight": w, "recover": 100}
                 for p, w in zip(properties, (60, 40), strict=True)]})
+            # Navigate the actual options API, including the menu returned after selection.
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            await post(resource, {"next_step_id": "connections"})
+            await post(resource, {"next_step_id": "add_source"})
+            form = await post(resource, dict(name="Test offline", host="imap.example.org", port=993,
+                email="test@example.org", folder="Bills", password="dummy", start_date="2026-01-01",
+                gmail_app_password=False, active=False))
+            assert form["type"] == "create_entry", form.get("errors")
+            await ready()
+            mail = next(s for s in (await ledger())["sources"] if s["kind"] == "imap")
+            for action, expected in (("edit_connection", "edit_source"), ("toggle_connection", "toggle_connection")):
+                form = await post(OPTIONS, {"handler": entry_id})
+                resource = OPTIONS + "/" + form["flow_id"]
+                await post(resource, {"next_step_id": "connections"})
+                await post(resource, {"next_step_id": "manage_connection"})
+                form = await post(resource, {"source_id": mail["id"]})
+                assert form["step_id"] == "connection_actions" and action in form["menu_options"]
+                form = await post(resource, {"next_step_id": action})
+                assert form["step_id"] == expected
+                async with session.delete(URL + resource) as response:
+                    assert response.status in (200, 204)
             await configure("folder_source", {"active": True, "myaqp": False})
             writer = PdfWriter()
             writer.add_blank_page(width=200, height=200)

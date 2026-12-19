@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .mailbox import validate
 from .parsers import extract_contract
 from .bands import extract_bands
+from .consumption import enrich
 from .supplies import migrate_registry, save_supply
 from .registry import migrate_registry_031, migrate_billing, get_seen, add_provenance, public_sources, save_source, save_property, validate_source, all_rows
 from .management import migrate_management, apply, event, manual_record
@@ -138,6 +139,26 @@ class BillsCoordinator(DataUpdateCoordinator):
             updated["bands_backfilled_v1"] = True
             await self.store.async_save(updated)
             self.db = updated
+
+        if not self.db.get("usage_backfilled_v1"):
+            updated = deepcopy(self.db)
+            await self.hass.async_add_executor_job(self._backfill_usage, updated["invoices"])
+            updated["usage_backfilled_v1"] = True
+            await self.store.async_save(updated)
+            self.db = updated
+
+    def _backfill_usage(self, invoices):
+        for key, row in invoices.items():
+            if (row.get("provider") not in {"aqp", "edison"} or not row.get("document")
+                    or row.get("consumption") not in (None, "")):
+                continue
+            try:
+                pdf = read_original(self.directory, key, row["document"])
+            except (ValueError, OSError):
+                continue
+            if row.get("pdf_sha256") and hashlib.sha256(pdf).hexdigest() != row["pdf_sha256"]:
+                continue
+            enrich(row, pdf)
 
     def _backfill_bands(self, invoices):
         for key, row in invoices.items():
@@ -633,6 +654,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                     raise ValueError("The PDF does not match this invoice")
                 if new_id and not old_id:
                     row["contract_id"] = new_id
+            await self.hass.async_add_executor_job(enrich, row, pdf)
             row["document"] = await self.hass.async_add_executor_job(_write_pdf, self.directory, key, pdf)
             row["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
             event(row,"attach_original",actor)

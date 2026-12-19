@@ -163,7 +163,13 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                 return self.async_create_entry(title="", data=dict(self.config_entry.options,
                     compact=user_input["compact"]))
             return await self.async_step_init()
-        return self.async_show_form(step_id="entity_profile", data_schema=vol.Schema({
+        from homeassistant.helpers import entity_registry as er
+        rows = er.async_entries_for_config_entry(er.async_get(self.hass), self.config_entry.entry_id)
+        counts = {"active": str(sum(r.disabled_by is None for r in rows)),
+                  "automatic": str(sum(r.disabled_by == er.RegistryEntryDisabler.INTEGRATION for r in rows)),
+                  "other": str(sum(r.disabled_by not in (None, er.RegistryEntryDisabler.INTEGRATION) for r in rows))}
+        return self.async_show_form(step_id="entity_profile", description_placeholders=counts,
+            data_schema=vol.Schema({
             vol.Required("compact", default=self.config_entry.options.get("compact", True)): bool, vol.Required("confirm", default=False): bool}))
 
     @property
@@ -181,19 +187,28 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             sid = user_input["source_id"]
             if sid not in sources:
-                return self.async_abort(reason="aqp_no_supply")
+                return await self.async_step_manage_connection()
             self._managed = sid
-            options = ["edit_connection", "toggle_connection"]
-            if sources[sid].get("provider") == "aqp" and sources[sid].get("kind") == "portal":
-                self._aqp_sid = sid
-                options.append("aqp_disconnect")
-            return self.async_show_menu(step_id="connection_actions", menu_options=options,
-                description_placeholders={"name": sources[sid]["name"]})
+            return await self.async_step_connection_actions()
         paused = "In pausa" if self._it else "Paused"
         opts = [{"value": k, "label": v["name"] + (" · " + paused if not v["active"] else "")}
                 for k, v in sources.items()]
         return self.async_show_form(step_id="manage_connection", data_schema=vol.Schema({
             vol.Required("source_id"): selector.SelectSelector(selector.SelectSelectorConfig(options=opts))}))
+
+    async def async_step_connection_actions(self, user_input=None):
+        sid = getattr(self, "_managed", None)
+        source = self._manageable().get(sid)
+        if not source:
+            return await self.async_step_manage_connection()
+        options = ["edit_connection", "toggle_connection"]
+        if source.get("provider") == "aqp" and source.get("kind") == "portal":
+            self._aqp_sid = sid
+            options.append("aqp_disconnect")
+        status = ("Attivo" if self._it else "Active") if source["active"] else (
+            "In pausa" if self._it else "Paused")
+        return self.async_show_menu(step_id="connection_actions", menu_options=options,
+            description_placeholders={"name": source["name"], "status": status})
 
     async def async_step_edit_connection(self, user_input=None):
         sid = self._managed
