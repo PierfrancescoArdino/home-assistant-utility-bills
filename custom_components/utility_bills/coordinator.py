@@ -311,27 +311,32 @@ class BillsCoordinator(DataUpdateCoordinator):
                     self.portal_clients.pop(sid)
                     await client.access.close()
 
-    def aqp_native_store(self):
-        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + ".aqp_native", private=True)
+    def aqp_native_store(self, sid="aqp_native"):
+        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
 
-    async def configure_native(self, secret, choices=None, selected=(), history=False):
-        from .aqp_native import SOURCE
+    async def configure_native(self, secret, choices=None, selected=(), history=False, *, sid="aqp_native", name="MyAQP HTTP"):
+        from .providers import is_native
+        if not is_native(sid):
+            raise ValueError("Invalid source")
         from .aqp_setup import selected_contracts
 
         async with self.sync_lock, self.lock:
             updated = deepcopy(self.db)
-            store = self.aqp_native_store()
+            store = self.aqp_native_store(sid)
             previous = await store.async_load()
             if secret is None:
-                updated["sources"].pop(SOURCE, None)
-                updated["source_health"].pop(SOURCE, None)
+                updated["sources"].pop(sid, None)
+                updated["source_health"].pop(sid, None)
                 await store.async_remove()
             else:
                 contracts = selected_contracts(self.db, choices, selected, history)
+                if any(k != sid and is_native(k) and set(item.get("selected", [])) & set(selected)
+                       for k, item in updated["sources"].items()):
+                    raise ValueError("Supply already connected")
                 secret = dict(secret, contracts=sorted(contracts))
-                updated["sources"][SOURCE] = dict(kind="portal", provider="aqp",
-                    name="MyAQP HTTP", active=True, selected=list(selected))
-                health = updated["source_health"].setdefault(SOURCE, {})
+                updated["sources"][sid] = dict(kind="portal", provider="aqp",
+                    name=name, active=True, selected=list(selected))
+                health = updated["source_health"].setdefault(sid, {})
                 health.update(state="not_checked", auth_notice=False)
                 await store.async_save(secret)
             try:
@@ -342,13 +347,14 @@ class BillsCoordinator(DataUpdateCoordinator):
                 else:
                     await store.async_save(previous)
                 raise
-            self._aqp_notice(SOURCE, False)
+            self._aqp_notice(sid, False)
+            self.connection_issue(sid, False)
 
-    async def _poll_native(self, source, stats=None):
-        from .aqp_native import SOURCE, client, last_year, known_invoice_dates
+    async def _poll_native(self, source, stats=None, *, sid="aqp_native"):
+        from .aqp_native import client, last_year, known_invoice_dates
         from .supplies import find_supply
 
-        store = self.aqp_native_store()
+        store = self.aqp_native_store(sid)
         secret = await store.async_load()
         if not secret or not secret.get("session"):
             return "auth_required"
@@ -363,12 +369,12 @@ class BillsCoordinator(DataUpdateCoordinator):
         try:
             async with portal.access, asyncio.timeout(120):
                 async for uid, record, pdf in portals.pull(
-                        portal, get_seen(self.db, SOURCE), isolate_invalid=True, stats=stats):
+                        portal, get_seen(self.db, sid), isolate_invalid=True, stats=stats):
                     if record is not None and date.fromisoformat(record["issued"]) < cutoff:
                         if stats is not None:
                             stats["outside_window_after_pdf"] = stats.get("outside_window_after_pdf", 0) + 1
                         continue
-                    await self._receive(SOURCE, source, uid, record, pdf)
+                    await self._receive(sid, source, uid, record, pdf)
         except portals.ReauthenticationRequired:
             await store.async_save({k: secret[k] for k in ("accounts", "classes")})
             return "auth_required"
@@ -410,6 +416,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                     await store.async_save(secret)
             updated["source_health"].pop(sid, None)
             await self.commit(updated)
+            self.connection_issue(sid, False)
             if source:
                 self._edison_notice(sid, False)
         if source:
@@ -438,81 +445,36 @@ class BillsCoordinator(DataUpdateCoordinator):
             "provider": "edison", "utility": item["utility"], "contract_id": item["point"]})]
         return Edison(secret, selected, source["start"], store.async_save)
 
+    async def set_source_active(self, sid, active):
+        async with self.sync_lock, self.lock:
+            updated = deepcopy(self.db)
+            if updated["sources"][sid].get("kind", "imap") not in ("portal", "imap"):
+                raise ValueError("Unsupported source")
+            updated["sources"][sid]["active"] = active
+            updated["source_health"].setdefault(sid, {})["state"] = "not_checked" if active else "paused"
+            await self.commit(updated)
+            if not active:
+                self.connection_issue(sid, False)
+
+    def connection_issue(self, sid, expired):
+        try:
+            from homeassistant.helpers import issue_registry as ir
+        except ImportError:
+            return
+        issue = "auth_" + hashlib.sha256(f"{self.config_entry.entry_id}:{sid}".encode()).hexdigest()
+        if expired:
+            ir.async_create_issue(self.hass, "utility_bills", issue, is_fixable=False,
+                severity=ir.IssueSeverity.WARNING, translation_key="reauthorize",
+                translation_placeholders={"name": self.db["sources"][sid]["name"]})
+        else:
+            ir.async_delete_issue(self.hass, "utility_bills", issue)
+
     async def poll(self, sid, source):
         now = datetime.now(timezone.utc).isoformat()
-        state = "ok"
-        auth_reason = None
-        sync_reason = "storage"
-        scan_stats = {} if source.get("provider") == "edison" and "selected" in source else None
-        if sid == "aqp_native" and source.get("provider") == "aqp":
-            scan_stats = {}
-            try:
-                state = await self._poll_native(source, stats=scan_stats)
-            except Exception as exc:
-                from .aqp_native import sync_failure
-                sync_reason = sync_failure(exc, scan_stats)
-                state = "error"
-        elif source.get("kind") == "aqp_http":
-            try:
-                state = await self._poll_aqp_http(sid, source)
-            except Exception:
-                state = "error"
-        elif source.get("kind") == "portal":
-            client = self.portal_clients.get(sid)
-            if source.get("provider") == "edison" and "selected" in source:
-                try:
-                    client = await self._edison_client(sid, source)
-                except Exception:
-                    state = "error"
-            if client is None:
-                if state != "error":
-                    state = "auth_required"
-            else:
-                try:
-                    async with asyncio.timeout(120):
-                        if source.get("provider") == "aqp":
-                            from .supplies import find_supply
-                            linked = {find_supply(self.db["supplies"], dict(
-                                provider="aqp", utility="water", contract_id=contract))
-                                for contract in client.selected}
-                            if not linked or None in linked or linked != set(source.get("selected", [])):
-                                raise ValueError("MyAQP selection changed")
-                        async for uid, record, pdf in portals.pull(
-                                client, get_seen(self.db, sid), isolate_invalid=True,
-                                **({"stats": scan_stats} if scan_stats is not None else {})):
-                            await self._receive(sid, source, uid, record, pdf)
-                except portals.ReauthenticationRequired as exc:
-                    if source.get("provider") == "edison" and "selected" in source:
-                        from .edison_portal import EdisonAuthError
-                        auth_reason = exc.reason if isinstance(exc, EdisonAuthError) else "access_denied"
-                        if not client.secret.get("refresh_token") or client.renewed:
-                            await self.edison_store(sid).async_remove()
-                    self.portal_clients.pop(sid, None)
-                    if source.get("provider") == "aqp":
-                        await client.access.close()
-                    state = "auth_required"
-                except Exception as exc:
-                    if source.get("provider") == "edison":
-                        from .edison_portal import sync_failure
-                        sync_reason = sync_failure(client, exc)
-                    # Never log provider responses or signed URLs.
-                    state = "error"
-        else:
-            try:
-                messages = await self.hass.async_add_executor_job(
-                    intake.read_source, source, get_seen(self.db, sid), self.inbox)
-            except Exception:
-                messages = []
-                state = "error"
-            for uid, raw in messages:
-                try:
-                    record, pdf = await self.hass.async_add_executor_job(intake.decode, source, raw)
-                except Exception:
-                    record = None
-                    pdf = await self.hass.async_add_executor_job(intake.candidate_pdf, source, raw)
-                await self._receive(sid, source, uid, record, pdf)
-            if state == "ok" and source.get("kind") == "myaqp":
-                state = await self.hass.async_add_executor_job(intake.portal_health, self.inbox)
+        from .providers import adapter, is_native
+        result = await adapter(sid, source)(self, sid, source)
+        state, auth_reason = result.state, result.auth_reason
+        sync_reason, scan_stats = result.sync_reason, result.stats
         async with self.lock:
             if self.db["sources"].get(sid) != source:
                 return
@@ -543,7 +505,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                 elif state == "ok":
                     health.pop("auth_reason", None)
                     health.pop("auth_detected_at", None)
-            if sid == "aqp_native" and source.get("provider") == "aqp":
+            if is_native(sid) and source.get("provider") == "aqp":
                 if scan_stats:
                     health["last_scan"] = scan_stats
                 else:
@@ -555,10 +517,11 @@ class BillsCoordinator(DataUpdateCoordinator):
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()
-                if (source.get("provider") == "edison" and "selected" in source
-                        and client is not None and client.secret.get("last_renewal")):
-                    health["last_renewal"] = client.secret["last_renewal"]
+                if result.last_renewal:
+                    health["last_renewal"] = result.last_renewal
             await self.commit(updated)
+            if source.get("kind") == "portal" and state in ("ok", "auth_required"):
+                self.connection_issue(sid, state == "auth_required")
             if aqp_expired or aqp_recovered:
                 self._aqp_notice(sid, aqp_expired)
 

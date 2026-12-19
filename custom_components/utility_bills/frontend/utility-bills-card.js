@@ -105,9 +105,10 @@ class UtilityBillsCard extends HTMLElement {
   static getStubConfig(){return {show_metrics:true,compact:false};}
   setConfig(config){
     this.config=config||{};this.propertyId=this.config.property_id||'';
+    this.status=this.config.initial_status||'outstanding';this.supply=this.config.supply_id||'';
     if(this.root){
       ++this.seq;
-      this.shadowRoot.replaceChildren();this.root=null;this.offset=0;this.openKey=null;this.expandedProvider=null;this.supply=this.year=this.search='';this.result=null;
+      this.shadowRoot.replaceChildren();this.root=null;this.offset=0;this.openKey=null;this.expandedProvider=null;this.year=this.search='';this.result=null;
       this.init();if(this._hass.user.is_admin)this.load();
     }
   }
@@ -757,6 +758,8 @@ class UtilityBillsEditor extends HTMLElement {
     field('allow_manual',it?'Inserimento manuale e PDF':'Manual entry and PDF upload','checkbox',false);
     field('show_metrics',it?'Mostra riepilogo importi':'Show balance summary','checkbox',true);
     field('compact',it?'Vista compatta':'Compact layout','checkbox',false);
+    field('initial_status',it?'Filtro iniziale (all, approved, outstanding, review)':'Initial filter (all, approved, outstanding, review)','text');
+    field('supply_id',it?'ID fornitura (facoltativo)':'Supply ID (optional)','text');
     field('notify_service',it?'Azione notify (es. mobile_app_iphone_di_pier)':'Notify action (e.g. mobile_app_phone)','text');
     field('whatsapp_number',it?'WhatsApp con prefisso internazionale (facoltativo)':'WhatsApp with country code (optional)','tel');
     this.replaceChildren(form);
@@ -850,3 +853,5 @@ class UtilityBandsCard extends HTMLElement {
 }
 if(!customElements.get('utility-bands-card'))customElements.define('utility-bands-card',UtilityBandsCard);
 if(!window.customCards.some(c=>c.type==='utility-bands-card'))window.customCards.push({type:'utility-bands-card',name:'Bollette · Consumi per fascia',description:'Storico F1, F2 e F3 dalle bollette approvate'});
+
+if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=0.9.0');

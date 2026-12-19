@@ -56,3 +56,7 @@ node --check custom_components/utility_bills/frontend/utility-bills-card.js
 ```
 
 The CI workflow also runs the configuration flows, PDF inbox, card and payments against a disposable Home Assistant instance. The Drive transport and portal layout checks use synthetic documents. [Module boundaries and extension points](docs/roadmap.md)
+
+### Dashboard modules (0.9 development)
+
+One Utility Bills installation shares its ledger across portal and email adapters. Manage individual connections in Options. An expired portal login raises a Repairs warning. Load the single Lovelace module `/utility_bills_static/utility-bills-card.js?v=0.9.0` for the register, supply, property, statistics, estimate and connections views. These views require administrator access. The new views use Italian labels. See the [Italian setup guide](docs/setup-it.md) for calculation assumptions.

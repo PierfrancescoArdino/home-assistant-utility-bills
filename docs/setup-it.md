@@ -92,3 +92,18 @@ Home Assistant conserva i PDF in `utility_bills_documents/<entry_id>/`. Al primo
 ## Appartamenti e resoconti
 La card apre **Da rimborsare**. **Da verificare** mostra le bollette in attesa di approvazione, **Storico** include anche le archiviate. In **Impostazioni** scegli il contatto WhatsApp per appartamento e le destinazioni Drive. Una destinazione specifica della fornitura prevale su quella dell’appartamento principale della bolletta, seguita dalla predefinita globale. Le cartelle già configurate per fornitura sono conservate.
 L’azione amministrativa `utility_bills.get_statement` accetta `property_id` e restituisce `count`, `total_cents`, `items` e `message`. In uno script Home Assistant usa `response_variable` per utilizzare il risultato. Il pulsante WhatsApp prepara il messaggio. Per inviare una notifica direttamente a un dispositivo configura il nome del servizio mobile nell’editor della card.
+
+## Plancia e collegamenti dalla versione 0.9
+
+Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-bills-card.js?v=0.9.0`. Aggiorna la risorsa esistente e ricarica la pagina. Le card richiedono un amministratore. Seleziona un immobile o una fornitura nell'editor visivo.
+
+| Card | Uso |
+| --- | --- |
+| utility-bills-card | Registro, resoconto e rimborsi. Per lo storico usa `initial_status: all`. |
+| utility-supply-card | Ultima fattura, confronto in euro con la precedente, PDF e storico. |
+| utility-property-card | Spese e rimborsi. Usa `details: false` se il registro è già nella vista. |
+| utility-statistics-card | Seleziona anno, mese, grafico e raggruppamento. La competenza ripartisce per giorni inclusivi, con arrotondamento cumulativo. Se manca il periodo usa l'emissione. I consumi sono dell'intera fornitura. I prezzi medi dividono la spesa selezionata per i consumi documentati. |
+| utility-estimate-card | Associa un sensore di prelievo mensile, azzerato a inizio mese. Il costo medio delle ultime 12 fatture disponibili include spese fisse. La stima riguarda solo i consumi misurati. |
+| utility-connections-card | Stato e aggiornamento per singola fonte. |
+
+In Configura → Collegamenti → Gestisci collegamenti puoi sospendere o ricollegare una fonte. In MyAQP puoi aggiungere un altro account dopo aver configurato il primo. Ogni fornitura può appartenere a un solo account MyAQP nativo. Le sessioni restano separate. Un avviso in Riparazioni segnala quando occorre rientrare nel portale. Non inserire mai credenziali nella plancia.

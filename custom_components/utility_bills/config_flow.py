@@ -123,6 +123,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     async def async_step_connections(self, user_input=None):
         sources = self.coordinator.db["sources"]
         opts = ["edison_account", "aqp_home"]
+        if self._manageable():
+            opts.insert(0, "manage_connection")
         if any(s.get("kind", "imap") == "imap" for s in sources.values()):
             opts.append("choose_source")
         opts.append("add_source")
@@ -168,13 +170,64 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     def _it(self):
         return self.hass.config.language.startswith("it")
 
+    def _manageable(self):
+        from .providers import is_native
+        return {k: v for k, v in self.coordinator.db["sources"].items()
+                if v.get("kind", "imap") == "imap" or is_native(k) or
+                (v.get("provider") == "edison" and "selected" in v)}
+
+    async def async_step_manage_connection(self, user_input=None):
+        sources = self._manageable()
+        if user_input is not None:
+            sid = user_input["source_id"]
+            if sid not in sources:
+                return self.async_abort(reason="aqp_no_supply")
+            self._managed = sid
+            options = ["edit_connection", "toggle_connection"]
+            if sources[sid].get("provider") == "aqp" and sources[sid].get("kind") == "portal":
+                self._aqp_sid = sid
+                options.append("aqp_disconnect")
+            return self.async_show_menu(step_id="connection_actions", menu_options=options,
+                description_placeholders={"name": sources[sid]["name"]})
+        paused = "In pausa" if self._it else "Paused"
+        opts = [{"value": k, "label": v["name"] + (" · " + paused if not v["active"] else "")}
+                for k, v in sources.items()]
+        return self.async_show_form(step_id="manage_connection", data_schema=vol.Schema({
+            vol.Required("source_id"): selector.SelectSelector(selector.SelectSelectorConfig(options=opts))}))
+
+    async def async_step_edit_connection(self, user_input=None):
+        sid = self._managed
+        source = self._manageable()[sid]
+        if source.get("kind", "imap") == "imap":
+            self._source_id = sid
+            return await self.async_step_edit_source()
+        if source.get("provider") == "edison":
+            self._eid, self._previous = sid, source
+            return await self.async_step_edison_manage()
+        self._aqp_sid = sid
+        return await self.async_step_aqp_native()
+
+    async def async_step_toggle_connection(self, user_input=None):
+        source = self._manageable()[self._managed]
+        if user_input is not None:
+            await self.coordinator.set_source_active(self._managed, user_input["active"])
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="toggle_connection",
+            description_placeholders={"name": source["name"]},
+            data_schema=vol.Schema({vol.Required("active", default=source["active"]): bool}))
+
+    async def async_step_aqp_new(self, user_input=None):
+        from uuid import uuid4
+        self._aqp_sid = "aqp_native_" + uuid4().hex
+        return await self.async_step_aqp_native()
+
     async def async_step_aqp_home(self, user_input=None):
         from .aqp_setup import local_supplies
 
         c = self.coordinator
         options = ["aqp_native"] if local_supplies(c.db) else []
         if "aqp_native" in c.db["sources"]:
-            options.append("aqp_disconnect")
+            options.extend(["aqp_new", "aqp_disconnect"])
         if any(s.get("provider") == "aqp" and k in c.portal_clients
                for k, s in c.db["sources"].items()):
             options.append("aqp_account")
@@ -191,7 +244,9 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         c = self.coordinator
         if not local_supplies(c.db):
             return self.async_abort(reason="aqp_no_supply")
-        previous = await c.aqp_native_store().async_load()
+        sid = getattr(self, "_aqp_sid", "aqp_native")
+        previous = await c.aqp_native_store(sid).async_load()
+        name = c.db["sources"].get(sid, {}).get("name", "MyAQP HTTP")
         errors = {}
         if user_input is not None:
             try:
@@ -207,7 +262,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             else:
                 if not choices:
                     return self.async_abort(reason="aqp_no_supply")
-                self._aqp_sid = native.SOURCE
+                self._aqp_sid = sid
+                self._native_name = user_input.get("name", "").strip()[:64] or name
                 self._native_secret = secret
                 self._aqp_choices = choices
                 self._aqp_missing = len(rows) - len(choices)
@@ -215,12 +271,12 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         hidden = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
         mapping = vol.Optional("mapping") if previous else vol.Required("mapping")
         return self.async_show_form(step_id="aqp_native", errors=errors,
-            data_schema=vol.Schema({mapping: hidden, vol.Required("session"): hidden,
-                vol.Required("csrf"): hidden, vol.Optional("maintain", default=False): bool}))
+            data_schema=vol.Schema({vol.Optional("name", default=name): str, mapping: hidden, vol.Required("session"): hidden,
+                vol.Required("csrf"): hidden, vol.Optional("maintain", default=bool(previous and previous.get("maintain"))): bool}))
 
     async def async_step_aqp_disconnect(self, user_input=None):
         if user_input and user_input.get("confirm"):
-            await self.coordinator.configure_native(None)
+            await self.coordinator.configure_native(None, sid=getattr(self, "_aqp_sid", "aqp_native"))
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
         return self.async_show_form(step_id="aqp_disconnect", data_schema=vol.Schema({
             vol.Required("confirm", default=False): bool}))
@@ -354,9 +410,10 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         c = self.coordinator
         if user_input is not None:
             try:
-                if self._aqp_sid == "aqp_native":
+                if getattr(self, "_native_secret", None) is not None:
                     await c.configure_native(self._native_secret, self._aqp_choices,
-                        user_input.get("supplies", []), user_input.get("history", False))
+                        user_input.get("supplies", []), user_input.get("history", False),
+                        sid=self._aqp_sid, name=self._native_name)
                     self._native_secret = None
                 else:
                     await c.select_aqp(self._aqp_sid, self._aqp_client, self._aqp_choices,

@@ -298,7 +298,8 @@
           "aqp_add": "Aggiungi fornitura acqua",
           "aqp_account": "Scegli le forniture del portale",
           "aqp_native": "Portale diretto · collega o rinnova",
-          "aqp_disconnect": "Scollega portale diretto"
+          "aqp_disconnect": "Scollega portale diretto",
+          "aqp_new": "Aggiungi un altro account MyAQP"
         }
       },
       "aqp_edit": {
@@ -381,7 +382,8 @@
           "mapping": "Mappa JSON delle operazioni",
           "session": "Sessione MyAQP (sid)",
           "csrf": "CSRF-Token",
-          "maintain": "Richiedi e verifica il rinnovo prima della scadenza"
+          "maintain": "Richiedi e verifica il rinnovo prima della scadenza",
+          "name": "Nome del collegamento"
         }
       },
       "aqp_disconnect": {
@@ -413,7 +415,8 @@
           "edison_account": "Edison · Luce e gas",
           "aqp_home": "MyAQP · Acqua",
           "choose_source": "Modifica o disattiva sorgente email",
-          "add_source": "Aggiungi sorgente email"
+          "add_source": "Aggiungi sorgente email",
+          "manage_connection": "Gestisci collegamenti"
         },
         "description": "**Connessioni attive**\n\n{status}"
       },
@@ -448,6 +451,27 @@
       },
       "skip_intro": {
         "title": "Configura più tardi"
+      },
+      "manage_connection": {
+        "title": "Gestisci collegamenti",
+        "data": {
+          "source_id": "Collegamento"
+        }
+      },
+      "connection_actions": {
+        "title": "{name}",
+        "menu_options": {
+          "edit_connection": "Modifica o rinnova accesso",
+          "toggle_connection": "Sospendi o riattiva",
+          "aqp_disconnect": "Scollega portale diretto"
+        }
+      },
+      "toggle_connection": {
+        "title": "{name}",
+        "description": "La sospensione conserva le bollette e interrompe la sincronizzazione.",
+        "data": {
+          "active": "Sincronizzazione attiva"
+        }
       }
     },
     "error": {
@@ -588,6 +612,12 @@
       "retry_failed": {
         "name": "Riprova importazioni"
       }
+    }
+  },
+  "issues": {
+    "reauthorize": {
+      "title": "Accedi di nuovo a {name}",
+      "description": "Apri [Utility Bills](/config/integrations/integration/utility_bills), poi Configura → Collegamenti → Gestisci collegamenti. Seleziona {name} e rinnova l’accesso."
     }
   }
 }

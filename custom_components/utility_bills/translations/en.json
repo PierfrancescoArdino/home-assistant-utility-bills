@@ -298,7 +298,8 @@
           "aqp_add": "Add a water supply",
           "aqp_account": "Choose portal supplies",
           "aqp_native": "Direct portal · connect or renew",
-          "aqp_disconnect": "Disconnect direct portal"
+          "aqp_disconnect": "Disconnect direct portal",
+          "aqp_new": "Add another MyAQP account"
         }
       },
       "aqp_edit": {
@@ -381,7 +382,8 @@
           "mapping": "Billing mapping JSON",
           "session": "MyAQP session (sid)",
           "csrf": "CSRF-Token",
-          "maintain": "Request and verify renewal before expiry"
+          "maintain": "Request and verify renewal before expiry",
+          "name": "Connection name"
         }
       },
       "aqp_disconnect": {
@@ -413,7 +415,8 @@
           "edison_account": "Edison · Electricity and gas",
           "aqp_home": "MyAQP · Water",
           "choose_source": "Edit or disable email source",
-          "add_source": "Add email source"
+          "add_source": "Add email source",
+          "manage_connection": "Manage connections"
         },
         "description": "**Active connections**\n\n{status}"
       },
@@ -448,6 +451,27 @@
       },
       "skip_intro": {
         "title": "Set up later"
+      },
+      "manage_connection": {
+        "title": "Manage connections",
+        "data": {
+          "source_id": "Connection"
+        }
+      },
+      "connection_actions": {
+        "title": "{name}",
+        "menu_options": {
+          "edit_connection": "Edit or sign in again",
+          "toggle_connection": "Pause or resume",
+          "aqp_disconnect": "Disconnect direct portal"
+        }
+      },
+      "toggle_connection": {
+        "title": "{name}",
+        "description": "Pausing stops synchronization and preserves bills.",
+        "data": {
+          "active": "Enable synchronization"
+        }
       }
     },
     "error": {
@@ -588,6 +612,12 @@
       "retry_failed": {
         "name": "Retry failed imports"
       }
+    }
+  },
+  "issues": {
+    "reauthorize": {
+      "title": "Sign in to {name} again",
+      "description": "Open [Utility Bills](/config/integrations/integration/utility_bills), then Configure → Connections → Manage connections. Select {name} and sign in again."
     }
   }
 }

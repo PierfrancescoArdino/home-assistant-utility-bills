@@ -18,6 +18,8 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths([StaticPathConfig(
         '/utility_bills_static/utility-bills-card.js',
         str(Path(__file__).parent / 'frontend' / 'utility-bills-card.js'), False),
+        StaticPathConfig('/utility_bills_static/utility-cards.js',
+                         str(Path(__file__).parent / 'frontend' / 'utility-cards.js'), False),
         StaticPathConfig('/utility_bills_static/drive-picker.html',
                          str(Path(__file__).parent / 'frontend' / 'drive-picker.html'), False)])
     return True
@@ -153,4 +155,13 @@ async def async_unload_entry(hass, entry):
 async def async_remove_entry(hass, entry):
     if entry.data.get("kind") != "drive":
         from homeassistant.helpers.storage import Store
-        await Store(hass, 1, "utility_bills." + entry.entry_id + ".aqp_native", private=True).async_remove()
+        import re
+        from homeassistant.helpers import issue_registry as ir
+        import hashlib
+        prefix = "utility_bills." + entry.entry_id
+        ledger = await Store(hass, 1, prefix, private=True).async_load() or {}
+        for sid in set(ledger.get("sources", {})) | {"aqp_native"}:
+            if re.fullmatch(r"aqp_native(?:_[a-f0-9]{32})?|edison_[a-f0-9]{32}", sid):
+                await Store(hass, 1, prefix + "." + sid, private=True).async_remove()
+            issue = "auth_" + hashlib.sha256(f"{entry.entry_id}:{sid}".encode()).hexdigest()
+            ir.async_delete_issue(hass, DOMAIN, issue)

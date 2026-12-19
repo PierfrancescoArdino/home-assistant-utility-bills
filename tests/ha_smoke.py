@@ -285,6 +285,33 @@ async def browser_check(token):
             await page.get_by_role("button", name="TEST-001", exact=False).click()
             await page.get_by_role("button", name="Approva", exact=True).click()
             await page.locator("article.invoice .pill").filter(has_text="Approvata").wait_for()
+            await page.set_viewport_size({"width": 360, "height": 850})
+            await page.evaluate("""async () => {
+              const h = document.querySelector('utility-bills-card')._hass;
+              const data = await h.callWS({type:'utility_bills/list',status:'approved'});
+              for (const kind of ['supply','property','statistics','connections','estimate']) {
+                const tag = 'utility-'+kind+'-card';
+                await customElements.whenDefined(tag);
+                const view = document.createElement(tag);
+                const editor = customElements.get(tag).getConfigElement();
+                for (const el of [view,editor]) {
+                  el.setConfig({supply_id:data.items[0].supply_id});
+                  el.hass=h;
+                  document.body.append(el);
+                }
+                await view.load();
+                if (!view.d || !view.shadowRoot.querySelector('header') ||
+                    !editor.shadowRoot.querySelector('input') || view.scrollWidth>view.clientWidth+1)
+                  throw Error(kind);
+                if (kind==='statistics') {
+                  const before=view.shadowRoot.querySelector('strong').textContent;
+                  const sel=view.shadowRoot.querySelector('[data-field=criterio]');
+                  sel.value='period';sel.dispatchEvent(new Event('change',{bubbles:true}));
+                  if(!before || view.shadowRoot.querySelectorAll('.chart button').length!==12)
+                    throw Error('Chart not rendered');
+                }
+              }
+            }""")
             assert not errors, errors
         finally:
             await browser.close()
