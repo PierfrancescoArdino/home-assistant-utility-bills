@@ -1,5 +1,6 @@
 """Exercise the actual coordinator with isolated Home Assistant dependencies."""
 import asyncio
+from datetime import datetime, timezone
 from aiohttp import web, ClientSession
 from aiohttp.test_utils import TestServer
 import importlib
@@ -25,6 +26,7 @@ class Lifecycle(IsolatedAsyncioTestCase):
         context.start()
         self.addCleanup(context.stop)
         self.module = importlib.import_module("_aqp_coordinator.coordinator")
+        self.module.dt_util.now.return_value = datetime(2026, 12, 19, 11, 0, tzinfo=timezone.utc)
         self.aqp = importlib.import_module("_aqp_coordinator.aqp_portal")
         cls = self.module.BillsCoordinator
         c = self.c = cls.__new__(cls)
