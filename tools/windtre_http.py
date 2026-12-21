@@ -241,19 +241,97 @@ def summarize(entries, details=False):
             "rinnovi_osservati": sum(e["tipo"] == "rinnovo" for e in events)}
 
 
+def energy_shape(content):
+    """Only allowlisted field names. Never print values, URLs or dynamic keys."""
+    if not content.get("text"):
+        return {"formato": "corpo_assente"}
+    obj = response_json(content)
+    if not obj:
+        return {"formato": "non_classificabile"}
+    allowed = ("data", "body", "result", "url", "redirectUrl", "redirectUri",
+               "link", "token", "mToken", "expires_in", "status", "error")
+    paths = []
+    def visit(value, prefix, depth):
+        if depth > 3 or not isinstance(value, dict):
+            return
+        for key in allowed:
+            if key in value:
+                paths.append(prefix + key)
+                visit(value[key], prefix + key + ".", depth + 1)
+    visit(obj, "", 0)
+    return {"formato": "json", "campi": paths}
+
+
+def renewal_summary(entries):
+    """Observe stages in order. A successful account refresh never proves energy renewal."""
+    stages = []
+    gateway = "apigw.windtre.it"
+    energy = "mule-api-production.windtrelucegas.it"
+    routes = {
+        (gateway, "POST", "/oauth2/token"): "oauth",
+        (gateway, "GET", "/api/v1/ch/auth/capabilities/account"): "account",
+        (gateway, "POST", "/api/v2/customer/partner/store/W3_ENERGY_BILLS"): "bollette",
+        (energy, "POST", "/clientadobe/api/v1/customer"): "cliente",
+        (energy, "POST", "/clientadobe/api/v1/customer/contract"): "forniture",
+    }
+    for i, entry in enumerate(entries):
+        try:
+            req, res = entry["request"], entry["response"]
+            url = urlsplit(req["url"])
+            if url.scheme != "https" or url.port not in (443, None):
+                continue
+            stage = routes.get((url.hostname, req["method"], url.path))
+            status = res.get("status")
+            if not stage or type(status) is not int or not 100 <= status <= 599:
+                continue
+            content = res.get("content", {})
+            item = dict(indice=i, fase=stage, http=status)
+            if stage == "oauth":
+                event = refresh_event(req.get("postData", {}), res)
+                if not event:
+                    continue
+                item.update(event)
+            elif stage == "bollette":
+                item.update(energy_shape(content))
+            elif stage in ("cliente", "forniture"):
+                obj = response_json(content)
+                error = obj.get("error")
+                if isinstance(error, dict) and str(error.get("status")) in ("401", "403", "429"):
+                    item["errore_interno"] = int(error["status"])
+                contracts = (obj.get("body") or {}).get("contracts")
+                if stage == "forniture" and isinstance(contracts, list):
+                    item["numero"] = len(contracts)
+            stages.append(item)
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return {"eventi": stages,
+            "rotazione_osservata": any(s.get("rotazione") == "cambiato"
+                                       and s.get("esito") == "access_token_restituito" for s in stages),
+            "risposta_bollette_json": any(s.get("formato") == "json" for s in stages),
+            "rinnovo_energia": "non_dimostrato"}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Analisi locale WINDTRE senza richieste di rete")
     parser.add_argument("har", type=Path)
     parser.add_argument("--dettagli", action="store_true", help="Distingue risposte JSON, preflight, pagine e documenti")
+    parser.add_argument("--rinnovo", action="store_true", help="Verifica OAuth e passaggio a Bollette senza stampare valori")
+    parser.add_argument("--risposta-bollette", action="store_true", help="Analizza solo il JSON della risposta W3_ENERGY_BILLS")
     args = parser.parse_args()
     try:
         path = args.har.expanduser()
         if not path.is_file() or path.stat().st_size > 250_000_000:
             raise ValueError
+        if args.risposta_bollette:
+            if path.stat().st_size > 256_000:
+                raise ValueError
+            print(json.dumps(energy_shape({"text": path.read_text(encoding="utf-8-sig")}), indent=2))
+            return
         entries = json.loads(path.read_text(encoding="utf-8-sig"))["log"]["entries"]
         if not isinstance(entries, list):
             raise ValueError
-        print(json.dumps(summarize(entries, details=args.dettagli), indent=2))
+        result = renewal_summary(entries) if args.rinnovo else summarize(entries, details=args.dettagli)
+        print(json.dumps(result, indent=2))
     except (ValueError, OSError, TypeError, KeyError, RecursionError):
         parser.exit(2, "HAR non leggibile o incompleto. Nessun dato inviato.\n")
 
