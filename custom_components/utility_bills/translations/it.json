@@ -35,7 +35,8 @@
       "windtre_http_403": "Accesso HTTP negato (403). La scadenza della sessione non è confermata.",
       "windtre_session": "Il portale energia ha negato l’accesso. Controlla l’ultima richiesta riuscita.",
       "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken.",
-      "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga."
+      "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga.",
+      "windtre_refresh_format": "Formato del refresh token non valido."
     },
     "abort": {
       "single_instance_allowed": "È supportata una sola configurazione.",
@@ -501,10 +502,11 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Apri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.",
+        "description": "Apri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.\\n\\nRinnovo sperimentale. Usa solo un refresh token personale autorizzato per questa integrazione. Il rinnovo può invalidare la sessione del browser. Lascia vuoto per mantenere l’accesso manuale e rimuovere un eventuale rinnovo precedente.",
         "data": {
           "token": "mToken",
-          "authorization": "Authorization · client energia (Basic)"
+          "authorization": "Authorization · client energia (Basic)",
+          "refresh_token": "Refresh token OAuth (facoltativo)"
         }
       },
       "windtre_select": {
@@ -550,7 +552,8 @@
       "windtre_http_403": "Accesso HTTP negato (403). La scadenza della sessione non è confermata.",
       "windtre_session": "Il portale energia ha negato l’accesso. Controlla l’ultima richiesta riuscita.",
       "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken.",
-      "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga."
+      "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga.",
+      "windtre_refresh_format": "Formato del refresh token non valido."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",

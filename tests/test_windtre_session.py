@@ -81,3 +81,13 @@ class TestSession(IsolatedAsyncioTestCase):
                 headers=w.HEADERS, allow_redirects=False,
                 data={"grant_type":"refresh_token", "refresh_token":"example"})
             self.assertNotIn("Cookie", w.HEADERS)
+
+    async def test_throttled_before_rotation(self):
+        client = MagicMock()
+        client.post.return_value.__aenter__.return_value = MagicMock(status=429)
+        with patch.object(w.aiohttp, "ClientSession") as factory:
+            factory.return_value.__aenter__.return_value = client
+            with self.assertRaises(w.ServiceUnavailable):
+                await self.session.access()
+        self.assertEqual(self.state, {"refresh_token": "initial"})
+        client.post.assert_called_once()

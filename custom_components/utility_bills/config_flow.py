@@ -143,29 +143,34 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     async def async_step_windtre_energy(self, user_input=None):
         from . import windtre_portal as wind
         errors = {}
-        self._wind_token = self._wind_auth = None
+        self._wind_token = self._wind_auth = self._wind_refresh = None
         if user_input is not None:
             try:
                 token = wind.session_value(user_input["token"])
                 authorization = wind.client_authorization(user_input["authorization"])
+                from .windtre_session import valid
+                grant = user_input.get("refresh_token", "").strip()
+                if grant and not valid(grant):
+                    raise wind.billing.BillingError("refresh_format")
                 pairs = await wind.discover(token, authorization)
             except wind.billing.BillingError as exc:
                 reason = str(exc)
                 errors["base"] = "windtre_" + reason if reason in (
-                    "http_401", "http_403", "client_format", "format", "session", "expired", "rate_limited"
+                    "http_401", "http_403", "refresh_format", "client_format", "format", "session", "expired", "rate_limited"
                 ) else "windtre_error"
             except Exception:
                 errors["base"] = "windtre_error"
             else:
                 if not pairs:
                     return self.async_abort(reason="windtre_no_supply")
-                self._wind_token, self._wind_auth = token, authorization
+                self._wind_token, self._wind_auth, self._wind_refresh = token, authorization, grant
                 self._wind_choices = {str(i): pair for i, pair in enumerate(pairs)}
                 return await self.async_step_windtre_select()
         hidden = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
         return self.async_show_form(step_id="windtre_energy", errors=errors,
             data_schema=vol.Schema({vol.Required("token"): hidden,
-                                    vol.Required("authorization"): hidden}))
+                                    vol.Required("authorization"): hidden,
+                                    vol.Optional("refresh_token"): hidden}))
 
     def _wind_label(self, pair):
         kind, point = pair
@@ -218,11 +223,12 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                     selector.SelectSelectorConfig(options=homes))}))
         try:
             await self.coordinator.configure_windtre(
-                self._wind_token, self._wind_pairs, self._wind_maps, authorization=self._wind_auth)
+                self._wind_token, self._wind_pairs, self._wind_maps, authorization=self._wind_auth,
+                refresh_token=self._wind_refresh)
         except (ValueError, KeyError):
             return self.async_abort(reason="windtre_conflict")
         finally:
-            self._wind_token = self._wind_auth = None
+            self._wind_token = self._wind_auth = self._wind_refresh = None
         return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
     async def async_step_windtre_disconnect(self, user_input=None):

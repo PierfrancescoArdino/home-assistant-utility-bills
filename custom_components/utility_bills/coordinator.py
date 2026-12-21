@@ -350,7 +350,7 @@ class BillsCoordinator(DataUpdateCoordinator):
     def windtre_store(self):
         return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + ".windtre_native", private=True)
 
-    async def configure_windtre(self, token, pairs=(), mappings=None, *, authorization=None):
+    async def configure_windtre(self, token, pairs=(), mappings=None, *, authorization=None, refresh_token=None):
         from .windtre_portal import SID, link_points, client_authorization
 
         async with self.sync_lock, self.lock:
@@ -365,6 +365,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                 selected = link_points(updated, pairs, mappings or {})
                 secret = dict(token=token, authorization=client_authorization(authorization),
                               points=[list(p) for p in pairs])
+                if refresh_token:
+                    secret["oauth"] = {"refresh_token": refresh_token}
                 updated["sources"][SID] = dict(kind="portal", provider="windtre",
                     name="WINDTRE Luce e Gas", active=True, selected=list(selected))
                 updated["source_health"][SID] = dict(state="not_checked")

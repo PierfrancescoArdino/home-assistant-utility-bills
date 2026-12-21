@@ -104,7 +104,7 @@ async def smoke():
             form = await post(resource, {"next_step_id": "connections"})
             assert "windtre_energy" in form["menu_options"]
             form = await post(resource, {"next_step_id": "windtre_energy"})
-            assert form["step_id"] == "windtre_energy" and [f["name"] for f in form["data_schema"]] == ["token", "authorization"]
+            assert form["step_id"] == "windtre_energy" and [f["name"] for f in form["data_schema"]] == ["token", "authorization", "refresh_token"]
             form = await post(resource, {"token": "invalid token", "authorization": "invalid client"})
             assert form["errors"]["base"] == "windtre_format" and "invalid token" not in str(form)
             form = await post(resource, {"token": "synthetic", "authorization": "invalid client"})

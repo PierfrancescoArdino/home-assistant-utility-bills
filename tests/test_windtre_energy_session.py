@@ -1,0 +1,112 @@
+"""Offline renewal checks. No portal connections or real account data."""
+from datetime import date
+from http.cookies import SimpleCookie
+import json
+from pathlib import Path
+import sys
+import types
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, MagicMock, patch
+
+package = types.ModuleType("energy_fixture")
+package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components/utility_bills")]
+sys.modules[package.__name__] = package
+from energy_fixture import windtre_renewal as r, providers, windtre_portal
+
+ACCOUNT = dict(capabilities=["ENERGY_W3"], customers=[{"id": "10"}],
+               telcoAsset={"contracts": [{"id": "12", "customerId": "10"}]},
+               energyAssetW3=[{"customerId": "11"}])
+UID = "00000000-0000-4000-8000-000000000001"
+LINK = r.ORIGIN + "/ac/bollette.sso?token=sample&uuid=" + UID + "&source=web"
+HANDOFF = dict(token="sample", id=UID, redirectUrl=LINK)
+REPLY = dict(token_type="Bearer", expires_in=3599, access_token="synthetic", refresh_token="replacement")
+
+
+def response(data):
+    async def stream(size):
+        yield json.dumps({"status": "OK", "data": data}).encode()
+    ctx = MagicMock()
+    ctx.__aenter__.return_value = MagicMock(status=200, content=MagicMock(iter_chunked=stream))
+    return ctx
+
+
+class EnergySession(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.secret = dict(token="old", authorization="synthetic", points=[["gas", "point"]],
+                           oauth={"refresh_token": "initial"})
+        self.store = AsyncMock()
+        self.store.async_load.return_value = self.secret
+
+    def test_account_boundaries(self):
+        self.assertEqual(r.account_link(ACCOUNT), ("10", {"contractId": "12", "customerId": "11"}))
+        for bad in [dict(ACCOUNT, customers=[]), dict(ACCOUNT, capabilities=[]),
+                    dict(ACCOUNT, energyAssetW3=[{"customerId": "11"}, {"customerId": "12"}])]:
+            with self.assertRaises(r.oauth.AuthorizationRequired):
+                r.account_link(bad)
+        for link in (LINK + "&other=x", LINK.replace(".it/", ".it.invalid/"),
+                     LINK.replace("sample", "mismatch"), LINK.replace("https:", "http:")):
+            with self.assertRaises(r.oauth.AuthorizationRequired):
+                r.checked_link(dict(HANDOFF, redirectUrl=link))
+
+    async def test_isolated_headers_and_redirect(self):
+        client = MagicMock()
+        redirect = MagicMock()
+        redirect.__aenter__.return_value = MagicMock(
+            status=302, headers={"Location": r.ORIGIN + r.DESTINATION},
+            cookies=SimpleCookie("mToken=example; Path=/; Secure"))
+        client.get.side_effect = [response(ACCOUNT), redirect]
+        client.post.return_value = response(HANDOFF)
+        with patch.object(r.aiohttp, "ClientSession") as factory:
+            factory.return_value.__aenter__.return_value = client
+            self.assertEqual(await r.energy_session("synthetic"), "example")
+        client.get.assert_called_with(LINK, allow_redirects=False)
+        self.assertEqual(client.post.call_args.kwargs["headers"]["Customer-Id"], "10")
+        self.assertEqual(client.post.call_args.kwargs["json"]["customerId"], "11")
+        self.assertFalse(client.post.call_args.kwargs["allow_redirects"])
+
+    async def test_rotation_persisted_before_failed_handoff(self):
+        with patch.object(r.oauth, "exchange", return_value=REPLY) as exchange, \
+                patch.object(r, "energy_session", side_effect=r.oauth.ServiceUnavailable):
+            for _ in range(2):
+                with self.assertRaises(r.oauth.ServiceUnavailable):
+                    await r.renew(self.store, self.secret)
+            exchange.assert_awaited_once_with("initial")
+        saved = self.store.async_save.call_args.args[0]
+        self.assertEqual(saved["oauth"]["refresh_token"], "replacement")
+        self.assertEqual(saved["token"], "old")
+        self.assertEqual(saved["points"], self.secret["points"])
+
+    async def test_mismatch_never_commits_energy_session(self):
+        with patch.object(r.oauth, "exchange", return_value=REPLY), \
+                patch.object(r, "energy_session", return_value="renewed"), \
+                patch.object(r, "discover", return_value=[("gas", "different")]):
+            with self.assertRaises(r.oauth.AuthorizationRequired):
+                await r.renew(self.store, self.secret)
+        self.assertEqual(self.store.async_save.call_args.args[0]["token"], "old")
+
+    async def test_retry_once(self):
+        coordinator = MagicMock()
+        coordinator.windtre_store.return_value = self.store
+        dt = MagicMock()
+        dt.now.return_value.date.return_value = date(2026, 12, 21)
+        with patch.dict(sys.modules, {"homeassistant.util": types.SimpleNamespace(dt=dt)}), \
+                patch.object(r.oauth, "exchange", return_value=REPLY), \
+                patch.object(r, "energy_session", return_value="renewed"), \
+                patch.object(r, "discover", return_value=[("gas", "point")]), \
+                patch.object(windtre_portal, "sync") as sync:
+            denied = r.billing.BillingError("authorization_required")
+            sync.side_effect = [denied, None]
+            scan = await providers.scan_windtre(coordinator, windtre_portal.SID, {})
+            self.assertEqual(scan.state, "ok")
+            self.assertTrue(scan.last_renewal)
+            self.assertEqual(sync.call_args.args[2]["token"], "renewed")
+            sync.reset_mock()
+            sync.side_effect = [denied, denied]
+            scan = await providers.scan_windtre(coordinator, windtre_portal.SID, {})
+            self.assertEqual(scan.state, "auth_required")
+            self.assertEqual(sync.await_count, 2)
+            sync.reset_mock()
+            sync.side_effect = r.billing.BillingError("rate_limited")
+            scan = await providers.scan_windtre(coordinator, windtre_portal.SID, {})
+            self.assertEqual(scan.sync_reason, "rate_limited")
+            sync.assert_awaited_once()

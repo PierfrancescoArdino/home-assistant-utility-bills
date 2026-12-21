@@ -35,7 +35,8 @@
       "windtre_http_403": "HTTP access denied (403). Session expiry is unconfirmed.",
       "windtre_session": "The energy portal denied access. Check the latest successful request.",
       "windtre_expired": "WINDTRE reports an expired session. Reopen the energy portal and update mToken.",
-      "windtre_client_format": "Check Authorization. Use Basic followed by the client value on one line."
+      "windtre_client_format": "Check Authorization. Use Basic followed by the client value on one line.",
+      "windtre_refresh_format": "Invalid refresh token format."
     },
     "abort": {
       "single_instance_allowed": "Only one configuration is supported.",
@@ -501,10 +502,11 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Open Bills in the energy portal. In Network find POST /customer/contract (singular) with body.contracts in the response.\n\n1. Find mToken in Payload.\n2. For Authorization use an authorized Basic credential for the energy client, including the Basic prefix.\n\nKeep both fields private. Select supplies after validation. HTTP 401 alone does not confirm session expiry.",
+        "description": "Open Bills in the energy portal. In Network find POST /customer/contract (singular) with body.contracts in the response.\n\n1. Find mToken in Payload.\n2. For Authorization use an authorized Basic credential for the energy client, including the Basic prefix.\n\nKeep both fields private. Select supplies after validation. HTTP 401 alone does not confirm session expiry.\\n\\nExperimental renewal. Only use a personal refresh token authorized for this integration. Renewal may invalidate your browser session. Leave blank for manual access and to remove any previous renewal grant.",
         "data": {
           "token": "mToken",
-          "authorization": "Authorization · energy client (Basic)"
+          "authorization": "Authorization · energy client (Basic)",
+          "refresh_token": "OAuth refresh token (optional)"
         }
       },
       "windtre_select": {
@@ -550,7 +552,8 @@
       "windtre_http_403": "HTTP access denied (403). Session expiry is unconfirmed.",
       "windtre_session": "The energy portal denied access. Check the latest successful request.",
       "windtre_expired": "WINDTRE reports an expired session. Reopen the energy portal and update mToken.",
-      "windtre_client_format": "Check Authorization. Use Basic followed by the client value on one line."
+      "windtre_client_format": "Check Authorization. Use Basic followed by the client value on one line.",
+      "windtre_refresh_format": "Invalid refresh token format."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",

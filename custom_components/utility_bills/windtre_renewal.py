@@ -1,0 +1,125 @@
+"""Optional renewal for the single, explicitly linked WINDTRE energy account."""
+from datetime import datetime, timezone
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
+
+import aiohttp
+
+from . import windtre_session as oauth
+from .windtre_portal import billing, discover, session_value
+
+ACCOUNT = "https://apigw.windtre.it/api/v1/ch/auth/capabilities/account"
+BILLS = "https://apigw.windtre.it/api/v2/customer/partner/store/W3_ENERGY_BILLS"
+DESTINATION = "/content/windtre-lucegas/it/it/ac/bollette.html?source=web"
+ORIGIN = "https://my.windtrelucegas.it"
+
+
+def account_link(data):
+    """Only a single unambiguous relationship. No external account ID inputs."""
+    try:
+        if "ENERGY_W3" not in data["capabilities"]:
+            raise ValueError
+        contract, = data["telcoAsset"]["contracts"]
+        customer = contract["customerId"]
+        if not any(row["id"] == customer for row in data["customers"]):
+            raise ValueError
+        energy, = {item["customerId"] for item in data["energyAssetW3"]}
+        if data.get("energyW3Asset", {}).get("customerId", energy) != energy:
+            raise ValueError
+        if not all(isinstance(v, str) and re.fullmatch(r"[0-9]{1,32}", v)
+                   for v in (customer, energy, contract["id"])):
+            raise ValueError
+        return customer, {"contractId": contract["id"], "customerId": energy}
+    except (AttributeError, TypeError, KeyError, ValueError):
+        raise oauth.AuthorizationRequired("account_mismatch") from None
+
+
+def checked_link(data):
+    try:
+        link = data["redirectUrl"]
+        if not oauth.valid(link) or "#" in link or not oauth.valid(data["token"]):
+            raise ValueError
+        url = urlsplit(link)
+        if (url.scheme != "https" or url.netloc != "my.windtrelucegas.it"
+                or url.path != "/ac/bollette.sso"
+                or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", data["id"])):
+            raise ValueError
+        fields = parse_qs(url.query, strict_parsing=True, keep_blank_values=True, max_num_fields=3)
+        if fields != {"token": [data["token"]], "uuid": [data["id"]], "source": ["web"]}:
+            raise ValueError
+        return link
+    except (KeyError, ValueError, TypeError):
+        raise oauth.AuthorizationRequired("invalid_handoff") from None
+
+
+async def gateway(client, access, account=None):
+    headers = dict(oauth.HEADERS, Authorization="Bearer " + access)
+    if account is None:
+        request = client.get(ACCOUNT, headers=headers, allow_redirects=False)
+    else:
+        customer, payload = account_link(account)
+        headers["Customer-Id"] = customer
+        request = client.post(BILLS, json=payload, headers=headers, allow_redirects=False)
+    async with request as response:
+        if response.status in (401, 403):
+            raise oauth.AuthorizationRequired("gateway_denied")
+        if response.status == 429:
+            raise billing.BillingError("rate_limited")
+        if response.status != 200:
+            raise oauth.ServiceUnavailable("gateway_failed")
+        raw = bytearray()
+        async for part in response.content.iter_chunked(65536):
+            if len(raw) + len(part) > 2_000_000:
+                raise oauth.ServiceUnavailable("response_too_large")
+            raw.extend(part)
+        body = json.loads(raw)
+        if (not isinstance(body, dict) or body.get("status") != "OK" or body.get("errorCodes")
+                or not isinstance(body.get("data"), dict)):
+            raise oauth.ServiceUnavailable("gateway_failed")
+        return body["data"]
+
+
+async def energy_session(access):
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar(),
+                                     timeout=aiohttp.ClientTimeout(total=20)) as client:
+        account = await gateway(client, access)
+        link = checked_link(await gateway(client, access, account))
+        # Neither the gateway Bearer nor the billing Basic header belongs on this request.
+        async with client.get(link, allow_redirects=False) as response:
+            if response.status == 429:
+                raise billing.BillingError("rate_limited")
+            if response.status >= 500:
+                raise oauth.ServiceUnavailable("energy_unavailable")
+            if (response.status not in (302, 303, 307)
+                    or response.headers.get("Location") not in (DESTINATION, ORIGIN + DESTINATION)):
+                raise oauth.AuthorizationRequired("unexpected_redirect")
+            cookie = response.cookies.get("mToken")
+            if not cookie or not cookie["secure"] or cookie["path"] != "/":
+                raise oauth.AuthorizationRequired("session_missing")
+            return session_value(cookie.value)
+
+
+async def renew(store, secret):
+    """Caller owns sync_lock. Persist rotation before any further network request."""
+    async def load():
+        return secret.get("oauth")
+
+    async def save(grant):
+        await store.async_save(dict(secret, oauth=grant))
+        secret["oauth"] = grant
+
+    access = await oauth.Session(load, save).access()
+    token = await energy_session(access)
+    try:
+        available = await discover(token, secret["authorization"])
+    except billing.BillingError as exc:
+        if str(exc) in ("session", "expired", "http_401", "http_403"):
+            raise oauth.AuthorizationRequired("energy_denied") from None
+        raise
+    if not secret["points"] or not all(tuple(point) in available for point in secret["points"]):
+        raise oauth.AuthorizationRequired("selection_changed")
+    now = datetime.now(timezone.utc).isoformat()
+    updated = dict(secret, token=token, last_renewal=now)
+    await store.async_save(updated)
+    return updated

@@ -33,6 +33,8 @@ async def exchange(refresh_token):
                                      cookie_jar=aiohttp.DummyCookieJar()) as client:
         async with client.post(TOKEN_URL, headers=HEADERS, allow_redirects=False,
                                data={"grant_type": "refresh_token", "refresh_token": refresh_token}) as response:
+            if response.status == 429:
+                raise ServiceUnavailable("rate_limited")
             if response.status != 200:
                 raise AuthorizationRequired("renewal_rejected")
             return await response.json()
@@ -61,6 +63,9 @@ class Session:
             await self.save({"renewal_pending": True})
             try:
                 reply = await exchange(previous)
+            except ServiceUnavailable:
+                await self.save(state)
+                raise
             except aiohttp.ClientConnectorError:
                 await self.save(state)
                 raise ServiceUnavailable("connection_failed") from None
