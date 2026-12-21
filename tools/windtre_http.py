@@ -241,6 +241,30 @@ def summarize(entries, details=False):
             "rinnovi_osservati": sum(e["tipo"] == "rinnovo" for e in events)}
 
 
+def energy_sso_shape(obj):
+    """Check internal consistency offline. Never navigate or expose any part of the link."""
+    data = obj.get("data")
+    if obj.get("status") != "OK" or obj.get("errorCodes") or not isinstance(data, dict):
+        return False
+    token, uid, redirect = (data.get(key) for key in ("token", "id", "redirectUrl"))
+    if not all(present(v) for v in (token, uid, redirect)):
+        return False
+    if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", uid):
+        return False
+    if not redirect.isascii() or any(ord(c) <= 32 or ord(c) == 127 for c in redirect):
+        return False
+    try:
+        url = urlsplit(redirect)
+        if (url.scheme != "https" or url.netloc != "my.windtrelucegas.it"
+                or url.path != "/ac/bollette.sso" or "#" in redirect):
+            return False
+        fields = parse_qs(url.query, strict_parsing=True, keep_blank_values=True,
+                          max_num_fields=3, errors="strict")
+    except ValueError:
+        return False
+    return fields == {"token": [token], "uuid": [uid], "source": ["web"]}
+
+
 def energy_shape(content):
     """Only allowlisted field names. Never print values, URLs or dynamic keys."""
     if not content.get("text"):
@@ -249,7 +273,7 @@ def energy_shape(content):
     if not obj:
         return {"formato": "non_classificabile"}
     allowed = ("data", "body", "result", "url", "redirectUrl", "redirectUri",
-               "link", "token", "mToken", "expires_in", "status", "error")
+               "link", "token", "id", "mToken", "expires_in", "status", "error")
     paths = []
     def visit(value, prefix, depth):
         if depth > 3 or not isinstance(value, dict):
@@ -259,7 +283,7 @@ def energy_shape(content):
                 paths.append(prefix + key)
                 visit(value[key], prefix + key + ".", depth + 1)
     visit(obj, "", 0)
-    return {"formato": "json", "campi": paths}
+    return {"formato": "json", "campi": paths, "sso_coerente": energy_sso_shape(obj)}
 
 
 def renewal_summary(entries):
@@ -308,6 +332,7 @@ def renewal_summary(entries):
             "rotazione_osservata": any(s.get("rotazione") == "cambiato"
                                        and s.get("esito") == "access_token_restituito" for s in stages),
             "risposta_bollette_json": any(s.get("formato") == "json" for s in stages),
+            "sso_osservato": any(s.get("sso_coerente") and s["http"] == 200 for s in stages),
             "rinnovo_energia": "non_dimostrato"}
 
 

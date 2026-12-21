@@ -26,3 +26,22 @@ class RenewalTest(TestCase):
         self.assertEqual(energy_shape({"size": 370}), {"formato": "corpo_assente"})
         self.assertFalse(renewal_summary([{}, None, {"request": {}, "response": {}}])["rotazione_osservata"])
         self.assertEqual(energy_shape({"text": "private"}), {"formato": "non_classificabile"})
+
+    def test_sso_does_not_prove_renewal(self):
+        uid = "00000000-0000-4000-8000-000000000001"
+        url = "https://my.windtrelucegas.it/ac/bollette.sso?token=private&uuid=" + uid + "&source=web"
+
+        def check(link):
+            body = {"status": "OK", "errorCodes": [], "data": {
+                "token": "private", "id": uid, "redirectUrl": link}}
+            result = energy_shape({"text": json.dumps(body)})
+            for secret in ("private", uid, "https:"):
+                self.assertNotIn(secret, json.dumps(result))
+            return result["sso_coerente"]
+
+        self.assertTrue(check(url))
+        for bad in (url.replace("https:", "http:"), url.replace(".it/", ".it.invalid/"),
+                    url.replace("private", "other"), url.replace(uid, "other"),
+                    url + "&source=web", url + "#fragment", url.replace("web", "app"),
+                    url.replace("bollette.sso", "other"), url.replace("my.", "user@my.")):
+            self.assertFalse(check(bad))
