@@ -46,12 +46,13 @@ async def async_setup_entry(hass, entry):
 
     async def get_statement(call):
         try:
-            return statement(coordinator.db, call.data["property_id"])
+            return statement(coordinator.db, call.data["property_id"], call.data.get("month"))
         except ValueError as exc:
             raise HomeAssistantError(str(exc)) from exc
 
     async_register_admin_service(hass, DOMAIN, "get_statement", get_statement,
-        schema=vol.Schema({vol.Required("property_id"): str}), supports_response=SupportsResponse.ONLY)
+        schema=vol.Schema({vol.Required("property_id"): str,
+                           vol.Optional("month"): vol.Match(r"^\d{4}-(0[1-9]|1[0-2])$")}), supports_response=SupportsResponse.ONLY)
 
     async def review_bill(call):
         try:
@@ -161,7 +162,7 @@ async def async_remove_entry(hass, entry):
         prefix = "utility_bills." + entry.entry_id
         ledger = await Store(hass, 1, prefix, private=True).async_load() or {}
         for sid in set(ledger.get("sources", {})) | {"aqp_native"}:
-            if re.fullmatch(r"aqp_native(?:_[a-f0-9]{32})?|edison_[a-f0-9]{32}|windtre_native", sid):
+            if re.fullmatch(r"aqp_native(?:_[a-f0-9]{32})?|edison_[a-f0-9]{32}|windtre_native(?:_[a-f0-9]{32})?", sid):
                 await Store(hass, 1, prefix + "." + sid, private=True).async_remove()
             issue = "auth_" + hashlib.sha256(f"{entry.entry_id}:{sid}".encode()).hexdigest()
             ir.async_delete_issue(hass, DOMAIN, issue)

@@ -1,4 +1,4 @@
-# Configurare Utility Bills 0.5.3
+# Configurare Utility Bills 1.0 RC1
 
 ## Impostazioni in cinque sezioni
 
@@ -6,7 +6,7 @@ Al primo avvio puoi indicare un immobile. In **Configura** trovi le seguenti sez
 
 - **Immobili** gestisce case e appartamenti. Dopo aver aggiunto un immobile puoi collegare una fonte oppure associare un contratto.
 - **Forniture e quote** serve per le utenze via email e le ripartizioni. Con un solo immobile attivo le nuove forniture sono inizialmente a suo carico senza rimborso. Per configurare un rimborso modifica la fornitura. Per più immobili indica il soggetto che rimborsa e seleziona chi sostiene la spesa residua. Per quote personalizzate usa le regole della scheda.
-- **Connessioni** permette di scegliere Edison, MyAQP o email. Per Edison seleziona i contratti rilevati dal portale. Per MyAQP registra il numero di contratto e poi collega la sessione. Controlla il primo esito nella scheda Bollette.
+- **Connessioni** permette di scegliere WINDTRE, Edison, MyAQP o email. Per Edison seleziona i contratti rilevati dal portale. Per MyAQP registra il numero di contratto e poi collega la sessione. Controlla il primo esito nella scheda Bollette.
 - **Archivio e Google Drive** mostra il collegamento facoltativo. Le destinazioni si scelgono dalla scheda Bollette.
 - **Impostazioni avanzate** raccoglie diagnostica, vecchi connettori e profilo entità. Prima di applicare il profilo essenziale a un registro esistente controlla i riferimenti in plance e automazioni. Disattiva il profilo e conferma per riabilitare le entità gestite dall'integrazione.
 
@@ -16,7 +16,7 @@ La scheda nasconde l'inserimento manuale salvo abilitazione esplicita di `allow_
 
 1. Installa questa versione da HACS come repository personalizzato di tipo **Integrazione**, oppure copia la cartella `custom_components/utility_bills` del ramo desiderato nella directory `custom_components` di Home Assistant. Riavvia Home Assistant. Per un aggiornamento, effettua prima un backup che comprenda la configurazione e gli originali.
 2. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Utility Bills** e crea il registro locale. Se avevi già la 0.3.3, Home Assistant apre il registro esistente.
-3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=0.5.3`. La voce Risorse può richiedere la modalità avanzata del profilo.
+3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=1.0 RC1`. La voce Risorse può richiedere la modalità avanzata del profilo.
 4. Aggiungi alla plancia una scheda manuale. Un amministratore può gestire il registro e scaricare i PDF originali.
 
 ```yaml
@@ -39,12 +39,24 @@ Per l'acqua condominiale crea **una sola fornitura**. Dalla scheda scegli **Ripa
 
 Sono disponibili parti uguali, percentuali e millesimi. Se gestisci soltanto 350 millesimi di un condominio, inserisci le quote degli appartamenti e attiva **Attribuisci il residuo a unità esterne**. Il totale globale comprende il documento intero e la scheda mostra anche la quota degli immobili gestiti. Una bolletta che attraversa due decorrenze resta in verifica finché scegli il suo riparto. Per correggere una singola fattura in verifica, apri **Riparto della bolletta**. Le regole di fornitura successive si applicano ai nuovi inserimenti.
 
+## WINDTRE e secondo profilo
+
+In **Configura → Connessioni → WINDTRE Luce e Gas · HTTP** segui le indicazioni sui campi riservati. Con un profilo già presente scegli **Aggiungi profilo** e assegna un nome riconoscibile. Accedi con il secondo account nel browser e compila il modulo in Home Assistant. Conserva token e autorizzazioni fuori da chat, schermate e log. Il rinnovo OAuth è sperimentale. La posta rimane indipendente.
+
+Dopo il collegamento seleziona le forniture rilevate. Un POD o PDR associato a un altro profilo viene escluso. Per ciascuna nuova fornitura scegli l’immobile e poi controlla **Forniture e quote** per eventuali rimborsi. Per aggiornare l’accesso seleziona il profilo esistente. Per sospendere o scollegare un profilo usa **Gestisci collegamenti**. Lo storico resta disponibile.
+
+## Resoconto e stime
+
+Seleziona un immobile e apri **Resoconto**. Filtra per mese di emissione o lascia tutti i mesi. Sono incluse le quote approvate ancora da rimborsare. WhatsApp apre solo il testo. Su dispositivi compatibili **Prepara PDF** rende disponibile la condivisione manuale dei documenti. Verifica gli allegati prima di condividerli. Per Drive scegli il criterio di rimborso dell’immobile. Solo i documenti abilitati vengono spostati dopo il saldo completo.
+
+Per le proiezioni un amministratore associa tramite WebSocket `utility_bills/forecast_meter` i campi `supply` e `entity` al sensore mensile della scheda (kWh o Smc, azzeramento a inizio mese). Una stringa vuota per entity rimuove il collegamento. Il primo mese è provvisorio. La proiezione usa il ritmo medio dopo sette giorni, fino a dodici mesi di storico e una regressione lineare con almeno tre mesi comparabili. Se i coefficienti non sono plausibili usa la media lorda. Dal mese successivo conserva una previsione dal giorno 15 per confrontarla con la bolletta approvata. Conserva fino a 24 previsioni.
+
 ## Inserimento e controllo automatico
 
 - **Nuova fattura** permette di scegliere una fornitura già configurata o compilare i campi. Inserisci l'importo del documento e, se diverso, quello da pagare al fornitore. Il PDF è facoltativo. Puoi allegarlo in seguito dalla fattura. Un layout AQP riconosciuto precompila i dati.
 - **Cartella di ingresso PDF** si attiva nelle opzioni. Copia i file completati nella directory indicata, sotto `utility_bills_inbox/<entry_id>/`. Per trasferimenti da un altro processo, scrivi prima un file temporaneo e rinominalo con estensione `.pdf` a copia terminata.
 - **Sorgente email** permette di aggiungere caselle IMAP indipendenti. Scegli una cartella dedicata alle fatture e la data di inizio. Su Gmail puoi usare un'etichetta come `Bollette`, la verifica in due passaggi e una password per le app. Il lettore WindTre usa il riepilogo Luce/Gas del messaggio e conserva il PDF. AQP può essere letto direttamente dal PDF.
-- Il controllo viene eseguito ogni 15 minuti. **Controlla ora** avvia una sincronizzazione. **Riprova errori** rimette in coda i documenti da esaminare. Se un PDF ha un formato sconosciuto o dati discordanti, puoi scaricarlo e completare la registrazione da **Documenti da verificare**. La stessa bolletta identificata da più fonti conserva un'unica voce e la provenienza.
+- La casella email viene controllata ogni 15 minuti. I portali nativi controllano le bollette ogni 24 ore dal tentativo precedente. Per MyAQP la manutenzione facoltativa della sessione rimane separata. **Controlla ora** avvia una sincronizzazione. **Riprova errori** rimette in coda i documenti da esaminare. Se un PDF ha un formato sconosciuto o dati discordanti, puoi scaricarlo e completare la registrazione da **Documenti da verificare**. La stessa bolletta identificata da più fonti conserva un'unica voce e la provenienza.
 
 In **Da verificare** controlla importo, periodo e riparto, poi premi **Approva**. Da quel momento la spesa entra nei conteggi globali e per appartamento. **Pagamento al fornitore** registra il totale effettivamente versato. **Registra rimborso** registra quanto ricevuto per l'appartamento selezionato. Un pagamento parziale lascia aperto il saldo. Per ridurre un importo registrato inserisci una nota. Una ricevuta già archiviata può essere riaperta dalla vista Archiviate.
 
@@ -103,7 +115,7 @@ Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-b
 | utility-supply-card | Ultima fattura, confronto in euro con la precedente, PDF e storico. |
 | utility-property-card | Spese e rimborsi. Usa `details: false` se il registro è già nella vista. |
 | utility-statistics-card | Seleziona anno, mese, grafico e raggruppamento. La competenza ripartisce per giorni inclusivi, con arrotondamento cumulativo. Se manca il periodo usa l'emissione. I consumi sono dell'intera fornitura. I prezzi medi dividono la spesa selezionata per i consumi documentati. |
-| utility-estimate-card | Associa un sensore di prelievo mensile, azzerato a inizio mese. Il costo medio delle ultime 12 fatture disponibili include spese fisse. La stima riguarda solo i consumi misurati. |
+| utility-estimate-card | Associa un sensore di prelievo mensile, azzerato a inizio mese. Il costo medio delle ultime 12 fatture disponibili include spese fisse. Senza associazione al registro la stima riguarda solo i consumi misurati. |
 | utility-connections-card | Stato e aggiornamento per singola fonte. |
 
-In Configura → Collegamenti → Gestisci collegamenti puoi sospendere o ricollegare una fonte. In MyAQP puoi aggiungere un altro account dopo aver configurato il primo. Ogni fornitura può appartenere a un solo account MyAQP nativo. Le sessioni restano separate. Un avviso in Riparazioni segnala quando occorre rientrare nel portale. Non inserire mai credenziali nella plancia.
+In Configura → Connessioni → Gestisci collegamenti puoi sospendere o ricollegare una fonte. In MyAQP puoi aggiungere un altro account dopo aver configurato il primo. Ogni fornitura può appartenere a un solo account MyAQP nativo. Le sessioni restano separate. Un avviso in Riparazioni segnala quando occorre rientrare nel portale. Non inserire mai credenziali nella plancia.

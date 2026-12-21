@@ -86,7 +86,7 @@ function portions(r,period){
 const types={
   supply:['Fornitura','file-document-outline'],property:['Immobile','home-outline'],
   statistics:['Statistiche','chart-bar'],estimate:['Stima della spesa','calculator-variant-outline'],
-  connections:['Collegamenti','connection']
+  deadlines:['Prossime scadenze','calendar-clock'],connections:['Collegamenti','connection']
 };
 class View extends HTMLElement{
   constructor(){
@@ -233,6 +233,7 @@ class View extends HTMLElement{
     return `<strong>${money(this.cost(r))}</strong><small>${date(r.period_start)} – ${date(r.period_end)}</small>
     ${row('Emissione',date(r.issued))}${row('Scadenza',date(r.due))}
     ${row('Consumo fornitura',valid(r)?fmt(r.consumption,3)+' '+r.consumption_unit:'Non disponibile')}
+    ${valid(r)&&+r.consumption>0&&!r.usage_adjustment?row('Costo medio lordo',fmt(r.amount_cents/100/r.consumption,4)+' €/'+r.consumption_unit):''}
     ${r.usage_estimated?'<small>Il volume comprende una lettura stimata.</small>':''}
     ${r.usage_adjustment?'<small>'+adjustment+'</small>':''}
     ${this.c.property_id?row('Totale fattura',money(r.amount_cents)):(r.share_cents!==r.amount_cents?row('Quota rimborsabile',money(r.share_cents)):'')}
@@ -251,6 +252,16 @@ class View extends HTMLElement{
     ${t.review_count?row('Da verificare',t.review_count):''}
     ${this.c.details===false?'':button('history',this.open?'Chiudi':'Bollette e resoconto',this.open)}`;
   }
+  deadlines(){
+    const today=new Date().toLocaleDateString('sv-SE',{timeZone:this.h.config?.time_zone});
+    const pending=this.rows.filter(r=>r.due&&r.supplier_state!=='paid'&&!r.archived);
+    const upcoming=pending.filter(r=>r.due>=today).sort((a,b)=>a.due.localeCompare(b.due));
+    const previous=pending.length-upcoming.length;
+    return (upcoming.slice(0,5).map(r=>row(date(r.due)+' · '+title(r),money(r.amount_cents))).join('')||
+      '<small>Nessuna scadenza futura registrata.</small>')+
+      (previous?row('Scadenze passate da verificare',previous):'')+
+      '<small>Importi originali. Se manca la conferma di pagamento, verifica sul portale.</small>';
+  }
   connections(){
     const sources=this.d.sources.filter(s=>['portal','imap','aqp_http'].includes(s.kind||'imap'));
     const status={ok:'Aggiornato',auth_required:'Accesso richiesto',error:'Errore',not_checked:'Da verificare',paused:'In pausa'};
@@ -260,7 +271,7 @@ class View extends HTMLElement{
       const checked=last?new Date(last).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
       const limited=s.provider==='windtre'&&state==='error'&&s.health?.sync_reason==='rate_limited';
       const name=s.name==='Primary mailbox'?'Email · Principale':s.name==='MyAQP HTTP'?'Acquedotto Pugliese':s.name;
-      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(limited?'Limite richieste':status[state]||'Da verificare')}${checked?' · '+(state==='ok'?'':'Ultimo successo ')+escape(checked):''}</small></div>
+      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(limited?'Limite richieste':s.health?.session_state==='error'?'Controllo sessione fallito':status[state]||'Da verificare')}${checked?' · '+(state==='ok'?'':'Ultimo successo ')+escape(checked):''}</small>${s.health?.last_scan?.pdf_missing?'<small>PDF in attesa · '+escape(s.health.last_scan.pdf_missing)+'</small>':''}</div>
       ${s.active&&!limited&&state!=='auth_required'?button('sync:'+s.id,'Aggiorna'):''}</div>`;
     }).join('')+'<div class="tools"><a href="/config/integrations/integration/utility_bills">Gestisci accessi</a></div>';
   }
@@ -268,6 +279,20 @@ class View extends HTMLElement{
     const s=this.d.supplies.find(x=>x.id===this.c.supply_id);
     if(!s)return 'Seleziona una fornitura nell’editor.';
     const meter=this.h.states?.[this.c.meter],unit=meter?.attributes?.unit_of_measurement;
+    const f=this.d.forecasts?.[s.id];
+    if(f&&f.meter===this.c.meter&&f.unit===unit){
+      const last=f.checks.at(-1),checks=f.checks;
+      return (f.cents==null?'<small>Previsione dopo sette giorni completi</small>':
+        `<strong>${money(f.cents)}</strong><small>Fine mese · ${f.partial?'copertura parziale, stima provvisoria':'proiezione lineare'}</small>`)+
+        row('Prelievo del mese',fmt(f.volume,2)+' '+unit)+
+        (f.projected==null?'':row('Proiezione',fmt(f.projected)+' '+unit))+
+        row('Costo medio · '+f.count+' mesi',fmt(f.average/100,4)+' €/'+unit)+
+        (f.rate==null?'<small>Quote comprese nella media</small>':row('Fisso mensile stimato',money(f.fixed))+
+          row('Variabile stimata',fmt(f.rate/100,4)+' €/'+unit)+'<small>Quote stimate dai consumi storici, tariffe effettive da verificare.</small>')+
+        (last?row(last.month+' · previsione / effettivo',money(last.forecast)+' / '+money(last.actual))+
+          row('Errore medio assoluto · '+checks.length+' mesi',money(sum(checks,t=>Math.abs(t.actual-t.forecast))/checks.length)):
+          '<small>Confronto disponibile dopo la prima bolletta con previsione salvata dal 15 del mese.</small>');
+    }
     const rows=this.rows.filter(r=>!r.usage_adjustment).slice(0,12);
     if(!rows.length||!rows.every(r=>valid(r)&&r.consumption_unit===unit)||!(+meter?.state>=0)||!Number.isFinite(+meter?.state))
       return 'Servono un contatore mensile e consumi fatturati nella stessa unità.';
@@ -377,4 +402,36 @@ for(const [kind,[name]] of Object.entries(types)){
     static getStubConfig(){return {};}
   });
   window.customCards.push({type:tag,name:'Utility Bills · '+name,preview:true,description:name+' · Utility Bills'});
+}
+
+// Only mount one property at a time. Never reuse an open invoice or report across homes.
+if(!customElements.get('utility-homes-card')){
+  customElements.define('utility-homes-card',class extends HTMLElement{
+    constructor(){super();this.attachShadow({mode:'open'});this.childrenCards=[];}
+    setConfig(config){
+      if(!config.homes?.length)throw Error('Indica gli immobili');
+      this.homes=config.homes;
+      this.select(0);
+    }
+    getCardSize(){return 15;}
+    set hass(h){this.h=h;for(const child of this.childrenCards)child.hass=h;}
+    select(index){
+      const home=this.homes[index];
+      const root=this.shadowRoot;
+      root.innerHTML='<style>'+css+' .layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}nav,utility-bills-card{grid-column:1/-1}nav{display:flex;flex-wrap:wrap;gap:8px}button[aria-pressed=true]{color:var(--text-primary-color,#fff);background:var(--primary-color)}</style><div class="layout"><nav></nav></div>';
+      this.homes.forEach((v,i)=>{
+        const btn=document.createElement('button');
+        btn.textContent=v.name;btn.setAttribute('aria-pressed',String(index===i));
+        btn.onclick=()=>{if(index!==i)this.select(i);};
+        root.querySelector('nav').append(btn);
+      });
+      this.childrenCards=home.cards.map(c=>{
+        const el=document.createElement(c.type.replace('custom:',''));
+        el.setConfig({...c,property_id:home.id});
+        if(this.h)el.hass=this.h;
+        root.querySelector('.layout').append(el);
+        return el;
+      });
+    }
+  });
 }

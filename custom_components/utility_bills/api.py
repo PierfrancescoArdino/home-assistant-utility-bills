@@ -1,5 +1,8 @@
 """Admin-only WebSocket API. The frontend module is public code, never invoice data."""
 import base64
+from copy import deepcopy
+from homeassistant.util import dt as dt_util
+from .forecast import forecasts
 import binascii
 import hashlib
 from io import BytesIO
@@ -79,6 +82,8 @@ async def ws_list(hass,connection,msg):
         async with c.lock:
             result=query(c.db,**{k:msg[k] for k in ('status','supply','year','search','property_id','offset','limit')})
             enrich_list(c.db, result, msg["property_id"])
+            if not msg["property_id"]:
+                result["forecasts"] = forecasts(c.db, hass, dt_util.now())
             result["candidates"] = list(c.db.get("candidates", {}))
             result["drive_routes"] = c.db.get("drive_routes", {})
             result["contacts"] = c.db.get("property_contacts", {})
@@ -330,6 +335,37 @@ async def ws_aqp_check(hass, connection, msg):
     connection.send_result(msg["id"], counts)
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "utility_bills/forecast_meter",
+    vol.Required("supply"): str,
+    vol.Required("entity"): str,
+})
+@websocket_api.async_response
+async def ws_forecast_meter(hass, connection, msg):
+    try:
+        c = _coordinator(hass)
+        sid, entity = msg["supply"], msg["entity"]
+        async with c.lock:
+            updated = deepcopy(c.db)
+            meters = updated.setdefault("forecast_meters", {})
+            if entity:
+                unit = {"electricity": "kWh", "gas": "Smc"}.get(updated["supplies"][sid]["utility"])
+                state = hass.states.get(entity)
+                if (not unit or not entity.startswith("sensor.") or not state
+                        or state.attributes.get("unit_of_measurement") != unit):
+                    raise ValueError("Invalid monthly meter")
+                if meters.get(sid, {}).get("entity") != entity:
+                    meters[sid] = dict(entity=entity, unit=unit, samples={},
+                                       partial_until=dt_util.now().strftime("%Y-%m"))
+            else:
+                meters.pop(sid, None)
+            await c.commit(updated)
+        connection.send_result(msg["id"], {"enabled": bool(entity)})
+    except (ValueError, KeyError) as exc:
+        _fail(connection, msg, exc)
+
+
 def register(hass):
-    for handler in (ws_aqp_check,ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
+    for handler in (ws_forecast_meter,ws_aqp_check,ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
         websocket_api.async_register_command(hass,handler)

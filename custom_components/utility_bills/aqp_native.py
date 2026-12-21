@@ -66,30 +66,31 @@ def known_invoice_dates(rows):
     return result
 
 
+async def authorize(secret):
+    session = aiohttp.ClientSession(
+        cookie_jar=aiohttp.DummyCookieJar(), trust_env=False,
+        headers={"Cookie": "sid=" + secret["session"], "CSRF-Token": secret["csrf"],
+                 "Origin": HOME[:-1], "Referer": HOME},
+        timeout=aiohttp.ClientTimeout(total=25))
+    try:
+        remaining = await _session_remaining(session)
+        if secret["maintain"] and remaining <= SESSION_RENEW_THRESHOLD:
+            renewed = await _session_remaining(session, renew=True)
+            confirmed = await _session_remaining(session)
+            if min(renewed, confirmed) <= SESSION_RENEW_THRESHOLD:
+                raise RuntimeError("Unconfirmed MyAQP renewal")
+            remaining = confirmed
+        return DelegatedSession(session, SOURCE, time.time() + remaining)
+    except BaseException:
+        await session.close()
+        raise
+
+
 def client(secret, selected=(), *, issued_since=None, known_issued=None):
     schema = BillingSchema(secret["accounts"], secret["classes"],
                            issued_since=issued_since, known_issued=known_issued)
 
-    async def authorize():
-        session = aiohttp.ClientSession(
-            cookie_jar=aiohttp.DummyCookieJar(), trust_env=False,
-            headers={"Cookie": "sid=" + secret["session"], "CSRF-Token": secret["csrf"],
-                     "Origin": HOME[:-1], "Referer": HOME},
-            timeout=aiohttp.ClientTimeout(total=25))
-        try:
-            remaining = await _session_remaining(session)
-            if secret["maintain"] and remaining <= SESSION_RENEW_THRESHOLD:
-                renewed = await _session_remaining(session, renew=True)
-                confirmed = await _session_remaining(session)
-                if min(renewed, confirmed) <= SESSION_RENEW_THRESHOLD:
-                    raise RuntimeError("Unconfirmed MyAQP renewal")
-                remaining = confirmed
-            return DelegatedSession(session, SOURCE, time.time() + remaining)
-        except BaseException:
-            await session.close()
-            raise
-
-    return MyAQP(Access(authorize), schema, selected)
+    return MyAQP(Access(lambda: authorize(secret)), schema, selected)
 
 
 async def discover(secret):

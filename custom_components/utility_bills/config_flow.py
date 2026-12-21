@@ -1,4 +1,6 @@
 from datetime import date
+from uuid import uuid4
+from .providers import is_windtre
 from decimal import Decimal
 import voluptuous as vol
 from homeassistant import config_entries
@@ -140,7 +142,35 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(step_id="connections", menu_options=opts,
             description_placeholders={"status": "\n".join(lines) or "—"})
 
+    async def async_step_windtre_account(self, user_input=None):
+        profiles = {k: v["name"] for k, v in self.coordinator.db["sources"].items() if is_windtre(k)}
+        errors = {}
+        if user_input:
+            pick = user_input["profile"]
+            if pick in profiles:
+                self._wind_sid = pick
+                return await self.async_step_windtre_energy()
+            label = user_input.get("name", "").strip()
+            if pick == "new" and label and label.casefold() not in {v.casefold() for v in profiles.values()}:
+                self._wind_sid = "windtre_native_" + uuid4().hex
+                self._wind_name = label
+                return await self.async_step_windtre_energy()
+            errors["name"] = "windtre_name"
+        options = [dict(value="new", label="Aggiungi profilo" if self._it else "Add profile")]
+        options.extend(dict(value=k, label=v) for k, v in profiles.items())
+        return self.async_show_form(step_id="windtre_account", errors=errors, data_schema=vol.Schema({
+            vol.Required("profile", default="new"): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=options)),
+            vol.Optional("name"): vol.All(str, vol.Length(max=60))}))
+
     async def async_step_windtre_energy(self, user_input=None):
+        sources = self.coordinator.db["sources"]
+        if not getattr(self, "_wind_sid", None):
+            if any(is_windtre(k) for k in sources):
+                return await self.async_step_windtre_account()
+            self._wind_sid = "windtre_native"
+        self._wind_name = sources.get(self._wind_sid, {}).get("name",
+            getattr(self, "_wind_name", "WINDTRE Luce e Gas"))
         from . import windtre_portal as wind
         errors = {}
         self._wind_token = self._wind_auth = self._wind_refresh = None
@@ -164,7 +194,15 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
                 if not pairs:
                     return self.async_abort(reason="windtre_no_supply")
                 self._wind_token, self._wind_auth, self._wind_refresh = token, authorization, grant
-                self._wind_choices = {str(i): pair for i, pair in enumerate(pairs)}
+                points = wind.local_points(self.coordinator.db)
+                busy = {points.get(i) for k, v in sources.items() if is_windtre(k) and k != self._wind_sid
+                        for i in v.get("selected", [])}
+                previous = sources.get(self._wind_sid, {}).get("selected", [])
+                if previous and not any(points.get(i) in pairs for i in previous):
+                    return self.async_abort(reason="windtre_conflict")
+                self._wind_choices = {str(i): pair for i, pair in enumerate(pairs) if pair not in busy}
+                if not self._wind_choices:
+                    return self.async_abort(reason="windtre_conflict")
                 return await self.async_step_windtre_select()
         hidden = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
         return self.async_show_form(step_id="windtre_energy", errors=errors,
@@ -178,10 +216,10 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         return label + " · " + ("POD" if kind == "electricity" else "PDR") + " …" + point[-6:]
 
     async def async_step_windtre_select(self, user_input=None):
-        from .windtre_portal import SID, local_points
+        from .windtre_portal import local_points
         db = self.coordinator.db
         local = {pair: sid for sid, pair in local_points(db).items()}
-        previous = db["sources"].get(SID, {}).get("selected", [])
+        previous = db["sources"].get(self._wind_sid, {}).get("selected", [])
         errors = {}
         if user_input is not None:
             keys = user_input["selected"]
@@ -224,7 +262,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         try:
             await self.coordinator.configure_windtre(
                 self._wind_token, self._wind_pairs, self._wind_maps, authorization=self._wind_auth,
-                refresh_token=self._wind_refresh)
+                refresh_token=self._wind_refresh, sid=self._wind_sid, name=self._wind_name)
         except (ValueError, KeyError):
             return self.async_abort(reason="windtre_conflict")
         finally:
@@ -233,7 +271,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_windtre_disconnect(self, user_input=None):
         if user_input and user_input.get("confirm"):
-            await self.coordinator.configure_windtre(None)
+            await self.coordinator.configure_windtre(None, sid=self._managed)
             return self.async_create_entry(title="", data=dict(self.config_entry.options))
         return self.async_show_form(step_id="windtre_disconnect", data_schema=vol.Schema({
             vol.Required("confirm", default=False): bool}))
@@ -277,7 +315,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     def _manageable(self):
         from .providers import is_native
         return {k: v for k, v in self.coordinator.db["sources"].items()
-                if v.get("kind", "imap") == "imap" or is_native(k) or k == "windtre_native" or
+                if v.get("kind", "imap") == "imap" or is_native(k) or is_windtre(k) or
                 (v.get("provider") == "edison" and "selected" in v)}
 
     async def async_step_manage_connection(self, user_input=None):
@@ -300,7 +338,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         if not source:
             return await self.async_step_manage_connection()
         options = ["edit_connection", "toggle_connection"]
-        if sid == "windtre_native":
+        if is_windtre(sid):
+            self._wind_sid = sid
             options.append("windtre_disconnect")
         if source.get("provider") == "aqp" and source.get("kind") == "portal":
             self._aqp_sid = sid
@@ -313,7 +352,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     async def async_step_edit_connection(self, user_input=None):
         sid = self._managed
         source = self._manageable()[sid]
-        if sid == "windtre_native":
+        if is_windtre(sid):
+            self._wind_sid = sid
             return await self.async_step_windtre_energy()
         if source.get("kind", "imap") == "imap":
             self._source_id = sid

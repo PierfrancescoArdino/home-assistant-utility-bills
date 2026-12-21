@@ -176,12 +176,12 @@ class Windtre:
         return attachment(billing.unpack(status, data), max_bytes)
 
 
-async def sync(coordinator, source, secret, today, stats):
+async def sync(coordinator, source, secret, today, stats, *, sid=SID):
     points = local_points(coordinator.db)
     selected = [points.get(sid) for sid in source["selected"]]
     if not selected or None in selected or [list(p) for p in selected] != secret["points"]:
         raise billing.BillingError("selection_changed")
-    seen = get_seen(coordinator.db, SID)
+    seen = get_seen(coordinator.db, sid)
     async with transport(secret["token"], secret["authorization"]) as (post, get):
         client = Windtre(post, get, selected, today, existing(coordinator.db))
         async for uid, record, pdf in portals.pull(client, seen, isolate_invalid=True, stats=stats):
@@ -190,6 +190,6 @@ async def sync(coordinator, source, secret, today, stats):
                 continue
             if find_supply(coordinator.db["supplies"], record) not in source["selected"]:
                 raise billing.BillingError("selection_changed")
-            await coordinator._receive(SID, source, uid, record, pdf)
+            await coordinator._receive(sid, source, uid, record, pdf)
     if stats.get("validation_errors"):
         raise billing.BillingError("document_mismatch")

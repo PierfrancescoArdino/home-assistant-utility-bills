@@ -46,6 +46,66 @@ class Lifecycle(IsolatedAsyncioTestCase):
                     source_health={self.sid: dict(state="ok", last_success="previous")},
                     invoices={"old": {"document": "saved.pdf"}}, seen=[self.sid + ":old"])
 
+    async def test_daily_multi_profile_and_guard(self):
+        import uuid
+        providers = importlib.import_module("_aqp_coordinator.providers")
+        wind = importlib.import_module("_aqp_coordinator.windtre_portal")
+        c = self.c
+        original = "windtre_native"
+        second = original + "_" + uuid.uuid4().hex
+        self.assertTrue(providers.is_windtre(second))
+        self.assertFalse(providers.is_windtre(original + "_invalid"))
+        c.db["sources"][original] = dict(kind="portal", provider="windtre", selected=["one"])
+        store = AsyncMock()
+        c.windtre_store = Mock(return_value=store)
+        with patch.object(wind, "link_points", return_value=["one"]):
+            with self.assertRaises(ValueError):
+                await c.configure_windtre("sample", sid=second)
+        c.windtre_store.assert_called_once_with(second)
+        store.async_save.assert_not_awaited()
+        self.assertNotIn(second, c.db["sources"])
+        for sid, provider in [(second,"windtre"), ("edison_1","edison"), ("aqp_native","aqp")]:
+            source = dict(kind="portal", provider=provider, selected=["one"])
+            c.db["source_health"][sid] = dict(state="ok", last_attempt=datetime.now(timezone.utc).isoformat())
+            self.assertFalse(c._due(sid, source))
+        self.assertTrue(c._due("mail", dict(kind="imap", provider="windtre")))
+
+    async def test_maintenance_does_not_scan(self):
+        native = importlib.import_module("_aqp_coordinator.aqp_native")
+        c = self.c
+        c.db["source_health"]["aqp_native"] = dict(last_attempt="unchanged")
+        store = AsyncMock()
+        c.aqp_native_store = Mock(return_value=store)
+        c.commit = AsyncMock()
+        grant = AsyncMock()
+        with patch.object(native, "authorize", return_value=grant) as open_session:
+            store.async_load.return_value = {"maintain": False}
+            await c._maintain_aqp("aqp_native")
+            open_session.assert_not_awaited()
+            store.async_load.return_value = {"maintain": True}
+            await c._maintain_aqp("aqp_native")
+            grant.session.close.assert_awaited_once()
+            self.assertEqual(c.commit.call_args.args[0]["source_health"]["aqp_native"]["last_attempt"], "unchanged")
+
+    def test_forecast_snapshot(self):
+        f = importlib.import_module("_aqp_coordinator.forecast")
+        db = dict(forecast_meters={"s":dict(entity="sensor.test", unit="kWh", partial_until="2026-03", samples={})},
+                  supplies={"s":dict(active=True)}, invoices={})
+        for i, days in enumerate([31,28,31,30],1):
+            db["invoices"][i] = dict(status="approved", supply_id="s", consumption=i*10,
+                consumption_unit="kWh", amount_cents=1000+i*200, period_start=f"2026-0{i}-01",
+                period_end=f"2026-0{i}-{days}")
+        h = Mock()
+        meter = h.states.get.return_value
+        meter.attributes = dict(unit_of_measurement="kWh")
+        meter.state = "20"
+        now = datetime(2026,4,16)
+        data = f.forecasts(db,h,now,capture=True)["s"]
+        self.assertEqual((data["fixed"],data["rate"],data["snapshot"]), (1000,20,1800))
+        meter.state = "30"
+        self.assertEqual(f.forecasts(db,h,now,capture=True)["s"]["snapshot"],1800)
+        self.assertEqual(f.forecasts(db,h,datetime(2026,5,3))["s"]["checks"][0]["actual"],1800)
+
     async def test_daily_windtre_and_explicit_sync(self):
         from datetime import timedelta
         c = self.c

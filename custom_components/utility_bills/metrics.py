@@ -31,14 +31,17 @@ def balance(row, pid):
     return max(0, scoped["share_cents"] - scoped["reimbursed_cents"])
 
 
-def statement(db, pid):
+def statement(db, pid, month=None):
     if pid not in db["properties"]:
         raise ValueError("Unknown property")
     items = []
     for row in sorted(db["invoices"].values(), key=lambda r: (r["issued"], r["key"])):
+        if month and row["issued"][:7] != month:
+            continue
         amount = balance(row, pid)
         if amount:
-            items.append({"utility": row["utility"], "provider": row["provider"],
+            items.append({"key": row["key"], "number": row.get("number", ""), "issued": row["issued"],
+                          "has_pdf": bool(row.get("document")), "utility": row["utility"], "provider": row["provider"],
                           "period_start": row["period_start"], "period_end": row["period_end"],
                           "outstanding_cents": amount})
     total = sum(item["outstanding_cents"] for item in items)
@@ -46,7 +49,7 @@ def statement(db, pid):
         return f"{cents // 100},{cents % 100:02d} €"
     name = db["properties"][pid]["name"]
     labels = {"electricity":"Elettricità", "gas":"Gas", "water":"Acqua", "condominium":"Condominio"}
-    lines = [f"{name} · Resoconto bollette"]
+    lines = [f"{name} · Resoconto bollette" + (f" · {month}" if month else "")]
     for item in items:
         lines.append(f"{labels.get(item['utility'], item['utility'])} · {item['provider'].upper()} · "
                      f"{item['period_start']} – {item['period_end']} · {euros(item['outstanding_cents'])}")

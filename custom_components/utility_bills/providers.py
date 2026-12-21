@@ -1,5 +1,12 @@
 """Source adapters for the common ledger. Each scan owns its client and diagnostics."""
 import asyncio
+import re
+
+
+def is_windtre(sid):
+    return bool(re.fullmatch(r"windtre_native(?:_[a-f0-9]{32})?", sid))
+
+
 from dataclasses import dataclass
 
 from . import intake, portals
@@ -20,19 +27,19 @@ async def scan_windtre(self, sid, source):
     from .windtre_portal import sync, billing
     from .windtre_renewal import renew, oauth
     stats = {}
-    store = self.windtre_store()
+    store = self.windtre_store(sid)
     try:
         secret = await store.async_load()
         if not secret or not secret.get("authorization"):
             return Scan("auth_required", None, "", stats)
         async with asyncio.timeout(240):
             try:
-                await sync(self, source, secret, dt_util.now().date(), stats)
+                await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
             except billing.BillingError as exc:
                 if str(exc) != "authorization_required" or not secret.get("oauth"):
                     raise
                 secret = await renew(store, secret)
-                await sync(self, source, secret, dt_util.now().date(), stats)
+                await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
     except oauth.AuthorizationRequired:
         return Scan("auth_required", None, "", stats)
     except oauth.ServiceUnavailable as exc:
@@ -119,6 +126,11 @@ async def scan_portal(self, sid, source):
             if source.get("provider") == "edison":
                 from .edison_portal import sync_failure
                 sync_reason = sync_failure(client, exc)
+                if (isinstance(exc, portals.DocumentUnavailable) and exc.status == 404 and scan_stats
+                        and set(scan_stats.get("pdf_http_errors", {})) == {"404"}
+                        and not scan_stats.get("validation_errors")):
+                    scan_stats["pdf_missing"] = scan_stats["pdf_http_errors"]["404"]
+                    return Scan("ok", None, "", scan_stats, client.secret.get("last_renewal"))
             # Never log provider responses or signed URLs.
             state = "error"
     return Scan(state, auth_reason, sync_reason, scan_stats,
@@ -162,7 +174,7 @@ def adapter(sid, source):
     kind = source.get("kind", "imap")
     if kind == "portal":
         provider = source.get("provider")
-        if provider == "windtre" and sid == "windtre_native":
+        if provider == "windtre" and is_windtre(sid):
             return scan_windtre
         if provider == "aqp" and not is_native(sid):
             return scan_portal

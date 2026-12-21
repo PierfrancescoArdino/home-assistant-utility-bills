@@ -502,7 +502,7 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Apri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.\\n\\nRinnovo sperimentale. Usa solo un refresh token personale autorizzato per questa integrazione. Il rinnovo può invalidare la sessione del browser. Lascia vuoto per mantenere l’accesso manuale e rimuovere un eventuale rinnovo precedente.",
+        "description": "Apri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.\n\nRinnovo sperimentale. Usa solo un refresh token personale autorizzato per questa integrazione. Il rinnovo può invalidare la sessione del browser. Lascia vuoto per mantenere l’accesso manuale e rimuovere un eventuale rinnovo precedente.",
         "data": {
           "token": "mToken",
           "authorization": "Authorization · client energia (Basic)",
@@ -521,6 +521,14 @@
         "description": "{supply} · Il costo sarà attribuito interamente all’immobile senza rimborso. Puoi cambiare le quote in seguito.",
         "data": {
           "home": "Immobile"
+        }
+      },
+      "windtre_account": {
+        "title": "Profili WINDTRE",
+        "description": "Scegli un profilo per rinnovarlo oppure aggiungine uno con un nome distinto. Le forniture già collegate ad altri profili vengono escluse.",
+        "data": {
+          "profile": "Profilo",
+          "name": "Nome del nuovo profilo"
         }
       }
     },
@@ -553,7 +561,8 @@
       "windtre_session": "Il portale energia ha negato l’accesso. Controlla l’ultima richiesta riuscita.",
       "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken.",
       "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga.",
-      "windtre_refresh_format": "Formato del refresh token non valido."
+      "windtre_refresh_format": "Formato del refresh token non valido.",
+      "windtre_name": "Scegli un nome diverso e non vuoto."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",
@@ -564,7 +573,7 @@
       "aqp_checked": "**Esito della verifica locale**\n\n- PDF corrispondenti al registro · {matched}\n- Forniture senza PDF · {missing}\n- PDF da controllare · {review}\n\nIn caso di dubbi, apri lo storico e controlla contratto e importo sul PDF originale.",
       "edison_missing": "L’account è cambiato. Riapri la configurazione.",
       "windtre_no_supply": "WINDTRE non ha restituito forniture luce o gas attive.",
-      "windtre_conflict": "Verifica se il POD o PDR è già registrato come inattivo. Nessuna modifica salvata.",
+      "windtre_conflict": "Controlla il profilo scelto. Il POD o PDR potrebbe essere inattivo o già associato a un altro profilo. Nessuna modifica salvata.",
       "windtre_no_home": "Crea un immobile prima di associare nuove forniture."
     }
   },

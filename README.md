@@ -31,9 +31,11 @@ Each new invoice keeps the applied rule and amounts. A bill spanning an effectiv
 | Source | How it works |
 | --- | --- |
 | Manual | Select a supply or enter provider, type and invoice fields. A PDF is optional and can be attached later. Recognized PDFs prefill the form. |
-| PDF inbox | Enable the inbox in Configure. Copy a finished PDF to the displayed directory. Home Assistant checks active sources every 15 minutes. |
+| PDF inbox | Enable the inbox in Configure. Copy a finished PDF to the displayed directory. Home Assistant checks the inbox every 15 minutes. |
 | IMAP | Add one or more TLS mailboxes, each with a folder and starting date. Gmail accepts an app password. Eligible messages are fetched read-only. |
-| MyAQP | Experimental [direct HTTP sync](docs/aqp-diretto.md) from Home Assistant every 15 minutes. IMAP is an independent alternative. The [legacy connector](docs/aqp-sessione.md) remains available. |
+| WINDTRE | Add separate energy profiles in Connections. Select supplies after discovery. A point can belong to only one profile. Optional OAuth renewal remains experimental. IMAP runs independently. |
+| Edison | Daily bill scan. Missing PDFs (404) remain pending and eligible on the next scan. |
+| MyAQP | Experimental [direct HTTP sync](docs/aqp-diretto.md) from Home Assistant daily. Opt-in session checks are independent of bill downloads. IMAP is an independent alternative. The [legacy connector](docs/aqp-sessione.md) remains available. |
 
 The AQP reader recognizes its supported invoice layout from PDF content. WindTre Luce/Gas also has a reader for its invoice email with an attached PDF. Any supplier can be entered manually. Unsupported originals from automatic sources appear under **Documents to review** when a PDF is available. The card accepts uploads up to 5 MB. Automatic PDF sources accept up to 15 MB. Cross-source matches use the supplier, utility type, invoice number and contract, with document hashes as positive evidence when a contract is missing. Conflicts require review. Removing and restoring invoices preserves the import history.
 

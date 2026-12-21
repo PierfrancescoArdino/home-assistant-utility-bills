@@ -6,6 +6,7 @@ import os
 import tempfile
 from functools import partial
 from . import intake, portals
+from .providers import is_windtre, is_native
 from .exporter import Exporter, drive_entry, read_original
 from .drive import DriveClient, historical_candidates
 from .allocations import validate_rule
@@ -249,7 +250,9 @@ class BillsCoordinator(DataUpdateCoordinator):
 
     def _due(self, sid, source):
         """Use the persisted attempt time so a reload cannot reset the daily interval."""
-        if sid != "windtre_native" or source.get("provider") != "windtre":
+        if source.get("kind") != "portal" or not (
+                is_windtre(sid) or is_native(sid) or
+                (source.get("provider") == "edison" and "selected" in source)):
             return True
         health = self.db["source_health"].get(sid, {})
         if health.get("state") == "auth_required":
@@ -261,16 +264,51 @@ class BillsCoordinator(DataUpdateCoordinator):
             return True
         return elapsed < timedelta(0) or elapsed >= timedelta(days=1)
 
+    async def _maintain_aqp(self, sid):
+        """Keep opted-in sessions alive independently of ledger scans."""
+        from .aqp_native import authorize
+        try:
+            secret = await self.aqp_native_store(sid).async_load()
+            if not secret or not secret.get("maintain"):
+                return
+            async with asyncio.timeout(80):
+                grant = await authorize(secret)
+                await grant.session.close()
+        except portals.ReauthenticationRequired:
+            state = "auth_required"
+        except Exception:
+            state = "error"
+        else:
+            state = "ok"
+        async with self.lock:
+            updated = deepcopy(self.db)
+            health = updated["source_health"][sid]
+            health.update(session_state=state, session_checked=datetime.now(timezone.utc).isoformat())
+            if state == "auth_required":
+                health.update(state=state, auth_notice=True)
+            await self.commit(updated)
+        if state == "auth_required":
+            self.connection_issue(sid, True)
+            self._aqp_notice(sid, True)
+
     async def _refresh_sources(self, source_id=None, *, scheduled=False):
         async with self.sync_lock:
             if source_id is not None and source_id not in self.db["sources"]:
                 raise ValueError("Unknown source")
             sources = list(self.db["sources"].items())
+            if scheduled:
+                await asyncio.gather(*(self._maintain_aqp(sid) for sid, source in sources
+                    if source["active"] and is_native(sid) and source.get("provider") == "aqp"
+                    and not self._due(sid, source)
+                    and self.db["source_health"][sid].get("state") != "auth_required"))
             await asyncio.gather(*(self.poll(sid, source) for sid, source in sources
                 if source["active"] and source_id in (None, sid)
                 and (not scheduled or self._due(sid, source))))
             async with self.lock:
                 updated = deepcopy(self.db)
+                if updated.get("forecast_meters"):
+                    from .forecast import forecasts
+                    forecasts(updated, self.hass, dt_util.now(), capture=True)
                 updated["last_sync"] = datetime.now(timezone.utc).isoformat()
                 await self.commit(updated)
             self.exporter.schedule()
@@ -347,29 +385,35 @@ class BillsCoordinator(DataUpdateCoordinator):
                     self.portal_clients.pop(sid)
                     await client.access.close()
 
-    def windtre_store(self):
-        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + ".windtre_native", private=True)
+    def windtre_store(self, sid="windtre_native"):
+        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
 
-    async def configure_windtre(self, token, pairs=(), mappings=None, *, authorization=None, refresh_token=None):
-        from .windtre_portal import SID, link_points, client_authorization
+    async def configure_windtre(self, token, pairs=(), mappings=None, *, authorization=None, refresh_token=None,
+                                sid="windtre_native", name="WINDTRE Luce e Gas"):
+        from .windtre_portal import link_points, client_authorization
 
         async with self.sync_lock, self.lock:
             updated = deepcopy(self.db)
-            store = self.windtre_store()
+            if not is_windtre(sid) or updated["sources"].get(sid, {}).get("provider", "windtre") != "windtre":
+                raise ValueError("Invalid profile")
+            store = self.windtre_store(sid)
             previous = await store.async_load()
             if token is None:
-                updated["sources"].pop(SID, None)
-                updated["source_health"].pop(SID, None)
+                updated["sources"].pop(sid, None)
+                updated["source_health"].pop(sid, None)
                 await store.async_remove()
             else:
                 selected = link_points(updated, pairs, mappings or {})
+                for other, account in updated["sources"].items():
+                    if other != sid and is_windtre(other) and set(selected).intersection(account["selected"]):
+                        raise ValueError("Supply already assigned")
                 secret = dict(token=token, authorization=client_authorization(authorization),
                               points=[list(p) for p in pairs])
                 if refresh_token:
                     secret["oauth"] = {"refresh_token": refresh_token}
-                updated["sources"][SID] = dict(kind="portal", provider="windtre",
-                    name="WINDTRE Luce e Gas", active=True, selected=list(selected))
-                updated["source_health"][SID] = dict(state="not_checked")
+                updated["sources"][sid] = dict(kind="portal", provider="windtre",
+                    name=name, active=True, selected=list(selected))
+                updated["source_health"][sid] = dict(state="not_checked")
                 await store.async_save(secret)
             try:
                 await self.commit(updated)
@@ -379,9 +423,9 @@ class BillsCoordinator(DataUpdateCoordinator):
                 else:
                     await store.async_save(previous)
                 raise
-            self.connection_issue(SID, False)
+            self.connection_issue(sid, False)
         if token is not None:
-            self.hass.async_create_task(self.sync_source(SID))
+            self.hass.async_create_task(self.sync_source(sid))
 
     def aqp_native_store(self, sid="aqp_native"):
         return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
@@ -562,6 +606,9 @@ class BillsCoordinator(DataUpdateCoordinator):
             if aqp_expired or aqp_recovered:
                 health["auth_notice"] = aqp_expired
             if source.get("provider") == "edison" and "selected" in source:
+                if is_native(sid):
+                    health.pop("session_state", None)
+                    health.pop("session_checked", None)
                 if scan_stats:
                     health["last_scan"] = scan_stats
                 else:
@@ -577,7 +624,10 @@ class BillsCoordinator(DataUpdateCoordinator):
                 elif state == "ok":
                     health.pop("auth_reason", None)
                     health.pop("auth_detected_at", None)
-            if (is_native(sid) and source.get("provider") == "aqp") or sid == "windtre_native":
+            if (is_native(sid) and source.get("provider") == "aqp") or is_windtre(sid):
+                if is_native(sid):
+                    health.pop("session_state", None)
+                    health.pop("session_checked", None)
                 if scan_stats:
                     health["last_scan"] = scan_stats
                 else:

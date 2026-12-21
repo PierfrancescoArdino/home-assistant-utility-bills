@@ -164,3 +164,8 @@ get_statement:
       required: true
       selector:
         text:
+    month:
+      name: Mese di emissione
+      description: AAAA-MM. Lascia vuoto per tutte le quote aperte.
+      selector:
+        text:

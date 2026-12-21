@@ -339,7 +339,7 @@ async def browser_check(token):
             await page.evaluate("""async () => {
               const h = document.querySelector('utility-bills-card')._hass;
               const data = await h.callWS({type:'utility_bills/list',status:'approved'});
-              for (const kind of ['supply','property','statistics','connections','estimate']) {
+              for (const kind of ['supply','property','statistics','connections','estimate','deadlines']) {
                 const tag = 'utility-'+kind+'-card';
                 await customElements.whenDefined(tag);
                 const view = document.createElement(tag);
