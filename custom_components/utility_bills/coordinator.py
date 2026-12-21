@@ -148,6 +148,16 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.store.async_save(updated)
             self.db = updated
 
+        # Old versions only stored auth_required. Recover what can be known offline.
+        from .providers import previous_wind_failure
+        for sid, health in self.db.get("source_health", {}).items():
+            if (is_windtre(sid) and sid in self.db["sources"]
+                    and health.get("state") == "auth_required" and not health.get("auth_reason")):
+                try:
+                    health["auth_reason"] = previous_wind_failure(await self.windtre_store(sid).async_load())
+                except Exception:
+                    health["auth_reason"] = "stage_unknown"
+
     def _backfill_usage(self, invoices):
         for key, row in invoices.items():
             if (row.get("provider") not in {"aqp", "edison"} or not row.get("document")
@@ -636,6 +646,11 @@ class BillsCoordinator(DataUpdateCoordinator):
                     health["sync_reason"] = sync_reason
                 else:
                     health.pop("sync_reason", None)
+            if is_windtre(sid):
+                if state == "auth_required":
+                    health["auth_reason"] = auth_reason or "stage_unknown"
+                else:
+                    health.pop("auth_reason", None)
             health.update(state=state, last_attempt=now)
             if state == "ok":
                 health["last_success"] = datetime.now(timezone.utc).isoformat()

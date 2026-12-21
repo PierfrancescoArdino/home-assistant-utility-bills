@@ -264,7 +264,19 @@ class View extends HTMLElement{
   }
   connections(){
     const sources=this.d.sources.filter(s=>['portal','imap','aqp_http'].includes(s.kind||'imap'));
-    const status={ok:'Aggiornato',auth_required:'Accesso richiesto',error:'Errore',not_checked:'Da verificare',paused:'In pausa'};
+    if(this.c.compact){
+      const it=this.h.language?.startsWith('it');
+      const labels=it?{ok:'Sincronizzato',auth_required:'Accesso richiesto',error:'Errore'}:
+        {ok:'Synced',auth_required:'Sign in again',error:'Error'};
+      return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));gap:8px">'+
+        sources.filter(s=>s.active).map(s=>{
+          const state=s.health?.session_state==='error'?'error':s.health?.state;
+          const name=s.name==='Primary mailbox'?'Email':s.name==='WINDTRE Luce e Gas'?'WINDTRE':s.name==='MyAQP HTTP'?'MyAQP':s.name;
+          const color=state==='ok'?'#208570':'#c27112';
+          return `<a href="${escape(this.c.details_path?.match(/^\/[a-z0-9_-]+\/[a-z0-9_-]+$/i)?.[0]||'/config/integrations/integration/utility_bills')}" style="color:inherit;text-decoration:none;padding:9px;border:1px solid var(--divider-color,#aaa);border-radius:12px"><b>${escape(name)}</b><small><i class="dot" style="background:${color}"></i>${escape(labels[state]||(it?'Da verificare':'Check status'))}</small></a>`;
+        }).join('')+'</div>';
+    }
+    const status={ok:'Sincronizzato',auth_required:'Accesso richiesto',error:'Errore',not_checked:'Da verificare',paused:'In pausa'};
     return sources.map(s=>{
       const state=s.active?s.health?.state:'paused';
       const last=s.health?.last_success;

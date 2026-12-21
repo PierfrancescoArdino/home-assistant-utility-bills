@@ -54,6 +54,14 @@ class TestSession(IsolatedAsyncioTestCase):
                 await self.session.access()
             self.assertEqual(self.state, {"refresh_token": "initial"})
 
+    async def test_keep_explicit_rejection(self):
+        with patch.object(w, "exchange", side_effect=w.AuthorizationRequired("renewal_rejected")) as send:
+            with self.assertRaisesRegex(w.AuthorizationRequired, "renewal_rejected"):
+                await self.session.access()
+            with self.assertRaisesRegex(w.AuthorizationRequired, "renewal_unconfirmed"):
+                await self.session.access()
+            send.assert_awaited_once()
+
     async def test_invalid_response(self):
         for bad in [None, {}, dict(REPLY, token_type="other"), dict(REPLY, refresh_token="initial"),
                     dict(REPLY, expires_in=True), dict(REPLY, access_token="bad\r\nheader")]:

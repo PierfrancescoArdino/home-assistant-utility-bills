@@ -22,6 +22,25 @@ class Scan:
     last_renewal: str | None = None
 
 
+WIND_AUTH = frozenset({
+    "authorization_missing", "renewal_rejected", "renewal_unconfirmed", "unexpected_response",
+    "account_mismatch", "account_denied", "handoff_denied", "invalid_handoff",
+    "unexpected_redirect", "session_missing", "energy_denied", "selection_changed",
+})
+
+
+def previous_wind_failure(secret):
+    """Classify legacy errors from local flags only. Never retry a pending grant."""
+    if not secret or not secret.get("authorization"):
+        return "credentials_missing"
+    grant = secret.get("oauth") or {}
+    if grant.get("renewal_pending"):
+        return "renewal_unconfirmed"
+    if not grant.get("refresh_token"):
+        return "authorization_missing"
+    return "stage_unknown"
+
+
 async def scan_windtre(self, sid, source):
     from homeassistant.util import dt as dt_util
     from .windtre_portal import sync, billing
@@ -31,7 +50,7 @@ async def scan_windtre(self, sid, source):
     try:
         secret = await store.async_load()
         if not secret or not secret.get("authorization"):
-            return Scan("auth_required", None, "", stats)
+            return Scan("auth_required", "credentials_missing", "", stats)
         async with asyncio.timeout(240):
             try:
                 await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
@@ -40,16 +59,19 @@ async def scan_windtre(self, sid, source):
                     raise
                 secret = await renew(store, secret)
                 await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
-    except oauth.AuthorizationRequired:
-        return Scan("auth_required", None, "", stats)
+    except oauth.AuthorizationRequired as exc:
+        reason = str(exc)
+        return Scan("auth_required", reason if reason in WIND_AUTH else "stage_unknown", "", stats)
     except oauth.ServiceUnavailable as exc:
-        reason = "rate_limited" if str(exc) == "rate_limited" else "renewal_unavailable"
+        reason = str(exc) if str(exc) in {"rate_limited", "gateway_failed", "energy_unavailable",
+                                          "connection_failed", "response_too_large"} else "renewal_unavailable"
         return Scan("error", None, reason, stats)
     except billing.BillingError as exc:
         if str(exc) == "authorization_required":
             if not secret.get("oauth"):
                 await store.async_remove()
-            return Scan("auth_required", None, "", stats)
+                return Scan("auth_required", "authorization_missing", "", stats)
+            return Scan("auth_required", "post_renewal_denied", "", stats)
         return Scan("error", None, str(exc), stats)
     except portals.DocumentUnavailable:
         return Scan("error", None, "pdf_unavailable", stats)

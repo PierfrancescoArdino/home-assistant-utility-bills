@@ -84,6 +84,23 @@ class EnergySession(IsolatedAsyncioTestCase):
                 await r.renew(self.store, self.secret)
         self.assertEqual(self.store.async_save.call_args.args[0]["token"], "old")
 
+    def test_existing_auth_failure_is_not_guessed(self):
+        self.assertEqual(providers.previous_wind_failure(None), "credentials_missing")
+        self.assertEqual(providers.previous_wind_failure(self.secret), "stage_unknown")
+        self.secret["oauth"] = {"renewal_pending": True}
+        self.assertEqual(providers.previous_wind_failure(self.secret), "renewal_unconfirmed")
+
+    async def test_safe_reason(self):
+        c = MagicMock()
+        c.windtre_store.return_value = self.store
+        with patch.dict(sys.modules, {"homeassistant.util": MagicMock()}), \
+                patch.object(windtre_portal, "sync", side_effect=r.billing.BillingError("authorization_required")), \
+                patch.object(r, "renew") as renew:
+            for reason, expected in [("account_denied", "account_denied"), ("private text", "stage_unknown")]:
+                renew.side_effect = r.oauth.AuthorizationRequired(reason)
+                scan = await providers.scan_windtre(c, windtre_portal.SID, {})
+                self.assertEqual(scan.auth_reason, expected)
+
     async def test_retry_once(self):
         coordinator = MagicMock()
         coordinator.windtre_store.return_value = self.store

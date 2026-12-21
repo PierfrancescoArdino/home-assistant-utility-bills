@@ -63,7 +63,7 @@ async def gateway(client, access, account=None):
         request = client.post(BILLS, json=payload, headers=headers, allow_redirects=False)
     async with request as response:
         if response.status in (401, 403):
-            raise oauth.AuthorizationRequired("gateway_denied")
+            raise oauth.AuthorizationRequired("account_denied" if account is None else "handoff_denied")
         if response.status == 429:
             raise billing.BillingError("rate_limited")
         if response.status != 200:

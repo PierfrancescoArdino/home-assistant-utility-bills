@@ -57,12 +57,14 @@ class Session:
                 return state["access_token"]
             previous = state.get("refresh_token")
             if not valid(previous):
-                raise AuthorizationRequired("authorization_missing")
+                raise AuthorizationRequired("renewal_unconfirmed" if state.get("renewal_pending") else "authorization_missing")
             # Leave a marker across cancellations, power loss or a lost response.
             # Do not silently replay a possibly rotated refresh token.
             await self.save({"renewal_pending": True})
             try:
                 reply = await exchange(previous)
+            except AuthorizationRequired:
+                raise
             except ServiceUnavailable:
                 await self.save(state)
                 raise

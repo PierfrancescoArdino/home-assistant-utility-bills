@@ -149,6 +149,29 @@ class UtilityBillsCard extends HTMLElement {
       off:this.tr('In pausa','Paused'),auth_required:this.tr('Accesso richiesto','Sign in again'),
       error:this.tr('Controllo non riuscito','Check failed'),stale:this.t('stale'),check_layout:this.t('check_layout')})[state]||this.tr('In attesa','Pending');
   }
+  windReason(code){
+    const labels={
+      credentials_missing:['Credenziali energia assenti','Missing energy credentials'],
+      authorization_missing:['Rinnovo OAuth non configurato o non disponibile','OAuth renewal missing or unavailable'],
+      renewal_unconfirmed:['Rinnovo OAuth non confermato. Nessun riutilizzo automatico del token.','Unconfirmed OAuth renewal. Automatic token reuse stopped.'],
+      renewal_rejected:['Rinnovo rifiutato dal servizio OAuth','OAuth renewal rejected'],
+      unexpected_response:['Risposta OAuth non valida o rotazione non confermata','Invalid OAuth response or unconfirmed rotation'],
+      account_denied:['Accesso al profilo negato','Account access denied'],
+      account_mismatch:['Profilo energia non identificato in modo univoco','Energy profile missing or ambiguous'],
+      handoff_denied:['Passaggio a Luce e Gas rifiutato','Energy handoff denied'],
+      invalid_handoff:['Collegamento a Luce e Gas non valido','Invalid energy handoff'],
+      unexpected_redirect:['Reindirizzamento energia inatteso','Unexpected energy redirect'],
+      session_missing:['Sessione energia non ricevuta','Energy session missing'],
+      energy_denied:['Accesso ai contratti energia rifiutato','Energy contracts access denied'],
+      selection_changed:['Forniture diverse dalla selezione salvata','Supply selection changed'],
+      post_renewal_denied:['Lettura negata dopo il rinnovo','Read denied after renewal'],
+      gateway_failed:['Servizio profilo non disponibile','Account gateway unavailable'],
+      energy_unavailable:['Servizio energia non disponibile','Energy service unavailable'],
+      connection_failed:['Connessione al servizio OAuth fallita','OAuth connection failed'],
+      stage_unknown:['Fase del rifiuto non registrata','Failure stage not recorded']
+    };
+    return Object.hasOwn(labels,code)?this.tr(...labels[code]):'';
+  }
   providerPanel(){
     const area=this.providers;
     area.replaceChildren();
@@ -201,6 +224,10 @@ class UtilityBillsCard extends HTMLElement {
       info.append(this.el('strong',account.name+' · '+this.sourceState(account)));
       const h=account.health||{};
       if(account.kind==='portal'&&account.active)info.append(this.el('div',this.tr('Controllo ogni 24 ore','Checks every 24 hours'),'muted'));
+      if(id==='windtre'){
+        const reason=this.windReason(h.auth_reason||h.sync_reason);
+        if(reason)info.append(this.el('p',reason,'warn'));
+      }
       if(h.last_scan?.pdf_missing)info.append(this.el('div',this.tr('PDF in attesa · ','PDFs pending · ')+h.last_scan.pdf_missing,'muted'));
       if(h.last_success)info.append(this.el('div',this.tr('Ultimo controllo riuscito · ','Last successful check · ')+this.dateLabel(h.last_success,true),'muted'));
       if(h.last_renewal)info.append(this.el('div',this.tr('Ultimo rinnovo · ','Last renewal · ')+this.dateLabel(h.last_renewal,true),'muted'));
@@ -406,6 +433,7 @@ class UtilityBillsCard extends HTMLElement {
     const mark=this.el('span','','mark '+inv.utility);
     mark.append(this.icon(({water:'water-outline',gas:'fire',electricity:'lightning-bolt-outline',phone:'phone-outline'})[inv.utility]||'file-document-outline'));
     left.className='label';left.append(this.el('strong',(supply?this.supplyName(supply):inv.provider.toUpperCase()+' · '+this.typeName(inv.utility))),this.el('div',this.dateLabel(inv.issued)+' · '+inv.number+(property&&!this.propertyId?' · '+property.name:''),'muted'),this.el('div',label,'pill '+tag));
+    if(inv.export_state==='synced')left.append(this.el('div','Drive · '+this.t('synced'),'muted'));
     right.append(this.el('div',inv.allocations?this.money(inv.view_cost_cents):inv.view_cost_only?this.money(inv.view_cost_cents):inv.percent==null?'—':this.money(inv.share_cents),'amount'),this.el('div',inv.allocations?this.t('split'):inv.view_cost_only?Number(inv.view_percent).toLocaleString(this.it?'it-IT':'en-GB')+'% · '+this.t('costOnly'):inv.percent==null?this.t('unassigned'):Number(inv.percent).toLocaleString(this.it?'it-IT':'en-GB')+'% · '+this.money(inv.amount_cents),'muted'));
     head.type='button';head.append(mark,left,right,this.icon(this.openKey===inv.key?'chevron-up':'chevron-down'));head.setAttribute('aria-expanded',String(this.openKey===inv.key));
     head.addEventListener('click',()=>{this.openKey=this.openKey===inv.key?null:inv.key;this.render();});box.append(head);
@@ -883,4 +911,4 @@ class UtilityBandsCard extends HTMLElement {
 if(!customElements.get('utility-bands-card'))customElements.define('utility-bands-card',UtilityBandsCard);
 if(!window.customCards.some(c=>c.type==='utility-bands-card'))window.customCards.push({type:'utility-bands-card',name:'Bollette · Consumi per fascia',description:'Storico F1, F2 e F3 dalle bollette approvate'});
 
-if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=1.0.0rc1');
+if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=1.0.0rc2');
