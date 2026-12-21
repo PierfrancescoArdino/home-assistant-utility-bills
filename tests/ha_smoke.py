@@ -303,6 +303,21 @@ async def browser_check(token):
               card.setConfig({}); card.hass={language:'it',user:{is_admin:true},callWS};
               document.body.append(card);
             }""", token)
+            await page.locator("utility-bills-card").evaluate("""card => {
+                card.result.supplies.push(...['electricity','gas'].map(utility=>({
+                    id:utility, name:utility, utility, provider:'windtre', active:true,
+                    bills:{total:4,pdf:4,review:0}})));
+                card.result.sources.push({id:'windtre_native', name:'WINDTRE', kind:'portal',
+                    provider:'windtre', active:true, supply_ids:['electricity','gas'],
+                    health:{state:'ok'}});
+                card.providerPanel();
+            }""")
+            wind = page.locator('[data-provider="windtre"]')
+            await wind.click()
+            assert await page.locator('.provider-panel.windtre .supply-row').count() == 2
+            assert await page.locator('.provider-panel.windtre').get_by_text('Controllo ogni 24 ore').count() == 1
+            await wind.click()
+            await page.locator("utility-bills-card").evaluate("card => card.load()")
             water = page.locator('[data-provider="aqp"]')
             await water.click()
             await page.get_by_role("button", name="Verifica ultimo PDF").click()

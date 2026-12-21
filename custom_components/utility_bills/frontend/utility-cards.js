@@ -256,9 +256,12 @@ class View extends HTMLElement{
     const status={ok:'Aggiornato',auth_required:'Accesso richiesto',error:'Errore',not_checked:'Da verificare',paused:'In pausa'};
     return sources.map(s=>{
       const state=s.active?s.health?.state:'paused';
+      const last=s.health?.last_success;
+      const checked=last?new Date(last).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+      const limited=s.provider==='windtre'&&state==='error'&&s.health?.sync_reason==='rate_limited';
       const name=s.name==='Primary mailbox'?'Email · Principale':s.name==='MyAQP HTTP'?'Acquedotto Pugliese':s.name;
-      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(status[state]||'Da verificare')} · ${date(s.health?.last_success)}</small></div>
-      ${s.active&&state!=='auth_required'?button('sync:'+s.id,'Aggiorna'):''}</div>`;
+      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(limited?'Limite richieste':status[state]||'Da verificare')}${checked?' · '+(state==='ok'?'':'Ultimo successo ')+escape(checked):''}</small></div>
+      ${s.active&&!limited&&state!=='auth_required'?button('sync:'+s.id,'Aggiorna'):''}</div>`;
     }).join('')+'<div class="tools"><a href="/config/integrations/integration/utility_bills">Gestisci accessi</a></div>';
   }
   estimate(){
