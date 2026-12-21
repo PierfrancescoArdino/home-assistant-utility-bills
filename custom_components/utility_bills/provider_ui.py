@@ -7,7 +7,7 @@ def enrich_list(db, result, property_id):
     """Count all relevant bills independently of the current list filter and page."""
     by_id = {}
     for supply in result["supplies"]:
-        if supply["provider"] in ("edison", "aqp"):
+        if supply["provider"] in ("edison", "aqp", "windtre"):
             by_id[supply["id"]] = supply["bills"] = dict(total=0, review=0, pdf=0)
     for row in db["invoices"].values():
         counts = by_id.get(row.get("supply_id"))
@@ -20,7 +20,7 @@ def enrich_list(db, result, property_id):
     for summary in result["sources"]:
         source = db["sources"][summary["id"]]
         provider = source.get("provider")
-        if source.get("kind") not in ("portal", "aqp_http") or provider not in ("edison", "aqp"):
+        if source.get("kind") not in ("portal", "aqp_http") or provider not in ("edison", "aqp", "windtre"):
             continue
         summary["provider"] = provider
         selected = source.get("links", {}) if source.get("kind") == "aqp_http" else source.get("selected", [])

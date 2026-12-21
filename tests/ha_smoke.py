@@ -102,6 +102,12 @@ async def smoke():
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
             form = await post(resource, {"next_step_id": "connections"})
+            assert "windtre_energy" in form["menu_options"]
+            form = await post(resource, {"next_step_id": "windtre_energy"})
+            assert form["type"] == "abort" and form["reason"] == "windtre_no_supply"
+            form = await post(OPTIONS, {"handler": entry_id})
+            resource = OPTIONS + "/" + form["flow_id"]
+            form = await post(resource, {"next_step_id": "connections"})
             form = await post(resource, {"next_step_id": "edison_account"})
             form = await post(resource, {"account": "test"})
             assert form["step_id"] == "edison_test"

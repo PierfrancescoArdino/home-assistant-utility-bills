@@ -416,7 +416,8 @@
           "aqp_home": "MyAQP · Acqua",
           "choose_source": "Modifica o disattiva sorgente email",
           "add_source": "Aggiungi sorgente email",
-          "manage_connection": "Gestisci collegamenti"
+          "manage_connection": "Gestisci collegamenti",
+          "windtre_energy": "WINDTRE Luce e Gas · HTTP"
         },
         "description": "**Connessioni attive**\n\n{status}\n\nApri Gestisci collegamenti per modificare, sospendere o riattivare un account. Le entità secondarie si gestiscono in Impostazioni avanzate → Entità visibili."
       },
@@ -463,7 +464,8 @@
         "menu_options": {
           "edit_connection": "Modifica o rinnova accesso",
           "toggle_connection": "Sospendi o riattiva",
-          "aqp_disconnect": "Scollega portale diretto"
+          "aqp_disconnect": "Scollega portale diretto",
+          "windtre_disconnect": "Scollega WINDTRE"
         },
         "description": "**{name}** · {status}"
       },
@@ -479,6 +481,21 @@
       },
       "edit_connection": {
         "title": "Modifica o rinnova accesso"
+      },
+      "windtre_disconnect": {
+        "title": "Scollega WINDTRE",
+        "description": "Elimina la sessione locale. Le bollette e la posta restano invariate.",
+        "data": {
+          "confirm": "Confermo"
+        }
+      },
+      "windtre_energy": {
+        "title": "WINDTRE Luce e Gas · HTTP",
+        "description": "Accedi all’area Luce e Gas dal browser. In Strumenti per sviluppatori → Rete, ricarica la pagina e seleziona la POST che termina con /customer/contract. In Payload copia solo il valore di mToken senza virgolette e incollalo qui. Tienilo privato.\\n\\nSeleziona le forniture da sincronizzare per gli ultimi 12 mesi. Il salvataggio sostituisce la sessione e riattiva il collegamento. Alla scadenza ripeti la procedura. La posta resta indipendente.",
+        "data": {
+          "token": "mToken",
+          "selected": "Forniture"
+        }
       }
     },
     "error": {
@@ -500,7 +517,11 @@
       "confirm_selection": "Seleziona la casella per salvare e avviare la sincronizzazione.",
       "aqp_expired": "Accesso rifiutato o scaduto. Accedi nuovamente.",
       "aqp_mapping": "Controlla la mappa, i campi e la risposta del portale.",
-      "aqp_network": "Verifica della sessione non riuscita. Riprova più tardi."
+      "aqp_network": "Verifica della sessione non riuscita. Riprova più tardi.",
+      "windtre_auth": "Sessione rifiutata. Accedi di nuovo.",
+      "windtre_selection": "Seleziona forniture presenti in questo account e verifica POD e PDR.",
+      "windtre_limit": "Troppe richieste. Riprova più tardi.",
+      "windtre_error": "Connessione non verificata. Riprova più tardi."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",
@@ -509,7 +530,8 @@
       "aqp_unavailable": "Accesso MyAQP non disponibile. Nessuna modifica.",
       "aqp_no_supply": "Aggiungi una fornitura acqua AQP con il numero di contratto corrispondente.",
       "aqp_checked": "**Esito della verifica locale**\n\n- PDF corrispondenti al registro · {matched}\n- Forniture senza PDF · {missing}\n- PDF da controllare · {review}\n\nIn caso di dubbi, apri lo storico e controlla contratto e importo sul PDF originale.",
-      "edison_missing": "L’account è cambiato. Riapri la configurazione."
+      "edison_missing": "L’account è cambiato. Riapri la configurazione.",
+      "windtre_no_supply": "Configura prima una fornitura WINDTRE attiva con POD o PDR."
     }
   },
   "selector": {

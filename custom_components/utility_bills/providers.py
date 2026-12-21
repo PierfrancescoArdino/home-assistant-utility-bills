@@ -15,6 +15,29 @@ class Scan:
     last_renewal: str | None = None
 
 
+async def scan_windtre(self, sid, source):
+    from homeassistant.util import dt as dt_util
+    from .windtre_portal import sync, billing
+    stats = {}
+    store = self.windtre_store()
+    try:
+        secret = await store.async_load()
+        if not secret:
+            return Scan("auth_required", None, "", stats)
+        async with asyncio.timeout(150):
+            await sync(self, source, secret, dt_util.now().date(), stats)
+    except billing.BillingError as exc:
+        if str(exc) == "authorization_required":
+            await store.async_remove()
+            return Scan("auth_required", None, "", stats)
+        return Scan("error", None, str(exc), stats)
+    except portals.DocumentUnavailable:
+        return Scan("error", None, "pdf_unavailable", stats)
+    except Exception:
+        return Scan("error", None, "sync_failed", stats)
+    return Scan("ok", None, "", stats)
+
+
 async def scan_aqp(self, sid, source):
     state = "ok"
     auth_reason = None
@@ -126,6 +149,8 @@ def adapter(sid, source):
     kind = source.get("kind", "imap")
     if kind == "portal":
         provider = source.get("provider")
+        if provider == "windtre" and sid == "windtre_native":
+            return scan_windtre
         if provider == "aqp" and not is_native(sid):
             return scan_portal
         return PORTALS.get(provider, scan_portal)

@@ -122,7 +122,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_connections(self, user_input=None):
         sources = self.coordinator.db["sources"]
-        opts = ["edison_account", "aqp_home"]
+        opts = ["edison_account", "aqp_home", "windtre_energy"]
         if self._manageable():
             opts.insert(0, "manage_connection")
         if any(s.get("kind", "imap") == "imap" for s in sources.values()):
@@ -139,6 +139,40 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             lines.append(f"- {kind} · {label}")
         return self.async_show_menu(step_id="connections", menu_options=opts,
             description_placeholders={"status": "\n".join(lines) or "—"})
+
+    async def async_step_windtre_energy(self, user_input=None):
+        from .windtre_portal import SID, local_points, billing
+        c = self.coordinator
+        points = local_points(c.db)
+        if not points:
+            return self.async_abort(reason="windtre_no_supply")
+        errors = {}
+        if user_input is not None:
+            try:
+                await c.configure_windtre(user_input["token"].strip(), user_input["selected"])
+            except billing.BillingError as exc:
+                errors["base"] = {"authorization_required": "windtre_auth",
+                                  "selection_changed": "windtre_selection",
+                                  "rate_limited": "windtre_limit"}.get(str(exc), "windtre_error")
+            except Exception:
+                errors["base"] = "windtre_error"
+            else:
+                return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        previous = c.db["sources"].get(SID, {}).get("selected", [])
+        opts = [{"value": k, "label": c.db["supplies"][k]["name"] + " · …" + point[-4:]}
+                for k, (_, point) in points.items()]
+        hidden = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+        return self.async_show_form(step_id="windtre_energy", errors=errors,
+            data_schema=vol.Schema({vol.Required("token"): hidden,
+                vol.Required("selected", default=[k for k in previous if k in points]):
+                    selector.SelectSelector(selector.SelectSelectorConfig(options=opts, multiple=True))}))
+
+    async def async_step_windtre_disconnect(self, user_input=None):
+        if user_input and user_input.get("confirm"):
+            await self.coordinator.configure_windtre(None)
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        return self.async_show_form(step_id="windtre_disconnect", data_schema=vol.Schema({
+            vol.Required("confirm", default=False): bool}))
 
     async def async_step_archive(self, user_input=None):
         linked = any(e.data.get("kind") == "drive" for e in self.hass.config_entries.async_entries(DOMAIN))
@@ -179,7 +213,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     def _manageable(self):
         from .providers import is_native
         return {k: v for k, v in self.coordinator.db["sources"].items()
-                if v.get("kind", "imap") == "imap" or is_native(k) or
+                if v.get("kind", "imap") == "imap" or is_native(k) or k == "windtre_native" or
                 (v.get("provider") == "edison" and "selected" in v)}
 
     async def async_step_manage_connection(self, user_input=None):
@@ -202,6 +236,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
         if not source:
             return await self.async_step_manage_connection()
         options = ["edit_connection", "toggle_connection"]
+        if sid == "windtre_native":
+            options.append("windtre_disconnect")
         if source.get("provider") == "aqp" and source.get("kind") == "portal":
             self._aqp_sid = sid
             options.append("aqp_disconnect")
@@ -213,6 +249,8 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
     async def async_step_edit_connection(self, user_input=None):
         sid = self._managed
         source = self._manageable()[sid]
+        if sid == "windtre_native":
+            return await self.async_step_windtre_energy()
         if source.get("kind", "imap") == "imap":
             self._source_id = sid
             return await self.async_step_edit_source()

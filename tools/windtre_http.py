@@ -87,6 +87,7 @@ def billing_metadata(path, res):
 
 # Only known labels are emitted, even for malformed or unrecognized responses.
 ROUTES = [
+    (r"/document/download/[^/]+", "download_pdf"),
     (r"/document/[^/]+/bills?", "documento"),
     (r"/contract/[^/]+/bills?", "storico"),
     (r"/customer/contracts?", "contratti"),

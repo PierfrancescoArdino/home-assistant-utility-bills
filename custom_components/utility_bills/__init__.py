@@ -161,7 +161,7 @@ async def async_remove_entry(hass, entry):
         prefix = "utility_bills." + entry.entry_id
         ledger = await Store(hass, 1, prefix, private=True).async_load() or {}
         for sid in set(ledger.get("sources", {})) | {"aqp_native"}:
-            if re.fullmatch(r"aqp_native(?:_[a-f0-9]{32})?|edison_[a-f0-9]{32}", sid):
+            if re.fullmatch(r"aqp_native(?:_[a-f0-9]{32})?|edison_[a-f0-9]{32}|windtre_native", sid):
                 await Store(hass, 1, prefix + "." + sid, private=True).async_remove()
             issue = "auth_" + hashlib.sha256(f"{entry.entry_id}:{sid}".encode()).hexdigest()
             ir.async_delete_issue(hass, DOMAIN, issue)

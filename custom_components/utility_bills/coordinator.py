@@ -332,6 +332,51 @@ class BillsCoordinator(DataUpdateCoordinator):
                     self.portal_clients.pop(sid)
                     await client.access.close()
 
+    def windtre_store(self):
+        return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + ".windtre_native", private=True)
+
+    async def configure_windtre(self, token, selected=()):
+        from .windtre_portal import SID, local_points, transport, billing
+
+        secret = None
+        if token is not None:
+            if not token or len(token) > 32768 or any(c.isspace() for c in token):
+                raise billing.BillingError("authorization_required")
+            points = local_points(self.db)
+            if not selected or not set(selected) <= points.keys():
+                raise billing.BillingError("selection_changed")
+            pairs = [points[k] for k in selected]
+            async with transport(token) as (post, _):
+                data = billing.unpack(*await post(billing.BASE + "/customer/contract", None))
+                if not set(pairs) <= {(k, p) for k, p, _ in billing.supplies(data)}:
+                    raise billing.BillingError("selection_changed")
+            secret = dict(token=token, points=[list(p) for p in pairs])
+        async with self.sync_lock, self.lock:
+            updated = deepcopy(self.db)
+            store = self.windtre_store()
+            previous = await store.async_load()
+            if secret is None:
+                updated["sources"].pop(SID, None)
+                updated["source_health"].pop(SID, None)
+                await store.async_remove()
+            else:
+                current = local_points(self.db)
+                if [current.get(k) for k in selected] != pairs:
+                    raise billing.BillingError("selection_changed")
+                updated["sources"][SID] = dict(kind="portal", provider="windtre",
+                    name="WINDTRE Luce e Gas", active=True, selected=list(selected))
+                updated["source_health"][SID] = dict(state="not_checked")
+                await store.async_save(secret)
+            try:
+                await self.commit(updated)
+            except Exception:
+                if previous is None:
+                    await store.async_remove()
+                else:
+                    await store.async_save(previous)
+                raise
+            self.connection_issue(SID, False)
+
     def aqp_native_store(self, sid="aqp_native"):
         return Store(self.hass, 1, "utility_bills." + self.config_entry.entry_id + "." + sid, private=True)
 
@@ -526,7 +571,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                 elif state == "ok":
                     health.pop("auth_reason", None)
                     health.pop("auth_detected_at", None)
-            if is_native(sid) and source.get("provider") == "aqp":
+            if (is_native(sid) and source.get("provider") == "aqp") or sid == "windtre_native":
                 if scan_stats:
                     health["last_scan"] = scan_stats
                 else:

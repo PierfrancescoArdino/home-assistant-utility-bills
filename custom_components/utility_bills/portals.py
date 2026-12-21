@@ -19,6 +19,7 @@ class RemoteBill:
     amount_cents: int | None = None  # Original amount due, not outstanding balance.
     due: str | None = None  # ISO date
     supplier_paid: bool | None = None  # Observation only, never a reimbursement.
+    issued: str | None = None
 
 
 class ReauthenticationRequired(Exception):
@@ -150,6 +151,8 @@ def validate_document(provider, bill, pdf):
     if (bill.amount_cents is not None
             and record.get("due_cents", record["amount_cents"]) != bill.amount_cents):
         raise ParseError("Portal and PDF amounts disagree")
+    if bill.issued is not None and record["issued"] != bill.issued:
+        raise ParseError("Portal and PDF issue dates disagree")
     if bill.due is not None and record["due"] != bill.due:
         raise ParseError("Portal and PDF due dates disagree")
     if type(bill.supplier_paid) is bool:
