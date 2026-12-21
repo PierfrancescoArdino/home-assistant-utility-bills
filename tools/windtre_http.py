@@ -91,9 +91,9 @@ def summarize(entries):
         try:
             req, res = entry["request"], entry["response"]
             url = urlsplit(req["url"])
-            if url.scheme != "https" or url.hostname != "apigw.windtre.it" or url.port not in (443, None):
+            if url.scheme != "https" or not (url.hostname or "").endswith(".windtre.it") or url.port not in (443, None):
                 continue
-            if url.path == "/oauth2/token" and req.get("method") == "POST":
+            if url.hostname == "apigw.windtre.it" and url.path == "/oauth2/token" and req.get("method") == "POST":
                 event = refresh_event(req.get("postData", {}), res)
                 if event:
                     events.append(dict(indice=i, tipo="rinnovo", **event))
@@ -101,6 +101,8 @@ def summarize(entries):
                 meta = billing_metadata(url.path, res)
                 if meta:
                     status = res.get("status")
+                    meta["gateway"] = "apigw" if url.hostname == "apigw.windtre.it" else "altro_windtre"
+                    meta["metodo"] = req.get("method") if req.get("method") in ("POST", "GET") else "altro"
                     events.append(dict(indice=i, http=status if type(status) is int and 100 <= status <= 599 else None, **meta))
         except (ValueError, AttributeError, KeyError, TypeError):
             continue

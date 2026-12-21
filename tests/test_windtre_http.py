@@ -46,10 +46,10 @@ class TestWindtre(TestCase):
     def test_invoice_metadata_only(self):
         item = sample({"data": [{"commodity":"GAS"}, {"utility":"electricity"}, {"utility":"secret"}]})
         item["request"]["url"] = "https://apigw.windtre.it/api/bills/secret?customer=secret"
-        self.assertEqual(summarize([item])["eventi"], [{"indice": 0, "http": 200, "tipo": "possibile_storico", "utenze_riconosciute": ["gas", "luce"]}])
+        self.assertEqual(summarize([item])["eventi"], [{"indice": 0, "http": 200, "gateway": "apigw", "metodo": "POST", "tipo": "possibile_storico", "utenze_riconosciute": ["gas", "luce"]}])
 
     def test_pdf_and_malformed(self):
         item = sample({})
         item["request"]["url"] = "https://apigw.windtre.it/api/document/secret"
         item["response"]["content"] = {"mimeType": "application/pdf; charset=binary", "text": "secret"}
-        self.assertEqual(summarize([None, {}, item])["eventi"], [{"indice": 2, "http": 200, "tipo": "pdf"}])
+        self.assertEqual(summarize([None, {}, item])["eventi"], [{"indice": 2, "http": 200, "gateway": "apigw", "metodo": "POST", "tipo": "pdf"}])
