@@ -96,6 +96,7 @@ ROUTES = [
     (r"/unpaid", "insoluti"),
 ]
 KNOWN = {k.lower(): k for k in (
+    "idLeva", "idNumber", "documents", "uniqueKey", "userPracticeCode", "podPdr",
     "billId", "invoiceId", "documentId", "contractId", "customerId", "billNumber",
     "invoiceNumber", "issueDate", "dueDate", "paymentStatus", "totalAmount", "residualAmount",
     "pod", "pdr", "page", "size", "pageSize", "offset", "limit", "startDate", "endDate",
@@ -139,7 +140,7 @@ def inspect_body(obj):
             return
         if isinstance(value, dict):
             keys = {k.lower() for k in value}
-            if keys & {"issuedate", "billnumber", "invoicenumber", "billid", "invoiceid"} and keys & {
+            if keys & {"idleva", "issuedate", "billnumber", "invoicenumber", "billid", "invoiceid"} and keys & {
                     "totalamount", "paymentstatus", "residualamount", "duedate"}:
                 rows += 1
             for k, v in value.items():
@@ -184,12 +185,20 @@ def detail(path, req, res):
     fields, tags, signals, rows = inspect_body(obj)
     if kind == "non_json" and UNAVAILABLE.search(str(content.get("text", ""))[:2000]):
         signals.append("messaggio_non_disponibile")
-    if res.get("status") in (401, 403):
+    error = obj.get("error") if isinstance(obj, dict) else None
+    internal = error.get("status") if isinstance(error, dict) else None
+    if internal == 429 or res.get("status") == 429:
+        signals.append("limite_richieste")
+    if internal in (401, 403) or res.get("status") in (401, 403):
         signals.append("accesso_rifiutato")
     post, _ = json_body(req.get("postData") or {})
     request_fields, request_tags, _, _ = inspect_body(post)
+    nested = obj.get("body") if isinstance(obj, dict) else None
+    docs = nested.get("documents") if isinstance(nested, dict) else None
     if kind in ("pdf", "pdf_base64") or "pdf_base64" in signals:
         category = "pdf_rilevato"
+    elif path.endswith("/document/search/bill") and isinstance(docs, list):
+        category = "metadati_documento" if docs else "ricerca_vuota"
     elif kind == "markup":
         category = "pagina"
     elif rows:
@@ -210,7 +219,7 @@ def summarize(entries, details=False):
         try:
             req, res = entry["request"], entry["response"]
             url = urlsplit(req["url"])
-            if url.scheme != "https" or not (url.hostname or "").endswith(".windtre.it") or url.port not in (443, None):
+            if url.scheme != "https" or not ((url.hostname or "").endswith(".windtre.it") or url.hostname == "mule-api-production.windtrelucegas.it") or url.port not in (443, None):
                 continue
             if url.hostname == "apigw.windtre.it" and url.path == "/oauth2/token" and req.get("method") == "POST":
                 event = refresh_event(req.get("postData", {}), res)
@@ -221,6 +230,8 @@ def summarize(entries, details=False):
                 if meta:
                     status = res.get("status")
                     meta["gateway"] = "apigw" if url.hostname == "apigw.windtre.it" else "altro_windtre"
+                    if url.hostname == "mule-api-production.windtrelucegas.it":
+                        meta["gateway"] = "luce_gas"
                     meta["metodo"] = req.get("method") if req.get("method") in ("POST", "GET", "OPTIONS", "HEAD") else "altro"
                     events.append(dict(indice=i, http=status if type(status) is int and 100 <= status <= 599 else None, **meta))
         except (ValueError, AttributeError, KeyError, TypeError):
