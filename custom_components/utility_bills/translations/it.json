@@ -509,7 +509,7 @@
       },
       "windtre_select": {
         "title": "Forniture trovate su WINDTRE",
-        "description": "Seleziona le forniture da sincronizzare per gli ultimi 12 mesi. Quelle già configurate mantengono le quote. Per le nuove scegli l’immobile nel passaggio successivo. Al termine la selezione sostituisce quella precedente e avvia la sincronizzazione.",
+        "description": "Seleziona le forniture da sincronizzare per gli ultimi 12 mesi. Quelle già configurate mantengono le quote. Per le nuove scegli l’immobile nel passaggio successivo. Al termine la selezione sostituisce quella precedente e avvia la sincronizzazione. Il controllo automatico avviene ogni 24 ore. Puoi sincronizzare manualmente in qualsiasi momento.",
         "data": {
           "selected": "Forniture attive"
         }

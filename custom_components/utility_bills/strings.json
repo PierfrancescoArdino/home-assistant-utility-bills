@@ -509,7 +509,7 @@
       },
       "windtre_select": {
         "title": "Supplies found on WINDTRE",
-        "description": "Select supplies for the last 12 months. Existing allocations are preserved. For new supplies, choose a property next. Completing setup replaces the previous selection and starts sync.",
+        "description": "Select supplies for the last 12 months. Existing allocations are preserved. For new supplies, choose a property next. Completing setup replaces the previous selection and starts sync. Automatic checks run every 24 hours. You can also sync manually at any time.",
         "data": {
           "selected": "Active supplies"
         }

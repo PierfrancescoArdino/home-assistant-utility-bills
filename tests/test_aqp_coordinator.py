@@ -46,6 +46,36 @@ class Lifecycle(IsolatedAsyncioTestCase):
                     source_health={self.sid: dict(state="ok", last_success="previous")},
                     invoices={"old": {"document": "saved.pdf"}}, seen=[self.sid + ":old"])
 
+    async def test_daily_windtre_and_explicit_sync(self):
+        from datetime import timedelta
+        c = self.c
+        sid = "windtre_native"
+        source = c.db["sources"][sid] = dict(kind="portal", provider="windtre", active=True)
+        c.exporter = Mock()
+        c.poll = AsyncMock()
+        c.commit = AsyncMock()
+        now = datetime.now(timezone.utc)
+        self.assertTrue(c._due(sid, source))
+        health = c.db["source_health"][sid] = dict(state="ok", last_attempt=now.isoformat())
+        await c._async_update_data()
+        c.poll.assert_awaited_once_with(self.sid, c.db["sources"][self.sid])
+        c.poll.reset_mock()
+        await c.sync_source(sid)
+        c.poll.assert_awaited_once_with(sid, source)
+        c.poll.reset_mock()
+        await c.sync_source()
+        c.poll.assert_any_await(sid, source)
+        health.update(state="error", last_attempt=(now - timedelta(hours=23, minutes=59)).isoformat())
+        self.assertFalse(c._due(sid, source))
+        health["last_attempt"] = (now - timedelta(days=1)).isoformat()
+        self.assertTrue(c._due(sid, source))
+        health["state"] = "auth_required"
+        self.assertFalse(c._due(sid, source))
+        source["active"] = False
+        c.poll.reset_mock()
+        await c.sync_source(sid)
+        c.poll.assert_not_awaited()
+
     def client(self):
         return types.SimpleNamespace(provider="aqp", access=AsyncMock(), selected={"00123"},
                                      confirmed_history=set())

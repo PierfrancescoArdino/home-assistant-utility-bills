@@ -245,15 +245,30 @@ class BillsCoordinator(DataUpdateCoordinator):
         return "error" if invalid and state != "auth_required" else state
 
     async def _async_update_data(self):
-        return await self._refresh_sources()
+        return await self._refresh_sources(scheduled=True)
 
-    async def _refresh_sources(self, source_id=None):
+    def _due(self, sid, source):
+        """Use the persisted attempt time so a reload cannot reset the daily interval."""
+        if sid != "windtre_native" or source.get("provider") != "windtre":
+            return True
+        health = self.db["source_health"].get(sid, {})
+        if health.get("state") == "auth_required":
+            return False
+        try:
+            last = datetime.fromisoformat(health.get("last_attempt"))
+            elapsed = datetime.now(timezone.utc) - last
+        except (ValueError, TypeError, OverflowError):
+            return True
+        return elapsed < timedelta(0) or elapsed >= timedelta(days=1)
+
+    async def _refresh_sources(self, source_id=None, *, scheduled=False):
         async with self.sync_lock:
             if source_id is not None and source_id not in self.db["sources"]:
                 raise ValueError("Unknown source")
             sources = list(self.db["sources"].items())
             await asyncio.gather(*(self.poll(sid, source) for sid, source in sources
-                if source["active"] and source_id in (None, sid)))
+                if source["active"] and source_id in (None, sid)
+                and (not scheduled or self._due(sid, source))))
             async with self.lock:
                 updated = deepcopy(self.db)
                 updated["last_sync"] = datetime.now(timezone.utc).isoformat()
@@ -611,10 +626,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                 if source.get("active"):
                     await self.hass.async_add_executor_job(
                         manager.configure, self.aqp_directory, list(source["links"].values()), True)
-        if source_id is None:
-            await self.async_request_refresh()
-        else:
-            self.async_set_updated_data(await self._refresh_sources(source_id))
+        # Explicit sync (one source or all) bypasses the scheduler, never a pause.
+        self.async_set_updated_data(await self._refresh_sources(source_id))
 
     def snapshot(self):
         return {'metrics':build_metrics(self.db,dt_util.now().date()),'last_sync':self.db.get('last_sync'),'invoices': deepcopy(self.db['invoices']), 'errors':len(self.db['errors']), 'start_date':self.db['sources'].get('legacy',{}).get('start_date',self.config.get('start_date','')), 'folder':self.db['sources'].get('legacy',{}).get('folder',self.config.get('folder','')), 'supplies':deepcopy(self.db['supplies']), 'properties':deepcopy(self.db['properties']), 'sources':public_sources(self.db)}
