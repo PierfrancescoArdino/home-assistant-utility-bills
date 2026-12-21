@@ -26,7 +26,16 @@
     "error": {
       "cannot_connect": "Connessione o apertura etichetta Gmail non riuscita.",
       "invalid_picker": "Inserisci il numero del progetto Google Cloud e la chiave API di Picker.",
-      "invalid_home": "Usa al massimo 100 caratteri."
+      "invalid_home": "Usa al massimo 100 caratteri.",
+      "windtre_selection": "Seleziona almeno una voce valida.",
+      "windtre_error": "Connessione non verificata. Riprova più tardi.",
+      "windtre_rate_limited": "Troppe richieste. Riprova più tardi.",
+      "windtre_format": "Formato non valido. Usa solo mToken o il JSON con questo solo campo.",
+      "windtre_http_401": "HTTP 401. WINDTRE ha respinto la richiesta. Verifica Authorization e la sessione dell’area Bollette.",
+      "windtre_http_403": "Accesso HTTP negato (403). La scadenza della sessione non è confermata.",
+      "windtre_session": "Il portale energia ha negato l’accesso. Controlla l’ultima richiesta riuscita.",
+      "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken.",
+      "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga."
     },
     "abort": {
       "single_instance_allowed": "È supportata una sola configurazione.",
@@ -492,9 +501,10 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Apri l’area Luce e Gas. In Strumenti per sviluppatori → Rete ricarica e scegli l’ultima POST /customer/contract con body.contracts nella risposta. In Payload copia mToken oppure il solo JSON con quel campo. Inseriscilo qui e tienilo privato.\n\nDopo la verifica scegli le forniture. La sessione viene salvata solo alla fine.",
+        "description": "Apri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.",
         "data": {
-          "token": "mToken"
+          "token": "mToken",
+          "authorization": "Authorization · client energia (Basic)"
         }
       },
       "windtre_select": {
@@ -536,10 +546,11 @@
       "windtre_error": "Connessione non verificata. Riprova più tardi.",
       "windtre_rate_limited": "Troppe richieste. Riprova più tardi.",
       "windtre_format": "Formato non valido. Usa solo mToken o il JSON con questo solo campo.",
-      "windtre_http_401": "WINDTRE ha rifiutato la richiesta HTTP (401). Verifica la sessione nel portale energia.",
+      "windtre_http_401": "HTTP 401. WINDTRE ha respinto la richiesta. Verifica Authorization e la sessione dell’area Bollette.",
       "windtre_http_403": "Accesso HTTP negato (403). La scadenza della sessione non è confermata.",
       "windtre_session": "Il portale energia ha negato l’accesso. Controlla l’ultima richiesta riuscita.",
-      "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken."
+      "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken.",
+      "windtre_client_format": "Controlla il formato di Authorization. Usa Basic seguito dal valore del client, su una sola riga."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",

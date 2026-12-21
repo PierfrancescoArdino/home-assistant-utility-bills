@@ -22,7 +22,7 @@ async def scan_windtre(self, sid, source):
     store = self.windtre_store()
     try:
         secret = await store.async_load()
-        if not secret:
+        if not secret or not secret.get("authorization"):
             return Scan("auth_required", None, "", stats)
         async with asyncio.timeout(150):
             await sync(self, source, secret, dt_util.now().date(), stats)

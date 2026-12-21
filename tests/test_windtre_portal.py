@@ -5,7 +5,7 @@ import sys
 import types
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 package = types.ModuleType("windtre_fixture")
 package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components/utility_bills")]
@@ -92,9 +92,37 @@ class WindtrePortalTest(IsolatedAsyncioTestCase):
                     (200, {"error": {"status": 429}}, "rate_limited")]:
                 post.return_value = status, data
                 with self.assertRaisesRegex(w.billing.BillingError, reason):
-                    await w.discover("sample")
+                    await w.discover("sample", "synthetic")
             contract = dict(userPracticeCode="demo", status="Attivo", commodity="GAS",
                             podPdr=dict(identificationCode="00000000000001"))
             post.return_value = 200, {"body": {"result": "OK", "contracts": [
                 contract, dict(contract, status="Cessato")]}}
-            self.assertEqual(await w.discover("sample"), [("gas", "00000000000001")])
+            self.assertEqual(await w.discover("sample", "synthetic"), [("gas", "00000000000001")])
+
+    def test_client_format(self):
+        value = "Basic " + base64.b64encode(b"example:synthetic").decode()
+        self.assertEqual(w.client_authorization(value), value)
+        self.assertEqual(w.client_authorization("Authorization: " + value), value)
+        for invalid in [None, "", "Bearer sample", "Basic bad!", value + "\r\nOther: x",
+                        "Basic " + base64.b64encode(b"no delimiter").decode()]:
+            with self.assertRaisesRegex(w.billing.BillingError, "^client_format$"):
+                w.client_authorization(invalid)
+
+    async def test_transport_scope(self):
+        client = MagicMock()
+        value = "Basic " + base64.b64encode(b"example:synthetic").decode()
+        client.ClientSession.return_value.__aenter__.return_value = MagicMock()
+        request = client.ClientSession.return_value.__aenter__.return_value.request
+        request.return_value.__aenter__.return_value.status = 401
+        with patch.dict(sys.modules, {"aiohttp": client}):
+            async with w.transport("sample", value) as (post, get):
+                self.assertEqual(await post(w.billing.BASE + "/customer/contract", None), (401, {}))
+                await get(w.billing.BASE + "/document/download/example", 2048)
+                with self.assertRaises(w.billing.BillingError):
+                    await post("https://example.invalid/", None)
+        self.assertEqual(client.ClientSession.call_args.kwargs["headers"]["Authorization"], value)
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args_list[0].kwargs["json"], {"mToken": "sample"})
+        self.assertNotIn("json", request.call_args_list[1].kwargs)
+        for call in request.call_args_list:
+            self.assertFalse(call.kwargs["allow_redirects"])

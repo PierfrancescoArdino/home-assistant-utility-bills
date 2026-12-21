@@ -30,8 +30,28 @@ def session_value(value):
     return value
 
 
-async def discover(token):
-    async with transport(token) as (post, _):
+def client_authorization(value):
+    """Only accept a single Basic credential, never arbitrary headers."""
+    if not isinstance(value, str) or len(value) > 4096 or "\r" in value or "\n" in value:
+        raise billing.BillingError("client_format")
+    value = value.strip()
+    if value.lower().startswith("authorization:"):
+        value = value.partition(":")[2].strip()
+    scheme, _, encoded = value.partition(" ")
+    if scheme.lower() == "basic":
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            pass
+        else:
+            user, _, password = raw.partition(b":")
+            if user and password and not any(b < 32 or b == 127 for b in raw):
+                return "Basic " + encoded
+    raise billing.BillingError("client_format")
+
+
+async def discover(token, authorization):
+    async with transport(token, authorization) as (post, _):
         status, data = await post(billing.BASE + "/customer/contract", None)
     if status in (401, 403):
         raise billing.BillingError("http_" + str(status))
@@ -96,9 +116,10 @@ def attachment(body, limit):
 
 
 @asynccontextmanager
-async def transport(token):
+async def transport(token, authorization):
     import aiohttp
     headers = {"Accept": "application/json, text/javascript, */*; q=0.01", "Origin": ORIGIN, "Referer": ORIGIN + "/"}
+    headers["Authorization"] = client_authorization(authorization)
     async with aiohttp.ClientSession(headers=headers,
                                      json_serialize=lambda obj: json.dumps(obj, separators=(",", ":")),
                                      cookie_jar=aiohttp.DummyCookieJar(),
@@ -161,7 +182,7 @@ async def sync(coordinator, source, secret, today, stats):
     if not selected or None in selected or [list(p) for p in selected] != secret["points"]:
         raise billing.BillingError("selection_changed")
     seen = get_seen(coordinator.db, SID)
-    async with transport(secret["token"]) as (post, get):
+    async with transport(secret["token"], secret["authorization"]) as (post, get):
         client = Windtre(post, get, selected, today, existing(coordinator.db))
         async for uid, record, pdf in portals.pull(client, seen, isolate_invalid=True, stats=stats):
             await asyncio.sleep(2)

@@ -26,7 +26,16 @@
     "error": {
       "cannot_connect": "Cannot connect or open the Gmail label.",
       "invalid_picker": "Enter the Google Cloud project number and Picker API key.",
-      "invalid_home": "Use up to 100 characters."
+      "invalid_home": "Use up to 100 characters.",
+      "windtre_selection": "Select at least one valid option.",
+      "windtre_error": "Connection not verified. Try later.",
+      "windtre_rate_limited": "Too many requests. Try later.",
+      "windtre_format": "Invalid format. Use mToken or a JSON object with just that field.",
+      "windtre_http_401": "HTTP 401. WINDTRE rejected the request. Check Authorization and the Bills session.",
+      "windtre_http_403": "HTTP access denied (403). Session expiry is unconfirmed.",
+      "windtre_session": "The energy portal denied access. Check the latest successful request.",
+      "windtre_expired": "WINDTRE reports an expired session. Reopen the energy portal and update mToken.",
+      "windtre_client_format": "Check Authorization. Use Basic followed by the client value on one line."
     },
     "abort": {
       "single_instance_allowed": "Only one configuration is supported.",
@@ -492,9 +501,10 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Open the energy portal. In Developer tools → Network reload and choose the latest POST /customer/contract with body.contracts in its response. Copy mToken from Payload or the JSON containing only that field. Paste it here and keep it private.\n\nChoose supplies after verification. The session is saved only at the end.",
+        "description": "Open Bills in the energy portal. In Network find POST /customer/contract (singular) with body.contracts in the response.\n\n1. Find mToken in Payload.\n2. For Authorization use an authorized Basic credential for the energy client, including the Basic prefix.\n\nKeep both fields private. Select supplies after validation. HTTP 401 alone does not confirm session expiry.",
         "data": {
-          "token": "mToken"
+          "token": "mToken",
+          "authorization": "Authorization · energy client (Basic)"
         }
       },
       "windtre_select": {
@@ -536,10 +546,11 @@
       "windtre_error": "Connection not verified. Try later.",
       "windtre_rate_limited": "Too many requests. Try later.",
       "windtre_format": "Invalid format. Use mToken or a JSON object with just that field.",
-      "windtre_http_401": "WINDTRE rejected the HTTP request (401). Check your energy portal session.",
+      "windtre_http_401": "HTTP 401. WINDTRE rejected the request. Check Authorization and the Bills session.",
       "windtre_http_403": "HTTP access denied (403). Session expiry is unconfirmed.",
       "windtre_session": "The energy portal denied access. Check the latest successful request.",
-      "windtre_expired": "WINDTRE reports an expired session. Reopen the energy portal and update mToken."
+      "windtre_expired": "WINDTRE reports an expired session. Reopen the energy portal and update mToken.",
+      "windtre_client_format": "Check Authorization. Use Basic followed by the client value on one line."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
