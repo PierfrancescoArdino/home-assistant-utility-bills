@@ -53,3 +53,30 @@ class TestWindtre(TestCase):
         item["request"]["url"] = "https://apigw.windtre.it/api/document/secret"
         item["response"]["content"] = {"mimeType": "application/pdf; charset=binary", "text": "secret"}
         self.assertEqual(summarize([None, {}, item])["eventi"], [{"indice": 2, "http": 200, "gateway": "apigw", "metodo": "POST", "tipo": "pdf"}])
+
+    def test_details_separate_document_history_and_preflight(self):
+        def event(path, body, method="POST"):
+            row = sample(body)
+            row["request"].update(url="https://apigw.windtre.it/api/v1/" + path, method=method)
+            return row
+        items = [event("customer/contract", [{"pod":"secret", "pdr":"secret"}]),
+                 event("contract/secret/bill", {"data":[{"billId":"secret","totalAmount":1}]}),
+                 event("document/secret/bill", {"status":"KO","messages":["La bolletta non è ancora disponibile."]}),
+                 event("document/secret/bill", {}, "OPTIONS"),
+                 event("document/secret/bill", {"data":{"secret-key":"JVBERi0secret"}})]
+        rows = summarize(items, details=True)["eventi"]
+        self.assertEqual([r["tipo"] for r in rows], ["contratti","righe_bollette","documento","preflight","pdf_rilevato"])
+        self.assertEqual(rows[0]["utenze_riconosciute"], ["gas","luce"])
+        self.assertIn("messaggio_non_disponibile", rows[2]["segnali"])
+        self.assertNotIn("secret", json.dumps(rows))
+
+    def test_details_no_false_pdf_or_login(self):
+        item = sample({})
+        item["request"]["url"] = "https://apigw.windtre.it/document/secret/bill"
+        for content,expected in [({}, "corpo_assente"), ({"text":"<html>secret</html>"}, "markup"),
+                                 ({"text":"not JSON"}, "non_json")]:
+            item["response"]["content"] = content
+            event = summarize([item], True)["eventi"][0]
+            self.assertEqual(event["formato"], expected)
+            self.assertEqual(event["segnali"], [])
+            self.assertNotIn("secret", json.dumps(event))

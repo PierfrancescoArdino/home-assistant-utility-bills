@@ -85,7 +85,126 @@ def billing_metadata(path, res):
     return {"tipo": "possibile_storico", "utenze_riconosciute": sorted(tags)}
 
 
-def summarize(entries):
+# Only known labels are emitted, even for malformed or unrecognized responses.
+ROUTES = [
+    (r"/document/[^/]+/bills?", "documento"),
+    (r"/contract/[^/]+/bills?", "storico"),
+    (r"/customer/contracts?", "contratti"),
+    (r"/customer", "cliente"),
+    (r"/consumption", "consumi"),
+    (r"/reading", "letture"),
+    (r"/unpaid", "insoluti"),
+]
+KNOWN = {k.lower(): k for k in (
+    "billId", "invoiceId", "documentId", "contractId", "customerId", "billNumber",
+    "invoiceNumber", "issueDate", "dueDate", "paymentStatus", "totalAmount", "residualAmount",
+    "pod", "pdr", "page", "size", "pageSize", "offset", "limit", "startDate", "endDate",
+    "bill", "bills", "invoices", "contracts", "documents", "pdf", "fileName", "base64",
+    "status", "errorCodes", "messages", "data", "commodity", "utility", "supplyType",
+    "serviceType", "documentAvailable", "pdfAvailable", "downloadable", "available",
+)}
+UNAVAILABLE = re.compile(r"(?:bolletta|fattura|documento|pdf)\s+non\s+(?:è\s+)?(?:ancora\s+)?disponibile\b", re.I)
+
+
+def json_body(content):
+    raw = content.get("text")
+    if not isinstance(raw, str) or not raw:
+        return None, "corpo_assente"
+    if len(raw) > 16_000_000:
+        return None, "oltre_limite"
+    try:
+        if content.get("encoding") == "base64":
+            binary = base64.b64decode(raw, validate=True)
+            if binary.startswith(b"%PDF-"):
+                return None, "pdf"
+            raw = binary.decode("utf-8-sig")
+        if raw.startswith("%PDF-"):
+            return None, "pdf"
+        if raw.lstrip().startswith("<"):
+            return None, "markup"
+        if raw.lstrip().startswith("JVBERi0"):
+            return None, "pdf_base64"
+        return json.loads(raw), "json"
+    except (ValueError, RecursionError):
+        return None, "non_json"
+
+
+def inspect_body(obj):
+    fields, tags, signals = set(), set(), set()
+    rows = 0
+
+    def visit(value, depth=0):
+        nonlocal rows
+        if depth > 10:
+            return
+        if isinstance(value, dict):
+            keys = {k.lower() for k in value}
+            if keys & {"issuedate", "billnumber", "invoicenumber", "billid", "invoiceid"} and keys & {
+                    "totalamount", "paymentstatus", "residualamount", "duedate"}:
+                rows += 1
+            for k, v in value.items():
+                key = k.lower()
+                if key in KNOWN:
+                    fields.add(KNOWN[key])
+                if key in ("pod", "pdr") and isinstance(v, str) and v.strip():
+                    tags.add("luce" if key == "pod" else "gas")
+                if key in ("commodity", "utility", "supplytype", "commoditytype", "servicetype") and isinstance(v, str):
+                    tag = {"electricity":"luce", "luce":"luce", "power":"luce", "energia elettrica":"luce",
+                           "gas":"gas", "gas naturale":"gas"}.get(v.strip().lower())
+                    if tag:
+                        tags.add(tag)
+                if key in ("documentavailable", "pdfavailable", "downloadable") and v is False:
+                    signals.add("flag_documento_non_disponibile")
+                if (key == "errorcodes" and v) or (key == "status" and str(v).upper() in {"ERROR", "KO", "FAIL", "FAILED"}):
+                    signals.add("errore_applicativo")
+                visit(v, depth+1)
+        elif isinstance(value, list):
+            for child in value[:200]:
+                visit(child, depth+1)
+        elif isinstance(value, str):
+            if value.startswith(("JVBERi0", "data:application/pdf;base64,JVBERi0")):
+                signals.add("pdf_base64")
+            if UNAVAILABLE.search(value[:2000]):
+                signals.add("messaggio_non_disponibile")
+
+    visit(obj)
+    return sorted(fields), sorted(tags), sorted(signals), rows
+
+
+def detail(path, req, res):
+    route = next((name for pattern, name in ROUTES if re.search(pattern + r"/?$", path, re.I)), None)
+    if not route and not BILLING.search(path) and not re.search(r"/(?:documents?|pdf|download)(?:/|$)", path, re.I):
+        if not str((res.get("content") or {}).get("mimeType", "")).lower().startswith("application/pdf"):
+            return None
+    method = req.get("method")
+    if method == "OPTIONS":
+        return {"tipo": "preflight", "operazione": route or "altra"}
+    content = res.get("content") or {}
+    obj, kind = json_body(content)
+    fields, tags, signals, rows = inspect_body(obj)
+    if kind == "non_json" and UNAVAILABLE.search(str(content.get("text", ""))[:2000]):
+        signals.append("messaggio_non_disponibile")
+    if res.get("status") in (401, 403):
+        signals.append("accesso_rifiutato")
+    post, _ = json_body(req.get("postData") or {})
+    request_fields, request_tags, _, _ = inspect_body(post)
+    if kind in ("pdf", "pdf_base64") or "pdf_base64" in signals:
+        category = "pdf_rilevato"
+    elif kind == "markup":
+        category = "pagina"
+    elif rows:
+        category = "righe_bollette"
+    elif route:
+        category = route
+    else:
+        category = "da_classificare"
+    return dict(tipo=category, operazione=route or "altra", formato=kind,
+                campi_richiesta=request_fields, campi_risposta=fields,
+                utenze_riconosciute=sorted(set(tags + request_tags)),
+                righe_candidate=rows, segnali=signals)
+
+
+def summarize(entries, details=False):
     events = []
     for i, entry in enumerate(entries):
         try:
@@ -98,11 +217,11 @@ def summarize(entries):
                 if event:
                     events.append(dict(indice=i, tipo="rinnovo", **event))
             elif not url.path.startswith("/api/v0/analytics/"):
-                meta = billing_metadata(url.path, res)
+                meta = detail(url.path, req, res) if details else billing_metadata(url.path, res)
                 if meta:
                     status = res.get("status")
                     meta["gateway"] = "apigw" if url.hostname == "apigw.windtre.it" else "altro_windtre"
-                    meta["metodo"] = req.get("method") if req.get("method") in ("POST", "GET") else "altro"
+                    meta["metodo"] = req.get("method") if req.get("method") in ("POST", "GET", "OPTIONS", "HEAD") else "altro"
                     events.append(dict(indice=i, http=status if type(status) is int and 100 <= status <= 599 else None, **meta))
         except (ValueError, AttributeError, KeyError, TypeError):
             continue
@@ -113,6 +232,7 @@ def summarize(entries):
 def main():
     parser = argparse.ArgumentParser(description="Analisi locale WINDTRE senza richieste di rete")
     parser.add_argument("har", type=Path)
+    parser.add_argument("--dettagli", action="store_true", help="Distingue risposte JSON, preflight, pagine e documenti")
     args = parser.parse_args()
     try:
         path = args.har.expanduser()
@@ -121,7 +241,7 @@ def main():
         entries = json.loads(path.read_text(encoding="utf-8-sig"))["log"]["entries"]
         if not isinstance(entries, list):
             raise ValueError
-        print(json.dumps(summarize(entries), indent=2))
+        print(json.dumps(summarize(entries, details=args.dettagli), indent=2))
     except (ValueError, OSError, TypeError, KeyError, RecursionError):
         parser.exit(2, "HAR non leggibile o incompleto. Nessun dato inviato.\n")
 
