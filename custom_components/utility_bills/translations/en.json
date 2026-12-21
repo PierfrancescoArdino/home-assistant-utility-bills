@@ -48,7 +48,8 @@
           "edison_account": "Edison",
           "aqp_add": "MyAQP",
           "add_source": "Email · IMAP",
-          "skip_intro": "Set up later"
+          "skip_intro": "Set up later",
+          "windtre_energy": "WINDTRE Luce e Gas"
         },
         "description": "{guide}"
       },
@@ -491,10 +492,23 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Sign in to the energy portal. Open Developer tools → Network, reload and select the POST ending in /customer/contract. In Payload copy only the mToken value without quotes and paste it here. Keep it private.\\n\\nSelect supplies for the last 12 months. Saving replaces the session and enables sync. Repeat when expired. Mail stays independent.",
+        "description": "Open the energy portal. In Developer tools → Network reload and choose the latest POST /customer/contract with body.contracts in its response. Copy mToken from Payload or the JSON containing only that field. Paste it here and keep it private.\n\nChoose supplies after verification. The session is saved only at the end.",
         "data": {
-          "token": "mToken",
-          "selected": "Supplies"
+          "token": "mToken"
+        }
+      },
+      "windtre_select": {
+        "title": "Supplies found on WINDTRE",
+        "description": "Select supplies for the last 12 months. Existing allocations are preserved. For new supplies, choose a property next. Completing setup replaces the previous selection and starts sync.",
+        "data": {
+          "selected": "Active supplies"
+        }
+      },
+      "windtre_map": {
+        "title": "Link supply",
+        "description": "{supply} · The property will cover the full cost without reimbursement. Shares can be changed later.",
+        "data": {
+          "home": "Property"
         }
       }
     },
@@ -518,10 +532,14 @@
       "aqp_expired": "Access denied or expired. Sign in again.",
       "aqp_mapping": "Check the mapping, fields and portal response.",
       "aqp_network": "Session check failed. Try again later.",
-      "windtre_auth": "Session rejected. Sign in again.",
-      "windtre_selection": "Check the selected supplies and their POD or PDR against this account.",
-      "windtre_limit": "Too many requests. Try later.",
-      "windtre_error": "Connection not verified. Try later."
+      "windtre_selection": "Select at least one valid option.",
+      "windtre_error": "Connection not verified. Try later.",
+      "windtre_rate_limited": "Too many requests. Try later.",
+      "windtre_format": "Invalid format. Use mToken or a JSON object with just that field.",
+      "windtre_http_401": "WINDTRE rejected the HTTP request (401). Check your energy portal session.",
+      "windtre_http_403": "HTTP access denied (403). Session expiry is unconfirmed.",
+      "windtre_session": "The energy portal denied access. Check the latest successful request.",
+      "windtre_expired": "WINDTRE reports an expired session. Reopen the energy portal and update mToken."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
@@ -531,7 +549,9 @@
       "aqp_no_supply": "Add an AQP water supply with the matching contract number.",
       "aqp_checked": "**Local check results**\n\n- PDF matches · {matched}\n- Supplies without PDFs · {missing}\n- PDFs to review · {review}\n\nOpen the bill history to check the contract and amount on the original PDF.",
       "edison_missing": "The account has changed. Reopen settings.",
-      "windtre_no_supply": "First configure an active WINDTRE supply with a POD or PDR."
+      "windtre_no_supply": "WINDTRE returned no active energy supplies.",
+      "windtre_conflict": "Check whether the POD or PDR is already inactive locally. No changes saved.",
+      "windtre_no_home": "Create a property before linking new supplies."
     }
   },
   "selector": {

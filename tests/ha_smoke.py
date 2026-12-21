@@ -104,7 +104,11 @@ async def smoke():
             form = await post(resource, {"next_step_id": "connections"})
             assert "windtre_energy" in form["menu_options"]
             form = await post(resource, {"next_step_id": "windtre_energy"})
-            assert form["type"] == "abort" and form["reason"] == "windtre_no_supply"
+            assert form["step_id"] == "windtre_energy" and [f["name"] for f in form["data_schema"]] == ["token"]
+            form = await post(resource, {"token": "invalid token"})
+            assert form["errors"]["base"] == "windtre_format" and "invalid token" not in str(form)
+            async with session.delete(URL + resource) as response:
+                assert response.status in (200, 204)
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
             form = await post(resource, {"next_step_id": "connections"})

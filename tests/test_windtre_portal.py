@@ -64,3 +64,37 @@ class WindtrePortalTest(IsolatedAsyncioTestCase):
         source = dict(kind="portal", provider="windtre")
         self.assertIs(providers.adapter(w.SID, source), providers.scan_windtre)
         self.assertIs(providers.adapter("other", source), providers.scan_portal)
+
+    def test_new_and_existing(self):
+        db = dict(properties={"A": dict(name="Casa", active=True)}, supplies={}, invoices={})
+        pairs = [("gas", "00000000000001"), ("electricity", "IT001E00000001")]
+        maps = {pair: dict(property_id="", percent="0.00", shared_properties={"A":"100.00"})
+                for pair in pairs}
+        ids = w.link_points(db, pairs, maps)
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(w.link_points(db, pairs, {}), ids)
+        self.assertEqual(len(db["supplies"]), 2)
+        self.assertEqual(w.local_points(db), dict(zip(ids, pairs)))
+
+    async def test_discovery(self):
+        for value in ('sample', '"sample"', '{"mToken":"sample"}'):
+            self.assertEqual(w.session_value(value), "sample")
+        for value in ('', 'invalid token', '{"mToken":"sample","other":1}'):
+            with self.assertRaisesRegex(w.billing.BillingError, "format"):
+                w.session_value(value)
+        post = AsyncMock()
+        with patch.object(w, "transport") as ctx:
+            ctx.return_value.__aenter__.return_value = (post, None)
+            for status, data, reason in [
+                    (403, {}, "http_403"), (401, {}, "http_401"),
+                    (200, {"error": {"status": 401, "description": "session expired"}}, "expired"),
+                    (200, {"error": {"status": 401}}, "session"),
+                    (200, {"error": {"status": 429}}, "rate_limited")]:
+                post.return_value = status, data
+                with self.assertRaisesRegex(w.billing.BillingError, reason):
+                    await w.discover("sample")
+            contract = dict(userPracticeCode="demo", status="Attivo", commodity="GAS",
+                            podPdr=dict(identificationCode="00000000000001"))
+            post.return_value = 200, {"body": {"result": "OK", "contracts": [
+                contract, dict(contract, status="Cessato")]}}
+            self.assertEqual(await w.discover("sample"), [("gas", "00000000000001")])

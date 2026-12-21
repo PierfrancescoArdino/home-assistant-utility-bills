@@ -13,6 +13,56 @@ SID = "windtre_native"
 ORIGIN = "https://my.windtrelucegas.it"
 
 
+def session_value(value):
+    """Allow just the session value, its JSON string or the single-field body."""
+    value = value.strip()
+    if value.startswith(('"', '{')):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise billing.BillingError("format") from None
+        if isinstance(value, dict) and set(value) == {"mToken"}:
+            value = value["mToken"]
+    if (not isinstance(value, str) or not value or len(value) > 32768
+            or not value.isascii() or not value.isprintable()
+            or any(c in value for c in ' "{}<>') or value.startswith("eyJ") and value.count(".") == 2):
+        raise billing.BillingError("format")
+    return value
+
+
+async def discover(token):
+    async with transport(token) as (post, _):
+        status, data = await post(billing.BASE + "/customer/contract", None)
+    if status in (401, 403):
+        raise billing.BillingError("http_" + str(status))
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict) and str(error.get("status")) in ("401", "403"):
+        reason = str(error.get("description", "")).lower()
+        if "expir" in reason or "scadut" in reason:
+            raise billing.BillingError("expired")
+        raise billing.BillingError("session")
+    body = billing.unpack(status, data)
+    return [(kind, point) for kind, point, _ in billing.supplies(body)]
+
+
+def link_points(db, pairs, mappings):
+    """Reuse exact active matches, create only explicitly mapped new supplies."""
+    from .supplies import save_supply
+    if not pairs or len(set(pairs)) != len(pairs):
+        raise ValueError("Invalid selection")
+    selected = []
+    for kind, point in pairs:
+        values = dict(provider="windtre", utility=kind, contract_id=point, active=True)
+        sid = find_supply(db["supplies"], values)
+        if not sid:
+            if (kind, point) not in mappings:
+                raise ValueError("Supply changed")
+            name = "WINDTRE " + ("Luce" if kind == "electricity" else "Gas") + " · " + point[-4:]
+            sid = save_supply(db, dict(values, name=name, **mappings[kind, point]))
+        selected.append(sid)
+    return selected
+
+
 def local_points(db):
     return {sid: (item["utility"], normalize_contract(item["contract_id"]))
             for sid, item in db["supplies"].items()
@@ -48,8 +98,10 @@ def attachment(body, limit):
 @asynccontextmanager
 async def transport(token):
     import aiohttp
-    headers = {"Accept": "application/json", "Origin": ORIGIN, "Referer": ORIGIN + "/"}
-    async with aiohttp.ClientSession(headers=headers, cookie_jar=aiohttp.DummyCookieJar(),
+    headers = {"Accept": "application/json, text/javascript, */*; q=0.01", "Origin": ORIGIN, "Referer": ORIGIN + "/"}
+    async with aiohttp.ClientSession(headers=headers,
+                                     json_serialize=lambda obj: json.dumps(obj, separators=(",", ":")),
+                                     cookie_jar=aiohttp.DummyCookieJar(),
                                      timeout=aiohttp.ClientTimeout(total=25)) as session:
         async def request(method, url, limit, **kwargs):
             if not url.startswith(billing.BASE + "/"):

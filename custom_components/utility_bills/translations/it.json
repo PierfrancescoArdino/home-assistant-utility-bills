@@ -48,7 +48,8 @@
           "edison_account": "Edison",
           "aqp_add": "MyAQP",
           "add_source": "Email · IMAP",
-          "skip_intro": "Configura più tardi"
+          "skip_intro": "Configura più tardi",
+          "windtre_energy": "WINDTRE Luce e Gas"
         },
         "description": "{guide}"
       },
@@ -491,10 +492,23 @@
       },
       "windtre_energy": {
         "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Accedi all’area Luce e Gas dal browser. In Strumenti per sviluppatori → Rete, ricarica la pagina e seleziona la POST che termina con /customer/contract. In Payload copia solo il valore di mToken senza virgolette e incollalo qui. Tienilo privato.\\n\\nSeleziona le forniture da sincronizzare per gli ultimi 12 mesi. Il salvataggio sostituisce la sessione e riattiva il collegamento. Alla scadenza ripeti la procedura. La posta resta indipendente.",
+        "description": "Apri l’area Luce e Gas. In Strumenti per sviluppatori → Rete ricarica e scegli l’ultima POST /customer/contract con body.contracts nella risposta. In Payload copia mToken oppure il solo JSON con quel campo. Inseriscilo qui e tienilo privato.\n\nDopo la verifica scegli le forniture. La sessione viene salvata solo alla fine.",
         "data": {
-          "token": "mToken",
-          "selected": "Forniture"
+          "token": "mToken"
+        }
+      },
+      "windtre_select": {
+        "title": "Forniture trovate su WINDTRE",
+        "description": "Seleziona le forniture da sincronizzare per gli ultimi 12 mesi. Quelle già configurate mantengono le quote. Per le nuove scegli l’immobile nel passaggio successivo. Al termine la selezione sostituisce quella precedente e avvia la sincronizzazione.",
+        "data": {
+          "selected": "Forniture attive"
+        }
+      },
+      "windtre_map": {
+        "title": "Associa la fornitura",
+        "description": "{supply} · Il costo sarà attribuito interamente all’immobile senza rimborso. Puoi cambiare le quote in seguito.",
+        "data": {
+          "home": "Immobile"
         }
       }
     },
@@ -518,10 +532,14 @@
       "aqp_expired": "Accesso rifiutato o scaduto. Accedi nuovamente.",
       "aqp_mapping": "Controlla la mappa, i campi e la risposta del portale.",
       "aqp_network": "Verifica della sessione non riuscita. Riprova più tardi.",
-      "windtre_auth": "Sessione rifiutata. Accedi di nuovo.",
-      "windtre_selection": "Seleziona forniture presenti in questo account e verifica POD e PDR.",
-      "windtre_limit": "Troppe richieste. Riprova più tardi.",
-      "windtre_error": "Connessione non verificata. Riprova più tardi."
+      "windtre_selection": "Seleziona almeno una voce valida.",
+      "windtre_error": "Connessione non verificata. Riprova più tardi.",
+      "windtre_rate_limited": "Troppe richieste. Riprova più tardi.",
+      "windtre_format": "Formato non valido. Usa solo mToken o il JSON con questo solo campo.",
+      "windtre_http_401": "WINDTRE ha rifiutato la richiesta HTTP (401). Verifica la sessione nel portale energia.",
+      "windtre_http_403": "Accesso HTTP negato (403). La scadenza della sessione non è confermata.",
+      "windtre_session": "Il portale energia ha negato l’accesso. Controlla l’ultima richiesta riuscita.",
+      "windtre_expired": "WINDTRE segnala che la sessione è scaduta. Riapri l’area energia e aggiorna mToken."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata.",
@@ -531,7 +549,9 @@
       "aqp_no_supply": "Aggiungi una fornitura acqua AQP con il numero di contratto corrispondente.",
       "aqp_checked": "**Esito della verifica locale**\n\n- PDF corrispondenti al registro · {matched}\n- Forniture senza PDF · {missing}\n- PDF da controllare · {review}\n\nIn caso di dubbi, apri lo storico e controlla contratto e importo sul PDF originale.",
       "edison_missing": "L’account è cambiato. Riapri la configurazione.",
-      "windtre_no_supply": "Configura prima una fornitura WINDTRE attiva con POD o PDR."
+      "windtre_no_supply": "WINDTRE non ha restituito forniture luce o gas attive.",
+      "windtre_conflict": "Verifica se il POD o PDR è già registrato come inattivo. Nessuna modifica salvata.",
+      "windtre_no_home": "Crea un immobile prima di associare nuove forniture."
     }
   },
   "selector": {

@@ -95,10 +95,10 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_show_menu(step_id="init", description_placeholders={"guide":
                 "Scegli una connessione. Le nuove forniture saranno interamente a carico del primo immobile, senza rimborso. Potrai cambiare le quote in seguito." if self._it else
                 "Select a connection. New supplies default to the first property without reimbursement. You can edit shares later."}, menu_options=[
-                "edison_account", "aqp_add", "add_source", "skip_intro"])
+                "edison_account", "windtre_energy", "aqp_add", "add_source", "skip_intro"])
         return self.async_show_menu(step_id="init", description_placeholders={"guide":
-            "Gestisci immobili e quote. Per collegare Edison, MyAQP o la posta scegli Connessioni." if self._it else
-            "Manage properties and shares. Choose Connections for Edison, MyAQP or email."}, menu_options=[
+            "Gestisci immobili e quote. Per collegare Edison, WINDTRE, MyAQP o la posta scegli Connessioni." if self._it else
+            "Manage properties and shares. Choose Connections for Edison, WINDTRE, MyAQP or email."}, menu_options=[
             "homes", "contracts", "connections", "archive", "advanced"])
 
     async def async_step_first_water(self, user_input=None):
@@ -141,31 +141,86 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             description_placeholders={"status": "\n".join(lines) or "—"})
 
     async def async_step_windtre_energy(self, user_input=None):
-        from .windtre_portal import SID, local_points, billing
-        c = self.coordinator
-        points = local_points(c.db)
-        if not points:
-            return self.async_abort(reason="windtre_no_supply")
+        from . import windtre_portal as wind
         errors = {}
+        self._wind_token = None
         if user_input is not None:
             try:
-                await c.configure_windtre(user_input["token"].strip(), user_input["selected"])
-            except billing.BillingError as exc:
-                errors["base"] = {"authorization_required": "windtre_auth",
-                                  "selection_changed": "windtre_selection",
-                                  "rate_limited": "windtre_limit"}.get(str(exc), "windtre_error")
+                token = wind.session_value(user_input["token"])
+                pairs = await wind.discover(token)
+            except wind.billing.BillingError as exc:
+                reason = str(exc)
+                errors["base"] = "windtre_" + reason if reason in (
+                    "http_401", "http_403", "format", "session", "expired", "rate_limited"
+                ) else "windtre_error"
             except Exception:
                 errors["base"] = "windtre_error"
             else:
-                return self.async_create_entry(title="", data=dict(self.config_entry.options))
-        previous = c.db["sources"].get(SID, {}).get("selected", [])
-        opts = [{"value": k, "label": c.db["supplies"][k]["name"] + " · …" + point[-4:]}
-                for k, (_, point) in points.items()]
+                if not pairs:
+                    return self.async_abort(reason="windtre_no_supply")
+                self._wind_token = token
+                self._wind_choices = {str(i): pair for i, pair in enumerate(pairs)}
+                return await self.async_step_windtre_select()
         hidden = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
         return self.async_show_form(step_id="windtre_energy", errors=errors,
-            data_schema=vol.Schema({vol.Required("token"): hidden,
-                vol.Required("selected", default=[k for k in previous if k in points]):
-                    selector.SelectSelector(selector.SelectSelectorConfig(options=opts, multiple=True))}))
+            data_schema=vol.Schema({vol.Required("token"): hidden}))
+
+    def _wind_label(self, pair):
+        kind, point = pair
+        label = ("Luce" if self._it else "Electricity") if kind == "electricity" else "Gas"
+        return label + " · " + ("POD" if kind == "electricity" else "PDR") + " …" + point[-6:]
+
+    async def async_step_windtre_select(self, user_input=None):
+        from .windtre_portal import SID, local_points
+        db = self.coordinator.db
+        local = {pair: sid for sid, pair in local_points(db).items()}
+        previous = db["sources"].get(SID, {}).get("selected", [])
+        errors = {}
+        if user_input is not None:
+            keys = user_input["selected"]
+            if keys and len(set(keys)) == len(keys) and set(keys) <= self._wind_choices.keys():
+                self._wind_pairs = [self._wind_choices[k] for k in keys]
+                self._wind_new = [pair for pair in self._wind_pairs if pair not in local]
+                self._wind_maps = {}
+                return await self.async_step_windtre_map()
+            errors["base"] = "windtre_selection"
+        options, defaults = [], []
+        for key, pair in self._wind_choices.items():
+            sid = local.get(pair)
+            hint = db["supplies"][sid]["name"] if sid else ("Nuova" if self._it else "New")
+            options.append(dict(value=key, label=self._wind_label(pair) + " · " + hint))
+            if sid in previous:
+                defaults.append(key)
+        return self.async_show_form(step_id="windtre_select", errors=errors,
+            data_schema=vol.Schema({vol.Required("selected", default=defaults):
+                selector.SelectSelector(selector.SelectSelectorConfig(options=options, multiple=True,
+                    mode=selector.SelectSelectorMode.LIST))}))
+
+    async def async_step_windtre_map(self, user_input=None):
+        homes = [{"value": k, "label": v["name"]}
+                 for k, v in self.coordinator.db["properties"].items() if v["active"]]
+        errors = {}
+        if user_input is not None:
+            pid = user_input["home"]
+            if pid not in {h["value"] for h in homes}:
+                errors["base"] = "windtre_selection"
+            else:
+                self._wind_maps[self._wind_new.pop(0)] = dict(
+                    property_id="", percent="0.00", shared_properties={pid: "100.00"})
+        if self._wind_new:
+            if not homes:
+                return self.async_abort(reason="windtre_no_home")
+            return self.async_show_form(step_id="windtre_map", errors=errors,
+                description_placeholders={"supply": self._wind_label(self._wind_new[0])},
+                data_schema=vol.Schema({vol.Required("home"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=homes))}))
+        try:
+            await self.coordinator.configure_windtre(self._wind_token, self._wind_pairs, self._wind_maps)
+        except (ValueError, KeyError):
+            return self.async_abort(reason="windtre_conflict")
+        finally:
+            self._wind_token = None
+        return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
     async def async_step_windtre_disconnect(self, user_input=None):
         if user_input and user_input.get("confirm"):
