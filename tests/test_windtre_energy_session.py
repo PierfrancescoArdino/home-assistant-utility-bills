@@ -58,6 +58,28 @@ class EnergySession(IsolatedAsyncioTestCase):
             ("/other?next=/login", "gateway"), ("https://www.windtre.it/", "website")]:
             self.assertEqual(r.redirect_category(location, r.ACCOUNT), expected)
 
+    def test_external_redirect_privacy(self):
+        for location in ("https://127.0.0.1/x", "https://[::1]/", "https://local/",
+                         "https://xn--example.org/", "https://bad%20host.example.org/"):
+            self.assertNotIn("dns_suffix", r.redirect_summary(location, r.ACCOUNT))
+        self.assertEqual(r.redirect_summary("https://user@secret.example.org/", r.ACCOUNT),
+                         {"redirect": "invalid"})
+        self.assertEqual(r.redirect_summary("//private.example.org/path?next=/login", r.ACCOUNT),
+                         {"redirect": "other_host", "dns_suffix": "example.org"})
+
+    async def test_external_redirect_no_follow(self):
+        client = MagicMock()
+        client.get.return_value.__aenter__.return_value = MagicMock(
+            status=302, headers={"Location": "https://private.example.org/challenge/private?secret=x#private"})
+        trace = []
+        with self.assertRaises(r.oauth.ServiceUnavailable):
+            await r.gateway(client, "private", diagnostics=trace)
+        client.get.assert_called_once()
+        self.assertFalse(client.get.call_args.kwargs["allow_redirects"])
+        self.assertEqual(trace, [{"stage": "account", "http": 302, "result": "http_error",
+                                  "redirect": "other_host", "dns_suffix": "example.org",
+                                  "purpose": "challenge"}])
+
     async def test_no_follow_or_location_disclosure(self):
         for account, stage in [(None, "account"), (ACCOUNT, "W3_ENERGY_BILLS")]:
             client = MagicMock()

@@ -242,9 +242,14 @@ class UtilityBillsCard extends HTMLElement {
             gateway:['Altro percorso del gateway','Other gateway path'],energy:['Luce e Gas','Energy portal'],
             customer_area:['Area clienti','Customer area'],website:['Sito WINDTRE','WINDTRE website']
           };
-          const detail=Object.hasOwn(redirects,step.redirect)?
+          let detail=Object.hasOwn(redirects,step.redirect)?
             this.tr('Reindirizzamento bloccato','Redirect blocked')+' · '+this.tr(...redirects[step.redirect]):
             this.tr(...outcomes[step.result]);
+          if(step.redirect==='other_host'){
+            if(/^[a-z][a-z0-9-]{0,22}\.[a-z]{2,12}$/.test(step.dns_suffix||''))detail+=' · …'+step.dns_suffix;
+            if(step.purpose==='sign_in')detail+=this.tr(' · Accesso',' · Sign-in');
+            if(step.purpose==='challenge')detail+=this.tr(' · Verifica richiesta',' · Verification required');
+          }
           info.append(this.el('div',step.stage+status+' · '+detail,step.result==='ok'?'muted':'warn'));
         }
         const reason=this.windReason(h.auth_reason||h.sync_reason);

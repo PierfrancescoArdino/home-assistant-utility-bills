@@ -84,6 +84,30 @@ def redirect_category(location, origin):
     return "customer_area" if host == "ac.windtre.it" else "website"
 
 
+def redirect_summary(location, origin):
+    """Keep only a short DNS suffix and fixed purpose, never the subdomain or URL."""
+    category = redirect_category(location, origin)
+    info = {"redirect": category}
+    if category != "other_host":
+        return info
+    target = urlsplit(urljoin(origin, location.strip()))
+    host = target.hostname.rstrip(".")
+    if len(host) > 253 or not all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in host.split(".")
+    ):
+        return info
+    suffix = ".".join(host.split(".")[-2:])
+    if re.fullmatch(r"[a-z][a-z0-9-]{0,22}\.[a-z]{2,12}", suffix) and not suffix.startswith("xn--"):
+        info["dns_suffix"] = suffix
+    path = target.path.lower()
+    if re.search(r"/(login|signin|authorize|oauth2|sso|sessione-scaduta)([./]|$)", path):
+        info["purpose"] = "sign_in"
+    elif re.search(r"/(captcha|challenge|blocked|denied|block)([./]|$)", path):
+        info["purpose"] = "challenge"
+    return info
+
+
 async def gateway(client, access, account=None, *, diagnostics=None):
     headers = dict(oauth.HEADERS, Authorization="Bearer " + access)
     if account is None:
@@ -92,15 +116,15 @@ async def gateway(client, access, account=None, *, diagnostics=None):
         customer, payload = account_link(account)
         headers["Customer-Id"] = customer
         request = client.post(BILLS, json=payload, headers=headers, allow_redirects=False)
-    # Only fixed labels and numeric HTTP statuses may reach diagnostics.
+    # Never expose request headers or the complete redirect destination.
     entry = {"stage": "account" if account is None else "W3_ENERGY_BILLS", "result": "transport"}
     if diagnostics is not None:
         diagnostics.append(entry)
     async with request as response:
         entry.update(http=response.status, result="http_error")
         if response.status in (301, 302, 303, 307, 308):
-            entry["redirect"] = redirect_category(response.headers.get("Location"),
-                                                  ACCOUNT if account is None else BILLS)
+            origin = ACCOUNT if account is None else BILLS
+            entry.update(redirect_summary(response.headers.get("Location"), origin))
         if response.status in (401, 403):
             raise oauth.AuthorizationRequired("account_denied" if account is None else "handoff_denied")
         if response.status == 429:
