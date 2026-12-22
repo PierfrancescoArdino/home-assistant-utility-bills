@@ -141,7 +141,12 @@ class UtilityBillsCard extends HTMLElement {
     this.expandedProvider=null;this.reset();
     this.tabs.scrollIntoView({block:'nearest'});
   }
+  windDeferred(source){
+    return source.active && source.provider==='windtre' && source.health?.state==='error' &&
+      source.health.last_scan?.gateway?.some(step=>step?.redirect==='other_host'&&step.dns_suffix==='perfdrive.com');
+  }
   sourceState(source){
+    if(this.windDeferred(source))return this.tr('Riprova in automatico','Automatic retry');
     const state=source.active?source.health?.state:'off';
     return ({ok:this.tr('Sincronizzato','Synced'),not_checked:this.tr('Primo controllo in attesa','First check pending'),
       waiting_selection:this.tr('Conferma le forniture','Confirm supplies'),waiting_worker:this.t('waiting_worker'),
@@ -223,6 +228,16 @@ class UtilityBillsCard extends HTMLElement {
       const line=this.el('div','','account'),info=this.el('div');
       info.append(this.el('strong',account.name+' · '+this.sourceState(account)));
       const h=account.health||{};
+      const deferred=this.windDeferred(account);
+      if(deferred){
+        const retry=Date.parse(h.last_attempt)+86400000;
+        info.append(this.el('p',this.tr('Verifica di sicurezza del portale. Non serve accedere di nuovo.','Portal security check. No sign-in needed.'),'warn'));
+        if(Number.isFinite(retry))info.append(this.el('div',this.tr('Prossimo tentativo automatico dal ','Next automatic attempt from ')+new Date(retry).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}),'muted'));
+        const mail=(r.sources||[]).filter(s=>s.active&&s.kind==='imap');
+        if(mail.length)info.append(this.el('div',mail.some(s=>s.health?.state==='ok')?
+          this.tr('Controllo email attivo per i PDF allegati.','Email checks active for PDF attachments.'):
+          this.tr('Controlla lo stato della fonte email.','Check email source status.'),'muted'));
+      }
       if(account.kind==='portal'&&account.active)info.append(this.el('div',this.tr('Controllo ogni 24 ore','Checks every 24 hours'),'muted'));
       if(id==='windtre'){
         const outcomes={
@@ -253,18 +268,18 @@ class UtilityBillsCard extends HTMLElement {
           info.append(this.el('div',step.stage+status+' · '+detail,step.result==='ok'?'muted':'warn'));
         }
         const reason=this.windReason(h.auth_reason||h.sync_reason);
-        if(reason)info.append(this.el('p',reason,'warn'));
+        if(reason&&!deferred)info.append(this.el('p',reason,'warn'));
       }
       if(h.last_scan?.pdf_missing)info.append(this.el('div',this.tr('PDF in attesa · ','PDFs pending · ')+h.last_scan.pdf_missing,'muted'));
       if(h.last_success)info.append(this.el('div',this.tr('Ultimo controllo riuscito · ','Last successful check · ')+this.dateLabel(h.last_success,true),'muted'));
       if(h.last_renewal)info.append(this.el('div',this.tr('Ultimo rinnovo · ','Last renewal · ')+this.dateLabel(h.last_renewal,true),'muted'));
       if(h.state==='error'&&/^pdf_http_[0-9]{3}$/.test(h.sync_reason||''))info.append(this.el('p',this.tr('PDF non disponibile · HTTP ','PDF unavailable · HTTP ')+h.sync_reason.slice(-3),'warn'));
       if(id==='windtre'&&h.state==='error'&&h.sync_reason==='rate_limited')info.append(this.el('p',this.tr('WINDTRE ha limitato le richieste. Attendi il prossimo controllo.','WINDTRE rate limit reached. Wait for the next check.'),'warn'));
-      else if(h.state==='error')info.append(this.el('p',this.tr('Riprova con Controlla ora. Le bollette salvate restano disponibili.','Try Check now again. Your saved bills are still available.'),'warn'));
+      else if(h.state==='error'&&!deferred)info.append(this.el('p',this.tr('Riprova con Controlla ora. Le bollette salvate restano disponibili.','Try Check now again. Your saved bills are still available.'),'warn'));
       if(h.state==='auth_required')info.append(this.el('p',id==='windtre'?this.tr('Rinnova l’accesso da Gestisci → Configura → Connessioni → WINDTRE Luce e Gas.','Sign in via Manage → Configure → Connections → WINDTRE Luce e Gas.'):id==='imap'?this.tr('Configura → Connessioni → Modifica email','Configure → Connections → Edit email'):isWater?this.tr('Accesso scaduto. I PDF salvati restano disponibili.','Access expired. Saved PDFs are still available.'):
         this.tr('Apri Gestisci → Configura → Connessioni → Edison → account → Aggiorna le credenziali.','Open Manage → Configure → Connections → Edison → account → Update credentials.'),'warn'));
       line.append(info);
-      if(account.active&&h.state!=='auth_required'&&!(id==='windtre'&&h.state==='error'&&h.sync_reason==='rate_limited')){
+      if(account.active&&!deferred&&h.state!=='auth_required'&&!(id==='windtre'&&h.state==='error'&&h.sync_reason==='rate_limited')){
         const sync=this.button(this.t('sync'),async()=>{
           if(this.busy)return;
           this.busy=true;sync.disabled=true;sync.textContent=this.t('loading');

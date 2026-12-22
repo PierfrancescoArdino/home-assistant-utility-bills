@@ -31,6 +31,18 @@ def response(data):
 
 
 class EnergySession(IsolatedAsyncioTestCase):
+    def test_bulk_check_defers_only_protected_wind_accounts(self):
+        step = dict(redirect="other_host", dns_suffix="perfdrive.com")
+        health = dict(state="error", last_scan=dict(gateway=[{}, step]))
+        for sid in ("windtre_native", "windtre_native_" + "a" * 32):
+            self.assertTrue(providers.defer_bulk_check(sid, health))
+            self.assertFalse(providers.defer_bulk_check(sid, dict(health, state="ok")))
+            self.assertFalse(providers.defer_bulk_check(sid, {"state": "error"}))
+        self.assertFalse(providers.defer_bulk_check("legacy", health))
+        step["dns_suffix"] = "example.org"
+        self.assertFalse(providers.defer_bulk_check("windtre_native", health))
+
+
     def setUp(self):
         self.secret = dict(token="old", authorization="synthetic", points=[["gas", "point"]],
                            oauth={"refresh_token": "initial"})

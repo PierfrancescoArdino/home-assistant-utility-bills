@@ -7,6 +7,15 @@ def is_windtre(sid):
     return bool(re.fullmatch(r"windtre_native(?:_[a-f0-9]{32})?", sid))
 
 
+def defer_bulk_check(sid, health):
+    """Respect the daily interval after a protection redirect, including pre-RC6 scans."""
+    if not is_windtre(sid) or health.get("state") != "error":
+        return False
+    steps = (health.get("last_scan") or {}).get("gateway") or []
+    return any(isinstance(step, dict) and step.get("redirect") == "other_host"
+               and step.get("dns_suffix") == "perfdrive.com" for step in steps)
+
+
 from dataclasses import dataclass
 
 from . import intake, portals

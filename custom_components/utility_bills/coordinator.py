@@ -6,7 +6,7 @@ import os
 import tempfile
 from functools import partial
 from . import intake, portals
-from .providers import is_windtre, is_native
+from .providers import is_windtre, is_native, defer_bulk_check
 from .exporter import Exporter, drive_entry, read_original
 from .drive import DriveClient, historical_candidates
 from .allocations import validate_rule
@@ -313,7 +313,8 @@ class BillsCoordinator(DataUpdateCoordinator):
                     and self.db["source_health"][sid].get("state") != "auth_required"))
             await asyncio.gather(*(self.poll(sid, source) for sid, source in sources
                 if source["active"] and source_id in (None, sid)
-                and (not scheduled or self._due(sid, source))))
+                and ((not scheduled and (source_id is not None or not defer_bulk_check(
+                    sid, self.db["source_health"].get(sid, {})))) or self._due(sid, source))))
             async with self.lock:
                 updated = deepcopy(self.db)
                 if updated.get("forecast_meters"):
@@ -693,7 +694,7 @@ class BillsCoordinator(DataUpdateCoordinator):
                 if source.get("active"):
                     await self.hass.async_add_executor_job(
                         manager.configure, self.aqp_directory, list(source["links"].values()), True)
-        # Explicit sync (one source or all) bypasses the scheduler, never a pause.
+        # A targeted check bypasses the interval. Bulk checks respect WINDTRE protection.
         self.async_set_updated_data(await self._refresh_sources(source_id))
 
     def snapshot(self):
