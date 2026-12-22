@@ -235,7 +235,17 @@ class UtilityBillsCard extends HTMLElement {
         for(const step of h.last_scan?.gateway||[]){
           if(!Object.hasOwn(outcomes,step.result))continue;
           const status=step.http?' · HTTP '+step.http:'';
-          info.append(this.el('div',step.stage+status+' · '+this.tr(...outcomes[step.result]),step.result==='ok'?'muted':'warn'));
+          const redirects={
+            missing:['Destinazione assente','Missing destination'],invalid:['Destinazione non valida','Invalid destination'],
+            non_https:['Destinazione senza HTTPS','Non-HTTPS destination'],other_host:['Altro dominio','Other host'],
+            same_path:['Stesso percorso','Same path'],sign_in:['Autenticazione','Sign-in'],
+            gateway:['Altro percorso del gateway','Other gateway path'],energy:['Luce e Gas','Energy portal'],
+            customer_area:['Area clienti','Customer area'],website:['Sito WINDTRE','WINDTRE website']
+          };
+          const detail=Object.hasOwn(redirects,step.redirect)?
+            this.tr('Reindirizzamento bloccato','Redirect blocked')+' · '+this.tr(...redirects[step.redirect]):
+            this.tr(...outcomes[step.result]);
+          info.append(this.el('div',step.stage+status+' · '+detail,step.result==='ok'?'muted':'warn'));
         }
         const reason=this.windReason(h.auth_reason||h.sync_reason);
         if(reason)info.append(this.el('p',reason,'warn'));

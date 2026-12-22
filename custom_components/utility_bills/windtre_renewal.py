@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import json
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import aiohttp
 
@@ -53,6 +53,37 @@ def checked_link(data):
         raise oauth.AuthorizationRequired("invalid_handoff") from None
 
 
+def redirect_category(location, origin):
+    """Classify without recording or requesting any server-supplied URL."""
+    if not location:
+        return "missing"
+    if (not isinstance(location, str) or not location.strip() or "\\" in location
+            or any(ord(c) < 32 or ord(c) == 127 for c in location)):
+        return "invalid"
+    try:
+        target = urlsplit(urljoin(origin, location.strip()))
+        if target.scheme != "https":
+            return "non_https"
+        if target.username is not None or not target.hostname or target.port not in (443, None):
+            return "invalid"
+    except ValueError:
+        return "invalid"
+    host = target.hostname
+    if host not in {"apigw.windtre.it", "ac.windtre.it", "www.windtre.it", "windtre.it",
+                    "oa.windtre.it", "my.windtrelucegas.it"}:
+        return "other_host"
+    path = target.path.lower().rstrip("/")
+    if host == "apigw.windtre.it" and path == urlsplit(origin).path.lower():
+        return "same_path"
+    if host == "oa.windtre.it" or re.search(r"/(login|signin|authorize|oauth2|sso|sessione-scaduta)(/|$)", path):
+        return "sign_in"
+    if host == "apigw.windtre.it":
+        return "gateway"
+    if host == "my.windtrelucegas.it":
+        return "energy"
+    return "customer_area" if host == "ac.windtre.it" else "website"
+
+
 async def gateway(client, access, account=None, *, diagnostics=None):
     headers = dict(oauth.HEADERS, Authorization="Bearer " + access)
     if account is None:
@@ -67,6 +98,9 @@ async def gateway(client, access, account=None, *, diagnostics=None):
         diagnostics.append(entry)
     async with request as response:
         entry.update(http=response.status, result="http_error")
+        if response.status in (301, 302, 303, 307, 308):
+            entry["redirect"] = redirect_category(response.headers.get("Location"),
+                                                  ACCOUNT if account is None else BILLS)
         if response.status in (401, 403):
             raise oauth.AuthorizationRequired("account_denied" if account is None else "handoff_denied")
         if response.status == 429:

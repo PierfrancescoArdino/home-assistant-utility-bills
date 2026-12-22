@@ -48,6 +48,29 @@ class EnergySession(IsolatedAsyncioTestCase):
             with self.assertRaises(r.oauth.AuthorizationRequired):
                 r.checked_link(dict(HANDOFF, redirectUrl=link))
 
+    def test_redirect_categories(self):
+        for location, expected in [
+            (None, "missing"), ("/login?secret=x", "sign_in"), ("?private=y", "same_path"),
+            ("//ac.windtre.it/dashboard", "customer_area"), ("https://oa.windtre.it/", "sign_in"),
+            ("https://my.windtrelucegas.it/ac/bollette.sso", "energy"),
+            ("https://ac.windtre.it.invalid/login", "other_host"), ("https://[", "invalid"),
+            ("https://user@ac.windtre.it", "invalid"), ("http://ac.windtre.it", "non_https"),
+            ("/other?next=/login", "gateway"), ("https://www.windtre.it/", "website")]:
+            self.assertEqual(r.redirect_category(location, r.ACCOUNT), expected)
+
+    async def test_no_follow_or_location_disclosure(self):
+        for account, stage in [(None, "account"), (ACCOUNT, "W3_ENERGY_BILLS")]:
+            client = MagicMock()
+            request = client.get if account is None else client.post
+            request.return_value.__aenter__.return_value = MagicMock(
+                status=302, headers={"Location":"/login?secret=private#hidden", "Set-Cookie":"private"})
+            trace = []
+            with self.assertRaises(r.oauth.ServiceUnavailable):
+                await r.gateway(client, "private", account, diagnostics=trace)
+            request.assert_called_once()
+            self.assertFalse(request.call_args.kwargs["allow_redirects"])
+            self.assertEqual(trace, [{"stage":stage, "http":302, "result":"http_error", "redirect":"sign_in"}])
+
     async def test_gateway_diagnostics(self):
         client = MagicMock()
         client.get.return_value = response(ACCOUNT)
