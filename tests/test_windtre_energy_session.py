@@ -48,6 +48,33 @@ class EnergySession(IsolatedAsyncioTestCase):
             with self.assertRaises(r.oauth.AuthorizationRequired):
                 r.checked_link(dict(HANDOFF, redirectUrl=link))
 
+    async def test_gateway_diagnostics(self):
+        client = MagicMock()
+        client.get.return_value = response(ACCOUNT)
+        client.post.return_value = response(HANDOFF)
+        client.post.return_value.__aenter__.return_value.status = 502
+        trace = []
+        with patch.object(r.aiohttp, "ClientSession") as factory:
+            factory.return_value.__aenter__.return_value = client
+            with self.assertRaises(r.oauth.ServiceUnavailable):
+                await r.energy_session("synthetic", diagnostics=trace)
+        self.assertEqual(trace, [{"stage":"account", "http":200, "result":"ok"},
+                                 {"stage":"W3_ENERGY_BILLS", "http":502, "result":"http_error"}])
+
+    async def test_gateway_redacts_body(self):
+        client = MagicMock()
+        client.get.return_value = response(ACCOUNT)
+        for raw, cause in [(b"private", "invalid_json"), (b'{"status":"private"}', "status_not_ok"),
+                           (b'{"status":"OK","errorCodes":["private"]}', "error_codes"),
+                           (b'{"status":"OK","data":"private"}', "missing_data")]:
+            async def stream(size):
+                yield raw
+            client.get.return_value.__aenter__.return_value.content.iter_chunked = stream
+            trace = []
+            with self.assertRaises(r.oauth.ServiceUnavailable):
+                await r.gateway(client, "synthetic", diagnostics=trace)
+            self.assertEqual(trace, [{"stage":"account", "http":200, "result":cause}])
+
     async def test_isolated_headers_and_redirect(self):
         client = MagicMock()
         redirect = MagicMock()

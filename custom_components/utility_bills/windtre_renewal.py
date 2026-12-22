@@ -53,7 +53,7 @@ def checked_link(data):
         raise oauth.AuthorizationRequired("invalid_handoff") from None
 
 
-async def gateway(client, access, account=None):
+async def gateway(client, access, account=None, *, diagnostics=None):
     headers = dict(oauth.HEADERS, Authorization="Bearer " + access)
     if account is None:
         request = client.get(ACCOUNT, headers=headers, allow_redirects=False)
@@ -61,30 +61,50 @@ async def gateway(client, access, account=None):
         customer, payload = account_link(account)
         headers["Customer-Id"] = customer
         request = client.post(BILLS, json=payload, headers=headers, allow_redirects=False)
+    # Only fixed labels and numeric HTTP statuses may reach diagnostics.
+    entry = {"stage": "account" if account is None else "W3_ENERGY_BILLS", "result": "transport"}
+    if diagnostics is not None:
+        diagnostics.append(entry)
     async with request as response:
+        entry.update(http=response.status, result="http_error")
         if response.status in (401, 403):
             raise oauth.AuthorizationRequired("account_denied" if account is None else "handoff_denied")
         if response.status == 429:
             raise billing.BillingError("rate_limited")
         if response.status != 200:
             raise oauth.ServiceUnavailable("gateway_failed")
+        entry["result"] = "incomplete"
         raw = bytearray()
         async for part in response.content.iter_chunked(65536):
             if len(raw) + len(part) > 2_000_000:
+                entry["result"] = "too_large"
                 raise oauth.ServiceUnavailable("response_too_large")
             raw.extend(part)
-        body = json.loads(raw)
-        if (not isinstance(body, dict) or body.get("status") != "OK" or body.get("errorCodes")
-                or not isinstance(body.get("data"), dict)):
+        try:
+            body = json.loads(raw)
+        except (ValueError, RecursionError):
+            entry["result"] = "invalid_json"
+            raise oauth.ServiceUnavailable("gateway_failed") from None
+        if not isinstance(body, dict) or "status" not in body:
+            entry["result"] = "unexpected_format"
+        elif body.get("errorCodes"):
+            entry["result"] = "error_codes"
+        elif body["status"] != "OK":
+            entry["result"] = "status_not_ok"
+        elif not isinstance(body.get("data"), dict):
+            entry["result"] = "missing_data"
+        else:
+            entry["result"] = "ok"
+        if entry["result"] != "ok":
             raise oauth.ServiceUnavailable("gateway_failed")
         return body["data"]
 
 
-async def energy_session(access):
+async def energy_session(access, *, diagnostics=None):
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar(),
                                      timeout=aiohttp.ClientTimeout(total=20)) as client:
-        account = await gateway(client, access)
-        link = checked_link(await gateway(client, access, account))
+        account = await gateway(client, access, diagnostics=diagnostics)
+        link = checked_link(await gateway(client, access, account, diagnostics=diagnostics))
         # Neither the gateway Bearer nor the billing Basic header belongs on this request.
         async with client.get(link, allow_redirects=False) as response:
             if response.status == 429:
@@ -100,7 +120,7 @@ async def energy_session(access):
             return session_value(cookie.value)
 
 
-async def renew(store, secret):
+async def renew(store, secret, *, diagnostics=None):
     """Caller owns sync_lock. Persist rotation before any further network request."""
     async def load():
         return secret.get("oauth")
@@ -110,7 +130,7 @@ async def renew(store, secret):
         secret["oauth"] = grant
 
     access = await oauth.Session(load, save).access()
-    token = await energy_session(access)
+    token = await energy_session(access, diagnostics=diagnostics)
     try:
         available = await discover(token, secret["authorization"])
     except billing.BillingError as exc:

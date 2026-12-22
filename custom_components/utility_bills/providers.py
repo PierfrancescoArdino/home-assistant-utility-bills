@@ -57,7 +57,7 @@ async def scan_windtre(self, sid, source):
             except billing.BillingError as exc:
                 if str(exc) != "authorization_required" or not secret.get("oauth"):
                     raise
-                secret = await renew(store, secret)
+                secret = await renew(store, secret, diagnostics=stats.setdefault('gateway', []))
                 await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
     except oauth.AuthorizationRequired as exc:
         reason = str(exc)

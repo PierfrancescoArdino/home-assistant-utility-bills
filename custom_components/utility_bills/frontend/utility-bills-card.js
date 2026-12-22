@@ -165,7 +165,7 @@ class UtilityBillsCard extends HTMLElement {
       energy_denied:['Accesso ai contratti energia rifiutato','Energy contracts access denied'],
       selection_changed:['Forniture diverse dalla selezione salvata','Supply selection changed'],
       post_renewal_denied:['Lettura negata dopo il rinnovo','Read denied after renewal'],
-      gateway_failed:['Servizio profilo non disponibile','Account gateway unavailable'],
+      gateway_failed:['Richiesta al gateway WINDTRE fallita','WINDTRE gateway request failed'],
       energy_unavailable:['Servizio energia non disponibile','Energy service unavailable'],
       connection_failed:['Connessione al servizio OAuth fallita','OAuth connection failed'],
       stage_unknown:['Fase del rifiuto non registrata','Failure stage not recorded']
@@ -225,6 +225,18 @@ class UtilityBillsCard extends HTMLElement {
       const h=account.health||{};
       if(account.kind==='portal'&&account.active)info.append(this.el('div',this.tr('Controllo ogni 24 ore','Checks every 24 hours'),'muted'));
       if(id==='windtre'){
+        const outcomes={
+          ok:['OK','OK'],http_error:['Errore HTTP','HTTP error'],transport:['Connessione interrotta','Connection interrupted'],
+          incomplete:['Risposta incompleta','Incomplete response'],too_large:['Risposta troppo grande','Response too large'],
+          invalid_json:['JSON non valido','Invalid JSON'],unexpected_format:['Formato inatteso','Unexpected format'],
+          error_codes:['Errore applicativo','Application error'],status_not_ok:['Esito diverso da OK','Status not OK'],
+          missing_data:['Dati mancanti o inattesi','Missing or unexpected data']
+        };
+        for(const step of h.last_scan?.gateway||[]){
+          if(!Object.hasOwn(outcomes,step.result))continue;
+          const status=step.http?' · HTTP '+step.http:'';
+          info.append(this.el('div',step.stage+status+' · '+this.tr(...outcomes[step.result]),step.result==='ok'?'muted':'warn'));
+        }
         const reason=this.windReason(h.auth_reason||h.sync_reason);
         if(reason)info.append(this.el('p',reason,'warn'));
       }
