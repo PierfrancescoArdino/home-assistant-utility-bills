@@ -788,6 +788,21 @@ class BillsCoordinator(DataUpdateCoordinator):
             rules.append(rule)
             await self.commit(updated)
 
+    async def enable_invoice_export(self, key):
+        from .drive import desired
+        if not drive_entry(self.hass):
+            raise ValueError("Connect Google Drive first")
+        async with self.lock:
+            row = self.db["invoices"].get(key)
+            if not row or not row.get("document"):
+                raise ValueError("Original PDF unavailable")
+            if not desired({**row, "export_enabled": True}, self.db.get("drive_routes", {})):
+                raise ValueError("No eligible Drive destination configured")
+            updated = deepcopy(self.db)
+            updated["invoices"][key]["export_enabled"] = True
+            await self.commit(updated)
+        self.exporter.schedule()
+
     async def configure_drive(self, scope, new, paid, criterion, history):
         entry = drive_entry(self.hass)
         if entry is None:
