@@ -459,6 +459,13 @@ async def browser_check(token):
                   await card.showReport();
                   if(!card.reportBox.querySelector('.report') || !card.reportBox.textContent.includes(card.t('openWhatsApp')))
                     throw Error('Scoped statement did not render');
+                  const copy=card.reportBox.querySelector('[data-action=copy-report]');
+                  if(!copy)throw Error('Missing copy action');
+                  const expected=card.reportBox.querySelector('.report').textContent;
+                  let copied;
+                  card.copyReportText=async message=>{copied=message;};
+                  copy.click();
+                  if(copied!==expected)throw Error('Copy must use the exact rendered message');
                 }else if(!card.reportButton.disabled)throw Error('Unscoped statement');
                 if(mode!=='combined'){
                   const details=card.details(row);
