@@ -112,7 +112,7 @@ class UtilityBillsCard extends HTMLElement {
     const size=Number(this.config.page_size);
     this.limit=Number.isInteger(size)&&size>=1&&size<=100?size:20;
     this.propertyId=this.config.property_id||'';
-    this.status=this.config.initial_status||'outstanding';this.supply=this.config.supply_id||'';
+    this.status=this.config.initial_status||(this.mode==='supplier'?'all':'outstanding');this.supply=this.config.supply_id||'';
     if(this.root){
       ++this.seq;
       this.shadowRoot.replaceChildren();this.root=null;this.offset=0;this.openKey=null;this.expandedProvider=null;this.year=this.search='';this.result=null;
@@ -362,7 +362,7 @@ class UtilityBillsCard extends HTMLElement {
         });
         buttons.append(check);
       }
-      if(this.config.allow_manual===true&&isWater&&supply.active)buttons.append(this.button(this.tr('Aggiungi PDF','Add PDF'),()=>{
+      if(this.mode!=='property'&&this.config.allow_manual===true&&isWater&&supply.active)buttons.append(this.button(this.tr('Aggiungi PDF','Add PDF'),()=>{
         if(this.manualBox.childNodes.length){this.manualBox.scrollIntoView({block:'nearest'});return;}
         this.showManual(null,supply);
       },'primary'));
@@ -398,7 +398,7 @@ class UtilityBillsCard extends HTMLElement {
     report.prepend(this.icon('whatsapp'));report.title=this.t('report');
     const settings=this.button('',()=>this.showSettings(),'options');settings.append(this.icon('cog-outline'));
     settings.title=this.t('preferences');settings.setAttribute('aria-label',settings.title);
-    if(this.config.allow_manual===true)tools.append(add);
+    if(this.mode!=='property'&&this.config.allow_manual===true)tools.append(add);
     this.reportButton=report;
     if(this.mode!=='supplier'&&this.config.show_report!==false){report.disabled=true;tools.append(report);}
     if(this.config.show_settings!==false)tools.append(settings);
@@ -406,11 +406,13 @@ class UtilityBillsCard extends HTMLElement {
     this.metrics=this.el('div','','metrics');const filters=this.el('div','','filters');
     this.tabs=this.el('div','','tabs');
     const middle=this.mode==='supplier'?['approved',this.t('approved')]:['outstanding',this.t('outstanding')];
-    for(const [key,label] of [['review',this.t('review')],middle,['all',this.t('ledgerHistory')]]){
+    const entries=this.mode==='property'?[middle,['all',this.t('ledgerHistory')]]:[['review',this.t('review')],middle,['all',this.t('ledgerHistory')]];
+    this.tabs.style.gridTemplateColumns='repeat('+entries.length+',minmax(0,1fr))';
+    for(const [key,label] of entries){
       const tab=this.button(label,()=>{this.status=key;this.filter.value=key;this.reset();});
       tab.dataset.status=key;this.tabs.append(tab);
     }
-    this.filter=this.select(['all','active','review','outstanding','approved','excluded','archive','removed'].map(k=>[k,this.t(k)]),this.status,v=>{this.status=v;this.reset();});
+    this.filter=this.select(['all','active','review','outstanding','approved','excluded','archive','removed'].filter(k=>this.mode!=='supplier'||k!=='outstanding').map(k=>[k,this.t(k)]),this.status,v=>{this.status=v;this.reset();});
     this.filter.setAttribute('aria-label',this.t('title'));
     this.propertySelect=this.select([['',this.t('allProperties')],['unassigned',this.t('noProperty')]],this.propertyId,v=>{this.propertyId=v;this.supply='';this.expandedProvider=null;this.reset();});
     this.propertySelect.setAttribute('aria-label',this.t('property'));
@@ -486,7 +488,7 @@ class UtilityBillsCard extends HTMLElement {
       box.replaceChildren(controls,preview,actions);
     }catch(error){this.message(error.message||String(error),true);}
   }
-  reset(){this.reportBox?.replaceChildren();this.offset=0;this.openKey=null;this.load();}
+  reset(){this.reportBox?.replaceChildren();if(this.reportButton)this.reportButton.disabled=!this.result?.properties?.some(p=>p.id===this.propertyId);this.offset=0;this.openKey=null;this.load();}
   updatePager(){if(!this.prev)return;const total=this.result?.total||0;this.prev.parentNode.hidden=total<=this.limit;this.prev.disabled=this.busy||this.offset===0;this.next.disabled=this.busy||this.offset+this.limit>=total;this.pageLabel.textContent=total?String(this.offset+1)+'–'+Math.min(total,this.offset+this.limit)+' / '+total:'0';}
   async load(){
     if(!this.list)return;const seq=++this.seq;this.message(this.t('loading'));
@@ -535,7 +537,7 @@ class UtilityBillsCard extends HTMLElement {
     if(inv.export_state==='synced')left.append(this.el('div','Drive · '+this.t('synced'),'muted'));
     if(this.mode==='supplier'){
       const state=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
-      right.append(this.el('div',this.money(inv.amount_cents),'amount'),this.el('div',this.t(state),'muted'));
+      right.append(this.el('div',this.money(inv.amount_cents),'amount'),this.el('div',state==='unknown'?this.tr('Pagamento da confermare','Payment unconfirmed'):this.t(state),'muted'));
     }else if(this.mode==='property'){
       const cost=inv.view_cost_cents??inv.share_cents;
       const recoverable=inv.share_cents??0,received=inv.reimbursed_cents??0;
@@ -554,13 +556,13 @@ class UtilityBillsCard extends HTMLElement {
   }
   details(inv){
     const box=this.el('div','','detail'),facts=this.el('div','','fields');
-    for(const [label,value] of [['period',this.dateLabel(inv.period_start)+' – '+this.dateLabel(inv.period_end)],['due',this.dateLabel(inv.due)],['amount',this.money(inv.amount_cents)],['share',inv.percent==null?'—':this.money(inv.share_cents)],['paid',this.money(inv.reimbursed_cents)]]){
+    for(const [label,value] of [['period',this.dateLabel(inv.period_start)+' – '+this.dateLabel(inv.period_end)],['due',this.dateLabel(inv.due)],['amount',this.money(inv.amount_cents)],['share',inv.allocations&&this.mode==='property'?this.money(inv.share_cents??0):inv.percent==null?'—':this.money(inv.share_cents)],['paid',this.money(inv.reimbursed_cents)]]){
       const f=this.el('div');f.append(this.el('div',this.t(label),'muted'),this.el('strong',value));facts.append(f);
     }box.append(facts);
     const a=this.el('div','','actions');if(inv.has_pdf)a.append(this.button(this.t('pdf'),()=>this.download(inv)));
-    const shared=Object.entries(inv.shared_costs||{});if(shared.length){const breakdown=this.el('div','','fields');for(const [pid,c] of shared){const prop=this.result.properties.find(p=>p.id===pid);const x=this.el('div');x.append(this.el('div',prop?.name||pid,'muted'),this.el('strong',c.percent+'% · '+this.money(c.cost_cents)));breakdown.append(x);}box.append(this.el('h3',this.t('shared')),breakdown);}
+    const shared=Object.entries(inv.shared_costs||{}).filter(([pid])=>this.mode!=='property'||pid===this.propertyId);if(shared.length){const breakdown=this.el('div','','fields');for(const [pid,c] of shared){const prop=this.result.properties.find(p=>p.id===pid);const x=this.el('div');x.append(this.el('div',prop?.name||pid,'muted'),this.el('strong',c.percent+'% · '+this.money(c.cost_cents)));breakdown.append(x);}box.append(this.el('h3',this.t('shared')),breakdown);}
     this.financialDetails(box,inv);
-    if(inv.view_cost_only && !inv.allocations){box.append(a,this.el('p',this.t('sharedEdit'),'muted'));this.history(box,inv);return box;}
+    if(inv.view_cost_only && !inv.allocations){box.append(a);if(this.mode!=='property')box.append(this.el('p',this.t('sharedEdit'),'muted'));this.history(box,inv);return box;}
     if(this.mode==='property'&&(this.status==='removed'||inv.archived||inv.status!=='approved')){
       if(inv.status==='review')box.append(this.el('p',this.tr('Verifica e approva la fattura nel registro generale Bollette.','Review and approve the invoice in the general register.'),'muted'));
       box.append(a);this.history(box,inv);return box;
@@ -727,6 +729,7 @@ class UtilityBillsCard extends HTMLElement {
     if(inv.allocations){
       const breakdown=this.el('div','','fields');
       for(const [pid,line] of Object.entries(inv.allocations)){
+        if(this.mode==='property'&&pid!==this.propertyId)continue;
         const prop=this.result.properties.find(p=>p.id===pid);
         breakdown.append(this.el('div',(prop?.name||pid)+' · '+this.money(line.cost_cents)+' · '+this.t('share')+' '+this.money(line.recoverable_cents)+' · '+this.t('viewReceipt')+' '+this.money(line.received_cents)));
       }
@@ -743,7 +746,7 @@ class UtilityBillsCard extends HTMLElement {
       const split=this.el('details');split.append(this.el('summary',this.t('split')));
       this.splitEditor(split,supply,inv);box.append(split);
     }
-    if(inv.status==='review')box.append(this.el('p',this.tr('Verifica importo e quota. Approva per includere la bolletta nei totali. Il pagamento al fornitore resta separato dal rimborso.','Review the amount and share. Approve to include this bill in totals. Supplier payment is separate from reimbursement.'),'muted'));
+    if(this.mode!=='property'&&inv.status==='review')box.append(this.el('p',this.tr('Verifica importo e quota. Approva per includere la bolletta nei totali. Il pagamento al fornitore resta separato dal rimborso.','Review the amount and share. Approve to include this bill in totals. Supplier payment is separate from reimbursement.'),'muted'));
     if(!canEdit || inv.status==='excluded')return;
     const makePayment=(label,operation,maximum,received,pid)=>{
       const section=this.el('details');section.append(this.el('summary',label));
@@ -941,7 +944,7 @@ class UtilityBillsEditor extends HTMLElement {
     field('compact',it?'Vista compatta':'Compact layout','checkbox',false);
     field('initial_status',it?'Filtro iniziale (all, approved, outstanding, review)':'Initial filter (all, approved, outstanding, review)','text');
     field('supply_id',it?'ID fornitura (facoltativo)':'Supply ID (optional)','text');
-    field('notify_service',it?'Azione notify (es. mobile_app_iphone_di_pier)':'Notify action (e.g. mobile_app_phone)','text');
+    field('notify_service',it?'Azione notify (es. mobile_app_telefono)':'Notify action (e.g. mobile_app_phone)','text');
     field('whatsapp_number',it?'WhatsApp con prefisso internazionale (facoltativo)':'WhatsApp with country code (optional)','tel');
     this.replaceChildren(form);
   }
