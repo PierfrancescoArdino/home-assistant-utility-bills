@@ -186,13 +186,17 @@ async def scan_mail(self, sid, source):
     scan_stats = None
     try:
         messages = await self.hass.async_add_executor_job(
-            intake.read_source, source, get_seen(self.db, sid), self.inbox)
+            intake.read_source, source, get_seen(self.db, sid), self.inbox, True)
     except Exception:
         messages = []
         state = "error"
-    for uid, raw in messages:
+    for uid, raw, *names in messages:
         try:
             record, pdf = await self.hass.async_add_executor_job(intake.decode, source, raw)
+            if names:
+                from .drive import original_filename
+                if original_filename(names[0]):
+                    record['original_filename'] = original_filename(names[0])
         except Exception:
             record = None
             pdf = await self.hass.async_add_executor_job(intake.candidate_pdf, source, raw)
