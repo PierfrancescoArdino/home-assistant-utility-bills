@@ -612,6 +612,7 @@ class UtilityBillsCard extends HTMLElement {
     mark.append(this.icon(({water:'water-outline',gas:'fire',electricity:'lightning-bolt-outline',phone:'phone-outline'})[inv.utility]||'file-document-outline'));
     left.className='label';left.append(this.el('strong',(supply?this.supplyName(supply):inv.provider.toUpperCase()+' · '+this.typeName(inv.utility))),this.el('div',this.dateLabel(inv.issued)+' · '+inv.number+(property&&!this.propertyId?' · '+property.name:''),'muted'),this.el('div',label,'pill '+tag));
     if(inv.export_state==='synced')left.append(this.el('div','Drive · '+this.t('synced'),'muted'));
+    else if(inv.export_state==='pending'||inv.export_state==='error'||inv.export_state==='waiting_pdf')left.append(this.el('div','Drive · '+this.t(inv.export_state==='pending'?'pendingExport':inv.export_state),'muted'));
     if(this.mode==='supplier'){
       const state=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
       right.append(this.el('div',this.money(inv.amount_cents),'amount'),this.el('div',state==='unknown'?this.tr('Pagamento da confermare','Payment unconfirmed'):this.t(state),'muted'));
@@ -799,7 +800,14 @@ class UtilityBillsCard extends HTMLElement {
     const status=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
     const summary=this.el('div','','fields');
     summary.append(this.el('p',this.t('supplierStatus')+' · '+this.t(status)),
-      this.el('p',this.t('drive')+' · '+this.t(inv.export_state==='pending'?'pendingExport':inv.export_state||'off')));
+      this.el('p',this.t('drive')+' · '+(inv.export_state==='off'||!inv.export_state?(inv.export_available===false?this.tr('Nessuna destinazione applicabile','No applicable destination'):this.tr('Non inclusa nell’esportazione','Not included in export')):this.t(inv.export_state==='pending'?'pendingExport':inv.export_state))));
+    if(inv.export_state==='off'&&inv.export_available===true&&inv.has_pdf&&this.result.drive_connected&&this.status!=='removed'&&this.config.show_drive_export!==false){
+      summary.append(this.button(this.tr('Esporta su Drive','Export to Drive'),()=>this.run(async()=>{
+        if(!window.confirm(this.tr('Esportare questa fattura nella cartella configurata?','Export this invoice to the configured folder?')))return;
+        await this.ws('drive_export_invoice',{invoice:inv.key});
+        await this.load();
+      })));
+    }
     if(inv.export_error)summary.append(this.el('p',inv.export_error,'error'));
     box.append(summary);
     if(inv.rule_conflict)box.append(this.el('p',this.t('ruleConflict'),'error'));
