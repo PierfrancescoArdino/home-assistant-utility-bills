@@ -8,7 +8,7 @@
 
 - Separate the invoice/supplier register from property reimbursements via `view_mode`. The supplier register shows original amounts and supplier status, and never opens an unscoped statement. Property mode shows allocated costs and permits reimbursement for the selected property only.
 - Preserve the combined mode for existing dashboards; disable statement actions until a valid property is selected.
-- No ledger migration or changes to import logic.
+- No ledger migration or changes to import logic. Update the existing dashboard resource to `/utility_bills_static/utility-bills-card.js?v=1.1.1` after installation.
 
 ## 1.1.0
 
