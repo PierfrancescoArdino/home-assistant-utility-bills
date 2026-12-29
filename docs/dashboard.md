@@ -165,3 +165,8 @@ These modes change presentation only, not the underlying ledger or API permissio
 ### Google Drive
 
 Invoice details distinguish a missing destination from an invoice not included in export. `show_drive_export: false` hides the individual export action. The action requires an existing PDF and a configured eligible route, uses the current folder configuration, and preserves payment status. It queues the invoice rather than claiming the upload is complete.
+
+
+Archive destinations are selected in the following order: individual invoice, supply, property, default. Open an invoice in the supplier register and expand Custom destination to override the two root folders, settlement criterion and relative subfolder. Use the empty subfolder to archive directly in the chosen root, or e.g. `condominio/{year}`. Supported placeholders are `{year}` (end of billing period), `{category}` (default localized utility), `{utility}` and `{provider}`. Existing configurations retain their original behavior. A changed destination moves the same tracked PDF; it does not create another copy. Show path displays the calculated destination, not a separate guarantee of upload.
+
+For a condominium electricity supply, configure its supply-level route with the inherited property roots and criterion, and set `condominio/{year}`. The actual utility remains electricity for parsing and statistics.
