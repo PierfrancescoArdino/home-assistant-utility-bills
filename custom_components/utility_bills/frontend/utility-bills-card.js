@@ -808,6 +808,37 @@ class UtilityBillsCard extends HTMLElement {
         await this.load();
       })));
     }
+    const routes=this.result.drive_routes||{};
+    const selectedScope=inv.export_route_scope||(routes['invoice:'+inv.key]?'invoice:'+inv.key:routes[inv.supply_id]?inv.supply_id:routes['property:'+inv.property_id]?'property:'+inv.property_id:'*');
+    const route=routes[selectedScope];
+    if(route){
+      const path=inv.export_target;
+      const destination=this.el('div','','muted');
+      destination.append(this.el('p',this.tr('Destinazione Drive','Drive destination')+' · '+(selectedScope.startsWith('invoice:')?this.tr('Fattura','Invoice'):selectedScope.startsWith('property:')?this.tr('Immobile','Property'):selectedScope==='*'?this.tr('Generale','Default'):this.tr('Fornitura','Supply'))));
+      const link=this.el('a',this.tr('Mostra percorso','Show path'));
+      link.href='#';link.onclick=async event=>{
+        event.preventDefault();
+        try{
+          const folders=await this.ws('drive_folders');
+          if(!destination.isConnected)return;
+          const name=id=>folders.find(f=>f.id===id)?.name||id;
+          if(path){const [root,...parts]=path.split('/');destination.append(this.el('p',[name(root),...parts].join(' / ')));}
+          else{
+            const category=({electricity:'elettricità',water:'acqua',gas:'gas',condominium:'condominio'})[inv.utility]||inv.utility;
+            const relative=route.path_template??(route.criterion?.startsWith('property:')?'{category}/{year}':'');
+            const tail=relative.replaceAll('{category}',category).replaceAll('{year}',(inv.period_end||'').slice(0,4)).replaceAll('{utility}',inv.utility).replaceAll('{provider}',inv.provider);
+            destination.append(this.el('p',this.tr('Nuove: ','New: ')+[name(route.new),tail].filter(Boolean).join(' / ')),this.el('p',this.tr('Pagate: ','Paid: ')+[name(route.paid),tail].filter(Boolean).join(' / ')));
+          }
+          link.remove();
+        }catch(e){this.message(e.message||String(e),true);}
+      };destination.append(link);summary.append(destination);
+    }
+    if(this.result.drive_path_configurable&&this.result.drive_connected&&this.mode!=='property'&&this.status!=='removed'){
+      const edit=this.el('details');edit.append(this.el('summary',this.tr('Destinazione personalizzata','Custom destination')));
+      const body=this.el('div');edit.append(body);
+      edit.addEventListener('toggle',()=>{if(edit.open&&!body.childNodes.length)this.driveSettings(body,[],inv);});
+      summary.append(edit);
+    }
     if(inv.export_error)summary.append(this.el('p',inv.export_error,'error'));
     box.append(summary);
     if(inv.rule_conflict)box.append(this.el('p',this.t('ruleConflict'),'error'));
@@ -857,7 +888,7 @@ class UtilityBillsCard extends HTMLElement {
       }
     }
   }
-  async driveSettings(body,supplies){
+  async driveSettings(body,supplies,invoice=null){
     body.replaceChildren();
     if(!this.result.drive_connected){
       const link=this.el('a',this.tr('Collega Google Drive','Connect Google Drive'),'manage');
@@ -879,8 +910,12 @@ class UtilityBillsCard extends HTMLElement {
     loading.remove();
     const editor=this.el('div','','detail');
     const draw=scope=>{
-      editor.replaceChildren();const route=this.result.drive_routes[scope]||{};
-      if(!route.new)editor.append(this.el('p',this.t('inherited'),'muted'));
+      editor.replaceChildren();
+      const routes=this.result.drive_routes||{};
+      const selectedRoute=routes[scope];
+      const inherited=invoice?(routes[invoice.supply_id]||routes['property:'+invoice.property_id]||routes['*']):scope!=='*'?(routes['property:'+(this.result.supplies.find(s=>s.id===scope)?.property_id||'')]||routes['*']):null;
+      const route=selectedRoute||inherited||{};
+      if(!selectedRoute)editor.append(this.el('p',this.t('inherited'),'muted'));
       const instructions = this.el('a', it ? 'Autorizza altre cartelle in Google Drive' : 'Authorize more Google Drive folders');
       instructions.href = '/config/integrations/integration/utility_bills';
       const folders={};
@@ -902,8 +937,11 @@ class UtilityBillsCard extends HTMLElement {
         }
       }
       const pathHint = this.el('p', '', 'muted');
+      const pathField=this.field(this.tr('Sottocartella relativa','Relative subfolder'),route.path_template??(route.criterion?.startsWith('property:')?'{category}/{year}':''));
+      pathField.input.placeholder='condominio/{year}';
+      if(this.result.drive_path_configurable)editor.append(pathField.root,this.el('p',this.tr('Segnaposto: {year}, {category}, {utility}, {provider}. Lascia vuoto per usare direttamente la cartella selezionata.','Placeholders: {year}, {category}, {utility}, {provider}. Leave empty to use the selected folder directly.'),'muted'));
       const updateHint = value => {
-        pathHint.textContent = value.startsWith('property:') ? (it ? 'Percorso: stato / tipo di utenza / anno di fine competenza / PDF' : 'Path: status / utility type / billing period end year / PDF') : '';
+        pathHint.textContent = !this.result.drive_path_configurable && value.startsWith('property:') ? (it ? 'Percorso: stato / tipo di utenza / anno di fine competenza / PDF' : 'Path: status / utility type / billing period end year / PDF') : '';
       };
       const criterion=this.select(criteria,route.criterion||'supplier',updateHint);
       updateHint(criterion.value);
@@ -914,17 +952,20 @@ class UtilityBillsCard extends HTMLElement {
           const preview=this.t('historyExport')+' ('+q.count+') · '+this.t('waiting_pdf')+' ('+q.waiting_pdf+')';
           if(!window.confirm(preview+'\n'+folders.new.selectedOptions[0].textContent+' → '+folders.paid.selectedOptions[0].textContent))return;
         }
+        if(!disable && (!folders.new.value||!folders.paid.value))throw Error(this.tr('Seleziona entrambe le cartelle.','Select both folders.'));
+        if(!disable && !window.confirm(this.tr('Salvare la destinazione? Le fatture già sincronizzate verranno spostate se necessario.','Save destination? Already synced invoices will be moved if needed.')))return;
         await this.ws('drive_route',{scope,new:disable?'':folders.new.value,paid:disable?'':folders.paid.value,
-          criterion:criterion.value,history:history.input.checked});
-        await this.load();this.driveSettings(body,supplies);
+          criterion:criterion.value,history:history.input.checked,...(this.result.drive_path_configurable?{path_template:pathField.input.value.trim()}:{})});
+        await this.load();if(body.isConnected)this.driveSettings(body,supplies,invoice);
       });
       editor.append(this.el('label',this.t('criterion')),criterion,pathHint,history.root,this.button(this.t('save'),()=>save(false),'primary'));
-      if(route.new)editor.append(this.button(this.t('suspend'),()=>save(true)));
+      if(selectedRoute?.new)editor.append(this.button(this.tr('Rimuovi personalizzazione','Remove override'),()=>save(true)));
     };
     const propertyScopes=this.result.properties.map(p=>['property:'+p.id,this.t('property')+' · '+p.name]);
     const initial=propertyScopes.some(([key])=>key==='property:'+this.propertyId)?'property:'+this.propertyId:'*';
     const scope=this.select([['*',this.t('globalRoute')],...propertyScopes,...supplies],initial,draw);
-    body.append(scope,editor);draw(initial);
+    if(invoice&&this.result.drive_path_configurable){body.append(editor);draw('invoice:'+invoice.key);}
+    else{body.append(scope,editor);draw(initial);}
   }
   showManual(candidate=null,target=null){
     if(this.manualBox.childNodes.length){this.manualBox.replaceChildren();return;}
