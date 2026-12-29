@@ -122,14 +122,14 @@ function formatStatement(report, rows, config, it=true){
   const lines=sorted.map(([name,items])=>{
     const sum=items.reduce((v,r)=>v+r.remaining,0), original=items.reduce((v,r)=>v+r.original,0);
     // Only show a shared divisor if the exact stored sum agrees with it.
-    const half=items.every(r=>r.received===0&&r.original>0&&Math.abs(r.original-2*r.share)<=1)&&Math.round(original/2)===sum;
+    const half=items.every(r=>r.received===0&&r.original>0&&Math.abs(r.original-2*r.share)<=1);
     const full=items.every(r=>r.received===0&&r.original===r.remaining);
     const originalParts=items.map(r=>money(r.original)).join(' + ');
     const remainingParts=items.map(r=>money(r.remaining)).join(' + ');
     let expression;
-    if(half&&!full)expression=(items.length>1?'('+originalParts+')':originalParts)+' ÷ 2 = '+money(sum);
+    if(half&&!full)expression=(items.length>1?'('+originalParts+')':originalParts)+' ÷ 2 '+(Math.round(original/2)===sum?'= ':'≈ ')+money(sum);
     else if(full)expression=remainingParts+(items.length>1?' = '+money(sum):'');
-    else expression=items.map(r=>r.received>0?'('+money(r.share)+' − '+money(r.received)+')':money(r.remaining)).join(' + ')+' = '+money(sum);
+    else expression=items.map(r=>r.received>0?'('+money(r.share)+' − '+money(r.received)+')':money(r.remaining)).join(' + ')+(items.length>1||items.some(r=>r.received>0)?' = '+money(sum):'');
     return name+' '+expression;
   });
   const values={recipient:config.whatsapp_recipient||report.property_name,property:report.property_name,drive_url:config.whatsapp_drive_url||'',details:lines.join('\n\n'),total:money(total),month:report.month||'',default_message:report.message};
