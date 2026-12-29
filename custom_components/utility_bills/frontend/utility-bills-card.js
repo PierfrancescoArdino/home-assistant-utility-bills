@@ -467,6 +467,32 @@ class UtilityBillsCard extends HTMLElement {
     wrap.append(this.settingsBox,this.manualBox,...(this.config.show_metrics===false?[]:[this.metrics]),
       this.providers,this.tabs,filterArea,this.candidates,this.msg,this.list,pager);
   }
+  async copyReportText(message,preview,status){
+    let copied=false;
+    try{
+      if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(message);copied=true;}
+    }catch{}
+    if(!copied){
+      const input=document.createElement('textarea');
+      input.value=message;input.readOnly=true;
+      input.style.cssText='position:fixed;left:0;top:0;opacity:0;width:1px;height:1px;font-size:16px';
+      const previous=this.shadowRoot?.activeElement||document.activeElement;
+      document.body.append(input);
+      try{input.focus({preventScroll:true});input.select();input.setSelectionRange(0,input.value.length);copied=Boolean(document.execCommand?.('copy'));}
+      catch{}finally{input.remove();previous?.focus?.({preventScroll:true});}
+    }
+    if(!status.isConnected)return;
+    if(copied){status.textContent=this.tr('Messaggio copiato','Message copied');return;}
+    status.textContent=this.tr('Copia automatica non disponibile: seleziona e copia il testo.','Automatic copy unavailable: select and copy the text.');
+    let input=preview.querySelector('textarea');
+    if(!input){
+      input=this.el('textarea');input.value=message;input.readOnly=true;input.rows=Math.min(16,Math.max(4,message.split('\n').length));
+      input.style.cssText='width:100%;box-sizing:border-box;font:inherit;resize:vertical';
+      input.setAttribute('aria-label',this.tr('Testo del resoconto','Statement text'));
+      preview.replaceChildren(input);
+    }
+    input.focus();input.select();
+  }
   async showReport(month=""){
     const pid=this.propertyId;
     const property=this.result?.properties.find(p=>p.id===pid);
@@ -510,6 +536,11 @@ class UtilityBillsCard extends HTMLElement {
           await this._hass.callService('notify',this.config.notify_service,{title:this.t('report'),message});
         })));
       }
+      const copyStatus=this.el('div','','muted');copyStatus.setAttribute('role','status');
+      if(this.config.show_copy_report!==false){
+        const copy=this.button(this.tr('Copia messaggio','Copy message'),()=>this.copyReportText(message,preview,copyStatus));
+        copy.dataset.action='copy-report';actions.append(copy);
+      }
       actions.append(link);
       const docs=(report.items||[]).filter(i=>i.has_pdf);
       for(const doc of docs)actions.append(this.button('PDF · '+doc.provider+' '+doc.number,()=>this.download(doc)));
@@ -531,7 +562,7 @@ class UtilityBillsCard extends HTMLElement {
         }));
         actions.append(prepare);
       }
-      box.replaceChildren(controls,preview,actions);
+      box.replaceChildren(controls,preview,actions,copyStatus);
     }catch(error){this.message(error.message||String(error),true);}
   }
   reset(){this.reportBox?.replaceChildren();if(this.reportButton)this.reportButton.disabled=!this.result?.properties?.some(p=>p.id===this.propertyId);this.offset=0;this.openKey=null;this.load();}
@@ -985,6 +1016,7 @@ class UtilityBillsEditor extends HTMLElement {
     field('collapsible_filters',it?'Filtri richiudibili':'Collapsible filters','checkbox',false);
     field('filters_open',it?'Apri i filtri all’avvio':'Open filters by default','checkbox',false);
     field('show_report',it?'Pulsante resoconto':'Statement button','checkbox',true);
+    field('show_copy_report',it?'Copia messaggio del resoconto':'Copy statement text','checkbox',true);
     field('show_settings',it?'Pulsante impostazioni':'Settings button','checkbox',true);
     field('language',it?'Lingua (it, en o automatica)':'Language (it, en or automatic)','text');
     field('page_size',it?'Fatture per pagina (1–100)':'Invoices per page (1–100)','number');
