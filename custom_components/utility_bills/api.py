@@ -87,6 +87,7 @@ async def ws_list(hass,connection,msg):
             result["candidates"] = list(c.db.get("candidates", {}))
             result["drive_routes"] = c.db.get("drive_routes", {})
             result["drive_path_configurable"] = True
+            result["drive_filename_configurable"] = True
             result["contacts"] = c.db.get("property_contacts", {})
             result["drive_connected"] = drive_entry(hass) is not None
         connection.send_result(msg['id'],result)
@@ -160,13 +161,13 @@ async def ws_pdf(hass,connection,msg):
         vol.Optional('supply_id'):str, vol.Optional('due_amount'):str, vol.Optional('contract_id',default=''):str,vol.Optional('percent',default=''):str,
         vol.Optional('property_id',default=''):str,
     }),
-    vol.Optional('pdf'):str, vol.Optional('candidate'):str,
+    vol.Optional('pdf'):str, vol.Optional('candidate'):str, vol.Optional('original_name'):str,
 })
 @websocket_api.async_response
 async def ws_manual(hass,connection,msg):
     try:
         pdf=await hass.async_add_executor_job(_decode_pdf,msg['pdf']) if 'pdf' in msg else None
-        key=await _coordinator(hass).add_manual(msg['data'],pdf,connection.user.id,msg.get("candidate"))
+        key=await _coordinator(hass).add_manual(msg['data'],pdf,connection.user.id,msg.get("candidate"),msg.get("original_name"))
         connection.send_result(msg['id'],{'invoice':key})
     except (ValueError,KeyError,TypeError,OSError) as exc:
         _fail(connection,msg,exc)
@@ -254,23 +255,23 @@ async def ws_drive_export_invoice(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"):"utility_bills/drive_route", vol.Required("scope"):str,
                                  vol.Required("new"):str, vol.Required("paid"):str, vol.Required("criterion"):str,
-                                 vol.Optional("history",default=False):bool, vol.Optional("path_template"):str})
+                                 vol.Optional("history",default=False):bool, vol.Optional("path_template"):str, vol.Optional("filename_template"):str})
 @websocket_api.async_response
 async def ws_drive(hass, connection, msg):
     try:
-        await _coordinator(hass).configure_drive(*(msg[k] for k in ("scope","new","paid","criterion","history")), path_template=msg.get("path_template"))
+        await _coordinator(hass).configure_drive(*(msg[k] for k in ("scope","new","paid","criterion","history")), path_template=msg.get("path_template"), filename_template=msg.get("filename_template"))
         connection.send_result(msg["id"], {})
     except Exception as exc:
         _fail(connection,msg,exc)
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"):"utility_bills/attach", vol.Required("invoice"):str,
-                                 vol.Required("revision"):int, vol.Required("pdf"):str})
+                                 vol.Required("revision"):int, vol.Required("pdf"):str, vol.Optional("original_name"):str})
 @websocket_api.async_response
 async def ws_attach(hass, connection, msg):
     try:
         pdf = await hass.async_add_executor_job(_decode_pdf, msg["pdf"])
-        await _coordinator(hass).attach_original(msg["invoice"], msg["revision"], pdf, connection.user.id)
+        await _coordinator(hass).attach_original(msg["invoice"], msg["revision"], pdf, connection.user.id, msg.get("original_name"))
         connection.send_result(msg["id"], {})
     except (ValueError, KeyError, OSError) as exc:
         _fail(connection,msg,exc)
