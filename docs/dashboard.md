@@ -161,3 +161,7 @@ The same files work from the integration's static endpoint and from a preview di
 - `view_mode: combined` (default): keeps the previous mixed register for compatibility. The statement button is disabled until a valid property is selected. `show_report: false` hides it independently.
 
 These modes change presentation only, not the underlying ledger or API permissions. The general register retains allocation and Drive settings.
+
+### Google Drive
+
+Invoice details distinguish a missing destination from an invoice not included in export. `show_drive_export: false` hides the individual export action. The action requires an existing PDF and a configured eligible route, uses the current folder configuration, and preserves payment status. It queues the invoice rather than claiming the upload is complete.
