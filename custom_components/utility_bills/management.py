@@ -160,8 +160,10 @@ def query(db, *, status='active', supply='', year='', search='', property_id='',
         item=project(item,property_id)
         item['utility']=canonical_utility(item['utility'])
         item['supplier_state'] = supplier_state(row)
-        from .drive import desired
+        from .drive import desired, route_scope
         target = desired(row, db.get("drive_routes", {}))
+        item["export_target"] = target or desired({**row, "export_enabled": True}, db.get("drive_routes", {}))
+        item["export_route_scope"] = route_scope(row, db.get("drive_routes", {}))
         export = row.get("drive_export", {})
         item["export_error"] = export.get("error", "") if target else ""
         item["export_available"] = status != "removed" and bool(desired({**row, "export_enabled": True}, db.get("drive_routes", {})))
