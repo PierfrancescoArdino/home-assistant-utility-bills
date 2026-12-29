@@ -164,6 +164,7 @@ def query(db, *, status='active', supply='', year='', search='', property_id='',
         target = desired(row, db.get("drive_routes", {}))
         export = row.get("drive_export", {})
         item["export_error"] = export.get("error", "") if target else ""
+        item["export_available"] = status != "removed" and bool(desired({**row, "export_enabled": True}, db.get("drive_routes", {})))
         item["export_state"] = "off"
         if target:
             item["export_state"] = export.get("state", "pending") if row.get("document") else "waiting_pdf"
