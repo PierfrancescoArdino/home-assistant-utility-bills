@@ -456,6 +456,9 @@ async def browser_check(token):
                   if(!card.reportButton.isConnected || card.reportButton.disabled ||
                      card.list.querySelector('.amount').textContent!==card.money(row.view_cost_cents))
                     throw Error('Property register');
+                  await card.showReport();
+                  if(!card.reportBox.querySelector('.report') || !card.reportBox.textContent.includes(card.t('openWhatsApp')))
+                    throw Error('Scoped statement did not render');
                 }else if(!card.reportButton.disabled)throw Error('Unscoped statement');
                 if(mode!=='combined'){
                   const details=card.details(row);
