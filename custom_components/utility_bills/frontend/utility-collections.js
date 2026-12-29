@@ -12,7 +12,7 @@ ha-card{padding:16px;display:block;border-radius:var(--ha-card-border-radius,18p
 h3{margin:0 0 12px;font-size:16px;display:flex;gap:8px;align-items:center}
 h3 ha-icon{color:var(--accent)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--min-width,320px)),1fr));gap:12px;align-items:start}
-.grid>*{min-width:0}.grid>utility-bills-card{grid-column:1/-1}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+ha-card+.grid{margin-top:12px}.grid>*{min-width:0}.grid>utility-bills-card{grid-column:1/-1}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 button,a{font:inherit;padding:10px 12px;border:0;border-radius:12px;background:var(--secondary-background-color,#8882);color:var(--primary-text-color);text-decoration:none;cursor:pointer}
 button[aria-pressed=true]{background:var(--accent);color:var(--text-primary-color,#fff)}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
