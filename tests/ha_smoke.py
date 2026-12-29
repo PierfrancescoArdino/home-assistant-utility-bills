@@ -282,7 +282,9 @@ async def browser_check(token):
             page.on("dialog", lambda dialog: dialog.accept())
             await page.goto(URL + "/utility_bills_static/utility-bills-card.js")
             await page.evaluate("document.body.replaceChildren()")
-            await page.add_script_tag(url=URL + "/utility_bills_static/utility-bills-card.js")
+            # Load UTF-8 modules the same way as the Lovelace resource.
+            await page.add_script_tag(url=URL + "/utility_bills_static/utility-bills-card.js",
+                                      type="module")
             await page.evaluate("""async token => {
               const socket = new WebSocket('ws://' + location.host + '/api/websocket');
               const pending = new Map(); let seq = 0;
@@ -331,7 +333,7 @@ async def browser_check(token):
             paused = page.locator('.provider-panel.windtre')
             assert await paused.locator('.supply-row').count() == 2
             detail = await paused.inner_text()
-            assert "Email principale · Sincronizzato" in detail
+            assert "Email principale · Sincronizzato" in detail, ascii(detail)
             assert "302" not in detail and "Riprova in automatico" not in detail
             assert "Controllo ogni 24 ore" not in detail
             await wind.click()
