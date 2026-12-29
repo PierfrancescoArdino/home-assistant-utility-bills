@@ -12,7 +12,7 @@ from .management import event
 MAX_PDF = 15_000_000
 
 
-def folder_fetch(directory, seen):
+def folder_fetch(directory, seen, include_name=False):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     found = []
     batch_bytes = 0
@@ -27,7 +27,7 @@ def folder_fetch(directory, seen):
                 break
             payload = path.read_bytes() if size else None
             batch_bytes += size
-            found.append((uid, payload))
+            found.append((uid, payload, path.name) if include_name else (uid, payload))
             if len(found) >= 25:
                 break
     return found
@@ -79,7 +79,9 @@ SOURCES = {
 }
 
 
-def read_source(source, seen, directory):
+def read_source(source, seen, directory, include_name=False):
+    if include_name and source.get("kind") in ("folder", "myaqp"):
+        return folder_fetch(directory / ("myaqp" if source["kind"] == "myaqp" else ""), seen, True)
     return SOURCES[source.get("kind", "imap")].fetch(source, seen, directory)
 
 
@@ -119,7 +121,11 @@ def reconcile(db, record, pdf, origin, uid, write_pdf, *, allocation=None, actor
     elif pdf is not None and not row.get("document"):
         row["document"] = write_pdf(key, pdf)
         row["pdf_sha256"] = record["pdf_sha256"]
+        if record.get("original_filename"):
+            row["original_filename"] = record["original_filename"]
         event(row, "attach_original", actor)
+    if pdf and row.get("pdf_sha256") == record["pdf_sha256"] and record.get("original_filename") and not row.get("original_filename") and not row.get("drive_export"):
+        row["original_filename"] = record["original_filename"]
     if pdf and row.get("pdf_sha256") == record["pdf_sha256"] and origin != "manual":
         from .consumption import enrich
         enrich(row, pdf)
