@@ -94,13 +94,10 @@ def desired(row, routes):
         if not share or share["recoverable_cents"] <= 0:
             return None
         paid = row["status"] == "approved" and share["received_cents"] >= share["recoverable_cents"]
-        base = route["paid" if paid else "new"]
-        utility = row["utility"]
-        category = {"electricity": "elettricità", "water": "acqua", "gas": "gas",
-                    "condominium": "condominio"}.get(utility, utility)
-        year = row["period_end"][:4]
-        return f"{base}/{category}/{year}"
-    return route["paid" if paid else "new"]
+    base = route["paid" if paid else "new"]
+    template = route.get("path_template", "{category}/{year}" if property_archive else "")
+    path = archive_path(row, template) if template else ""
+    return f"{base}/{path}" if path else base
 
 
 class DriveError(ValueError):
