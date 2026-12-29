@@ -121,7 +121,7 @@ function formatStatement(report, rows, config, it=true){
   const sorted=[...groups].sort(([a],[b])=>(order.includes(a)?order.indexOf(a):order.length)-(order.includes(b)?order.indexOf(b):order.length));
   const lines=sorted.map(([name,items])=>{
     const sum=items.reduce((v,r)=>v+r.remaining,0), original=items.reduce((v,r)=>v+r.original,0);
-    // Only show a shared divisor if the exact stored sum agrees with it.
+    // Recognize half allocations; use the stored cents even when rounding differs.
     const half=items.every(r=>r.received===0&&r.original>0&&Math.abs(r.original-2*r.share)<=1);
     const full=items.every(r=>r.received===0&&r.original===r.remaining);
     const originalParts=items.map(r=>money(r.original)).join(' + ');
@@ -996,6 +996,20 @@ class UtilityBillsEditor extends HTMLElement {
     field('whatsapp_recipient',it?'Nome destinatario':'Recipient name','text');
     field('whatsapp_drive_url',it?'Link cartella Drive':'Drive folder URL','url');
     field('whatsapp_template',it?'Template WhatsApp ({{recipient}}, {{property}}, {{drive_url}}, {{details}}, {{total}}, {{month}}, {{default_message}})':'WhatsApp template ({{recipient}}, {{property}}, {{drive_url}}, {{details}}, {{total}}, {{month}}, {{default_message}})','textarea');
+    const jsonField=(key,label)=>{
+      const wrapper=document.createElement('label');wrapper.style.cssText='display:grid;gap:6px';wrapper.textContent=label;
+      const control=document.createElement('textarea');control.rows=4;control.value=this.config[key]==null?'':JSON.stringify(this.config[key],null,2);
+      control.onchange=()=>{
+        try{
+          const value=control.value.trim()?JSON.parse(control.value):undefined;
+          if(value!==undefined&&(key==='whatsapp_group_order'?(!Array.isArray(value)||!value.every(x=>typeof x==='string')):(!value||typeof value!=='object'||Array.isArray(value)||!Object.values(value).every(x=>typeof x==='string'))))throw Error();
+          control.setCustomValidity('');const config={...this.config};if(value===undefined)delete config[key];else config[key]=value;
+          this.config=config;this.dispatchEvent(new CustomEvent('config-changed',{detail:{config},bubbles:true,composed:true}));
+        }catch{control.setCustomValidity(it?'JSON non valido':'Invalid JSON');control.reportValidity();}
+      };wrapper.append(control);form.append(wrapper);
+    };
+    jsonField('whatsapp_groups',it?'Etichette per ID fornitura (JSON)':'Supply ID labels (JSON)');
+    jsonField('whatsapp_group_order',it?'Ordine delle utenze (JSON)':'Group order (JSON)');
     this.replaceChildren(form);
   }
 }
