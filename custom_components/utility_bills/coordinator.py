@@ -803,11 +803,12 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.commit(updated)
         self.exporter.schedule()
 
-    async def configure_drive(self, scope, new, paid, criterion, history):
+    async def configure_drive(self, scope, new, paid, criterion, history, path_template=None):
+        from .drive import valid_scope, validate_path_template
         entry = drive_entry(self.hass)
         if entry is None:
             raise ValueError("Connect Google Drive in Add integration first")
-        if scope != "*" and scope not in self.db["supplies"] and scope not in {"property:"+p for p in self.db["properties"]}:
+        if not valid_scope(self.db, scope):
             raise ValueError("Unknown supply")
         property_archive = criterion.startswith("property:") and criterion[9:] in self.db["properties"] and scope != "*"
         if not property_archive and criterion not in ("supplier","reimbursed"):
@@ -820,9 +821,13 @@ class BillsCoordinator(DataUpdateCoordinator):
             for fid in (new, paid):
                 await client.check_folder(fid)
             route = {"new":new, "paid":paid, "criterion":criterion}
+            if path_template is not None:
+                route["path_template"] = validate_path_template(path_template)
         async with self.lock:
             updated = deepcopy(self.db)
             if route:
+                if path_template is None and "path_template" in updated["drive_routes"].get(scope, {}):
+                    route["path_template"] = updated["drive_routes"][scope]["path_template"]
                 updated["drive_routes"][scope] = route
                 if history:
                     for row in historical_candidates(updated, scope):
