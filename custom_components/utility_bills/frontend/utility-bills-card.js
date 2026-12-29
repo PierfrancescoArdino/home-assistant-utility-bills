@@ -82,6 +82,24 @@ ha-icon{--mdc-icon-size:20px;display:inline-flex;align-items:center;justify-cont
 .field label,.fields>label{display:grid;gap:5px;font-size:13px}
 .field input,.field select{font-size:14px}
 .manual,.detail{background:var(--ub-panel);grid-template-columns:minmax(0,1fr);border-color:var(--ub-line)}
+.invoice-finance{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.finance-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px;align-items:start}
+.finance-status>div{background:var(--ub-bg);border-radius:8px;padding:10px}
+.finance-destination{display:grid;gap:4px;overflow-wrap:anywhere}
+.finance-destination button{justify-self:start}
+.invoice-section{border:1px solid var(--ub-line);border-radius:10px;padding:0 12px;background:var(--ub-bg)}
+.invoice-section>summary{cursor:pointer;font-weight:600;padding:11px 0}
+.invoice-section[open]>summary{border-bottom:1px solid var(--ub-line);margin-bottom:12px}
+.invoice-section[open]{padding-bottom:12px}
+.drive-editor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;align-items:start;background:transparent;border:0;padding:0}
+.drive-editor>.wide,.drive-editor>.actions{grid-column:1/-1}
+.drive-editor .field{font-size:13px}
+.drive-editor a{color:var(--ub-accent);font-size:13px;text-decoration:none}
+.checkbox-row{display:flex!important;align-items:center;gap:9px;min-height:32px;font-size:13px}
+.checkbox-row input[type=checkbox]{width:18px!important;height:18px;min-height:18px;padding:0;margin:0;accent-color:var(--ub-accent);flex:none}
+.payment-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;align-items:end}
+.payment-fields>.actions,.payment-fields>.wide{grid-column:1/-1}
+@container(max-width:620px){.drive-editor,.payment-fields{grid-template-columns:minmax(0,1fr)}.invoice-section{padding-inline:10px}}
 .pdf-state{font-size:13px}.manual .fields{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
 .pdf-input{padding:12px;border:1px dashed var(--ub-line);background:var(--ub-bg);border-radius:10px}
 .pdf-input input{border:none;padding-inline:0}
@@ -798,9 +816,11 @@ class UtilityBillsCard extends HTMLElement {
     const canEdit=!removed && !inv.archived;
     const supply=this.result.supplies.find(s=>s.id===inv.supply_id);
     const status=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
-    const summary=this.el('div','','fields');
-    summary.append(this.el('p',this.t('supplierStatus')+' · '+this.t(status)),
-      this.el('p',this.t('drive')+' · '+(inv.export_state==='off'||!inv.export_state?(inv.export_available===false?this.tr('Nessuna destinazione applicabile','No applicable destination'):this.tr('Non inclusa nell’esportazione','Not included in export')):this.t(inv.export_state==='pending'?'pendingExport':inv.export_state))));
+    const summary=this.el('div','','invoice-finance'),states=this.el('div','','finance-status');
+    if(this.config.show_supplier_payment!==false&&this.mode!=='property'){
+      const supplierState=this.el('div');supplierState.append(this.el('div',this.tr('Saldo fornitore','Supplier balance'),'muted'),this.el('strong',status==='unknown'?this.tr('Da confermare','Unconfirmed'):this.t(status)));states.append(supplierState);
+    }
+    const driveState=this.el('div');driveState.append(this.el('div',this.t('drive'),'muted'),this.el('strong',(inv.export_state==='off'||!inv.export_state?(inv.export_available===false?this.tr('Nessuna destinazione applicabile','No applicable destination'):this.tr('Non inclusa nell’esportazione','Not included in export')):this.t(inv.export_state==='pending'?'pendingExport':inv.export_state))));states.append(driveState);summary.append(states);
     if(inv.export_state==='off'&&inv.export_available===true&&inv.has_pdf&&this.result.drive_connected&&this.status!=='removed'&&this.config.show_drive_export!==false){
       summary.append(this.button(this.tr('Esporta su Drive','Export to Drive'),()=>this.run(async()=>{
         if(!window.confirm(this.tr('Esportare questa fattura nella cartella configurata?','Export this invoice to the configured folder?')))return;
@@ -813,11 +833,9 @@ class UtilityBillsCard extends HTMLElement {
     const route=routes[selectedScope];
     if(route){
       const path=inv.export_target;
-      const destination=this.el('div','','muted');
+      const destination=this.el('div','','finance-destination');
       destination.append(this.el('p',this.tr('Destinazione Drive','Drive destination')+' · '+(selectedScope.startsWith('invoice:')?this.tr('Fattura','Invoice'):selectedScope.startsWith('property:')?this.tr('Immobile','Property'):selectedScope==='*'?this.tr('Generale','Default'):this.tr('Fornitura','Supply'))));
-      const link=this.el('a',this.tr('Mostra percorso','Show path'));
-      link.href='#';link.onclick=async event=>{
-        event.preventDefault();
+      const link=this.button(this.tr('Mostra percorso','Show path'),async()=>{
         try{
           const folders=await this.ws('drive_folders');
           if(!destination.isConnected)return;
@@ -831,10 +849,10 @@ class UtilityBillsCard extends HTMLElement {
           }
           link.remove();
         }catch(e){this.message(e.message||String(e),true);}
-      };destination.append(link);summary.append(destination);
+      });destination.append(link);summary.append(destination);
     }
     if(this.result.drive_path_configurable&&this.result.drive_connected&&this.mode!=='property'&&this.status!=='removed'){
-      const edit=this.el('details');edit.append(this.el('summary',this.tr('Destinazione personalizzata','Custom destination')));
+      const edit=this.el('details','','invoice-section');edit.append(this.el('summary',this.tr('Destinazione personalizzata','Custom destination')));
       const body=this.el('div');edit.append(body);
       edit.addEventListener('toggle',()=>{if(edit.open&&!body.childNodes.length)this.driveSettings(body,[],inv);});
       summary.append(edit);
@@ -865,8 +883,9 @@ class UtilityBillsCard extends HTMLElement {
     if(this.mode!=='property'&&inv.status==='review')box.append(this.el('p',this.tr('Verifica importo e quota. Approva per includere la bolletta nei totali. Il pagamento al fornitore resta separato dal rimborso.','Review the amount and share. Approve to include this bill in totals. Supplier payment is separate from reimbursement.'),'muted'));
     if(!canEdit || inv.status==='excluded')return;
     const makePayment=(label,operation,maximum,received,pid)=>{
-      const section=this.el('details');section.append(this.el('summary',label));
-      const fields=this.el('div','','fields');
+      const section=this.el('details','','invoice-section');section.append(this.el('summary',label));
+      const fields=this.el('div','','payment-fields');
+      if(operation==='supplier_payment')fields.append(this.el('p',this.tr('Registra quanto hai versato al fornitore. Non è il rimborso dell’inquilino.','Record what you paid to the supplier. This is separate from tenant reimbursement.'),'muted wide'));
       const amount=this.field(operation==='supplier_payment'?this.t('paidAmount'):this.t('totalPayment'),(received/100).toFixed(2));
       const day=this.field(this.t('date'),today(),'date'),note=this.field(this.t('note'));
       const save=full=>{try{
@@ -874,12 +893,12 @@ class UtilityBillsCard extends HTMLElement {
         if(pid!==undefined)data.property_id=pid;
         this.change(inv,operation,data);
       }catch(e){this.message(e.message,true);}};
-      fields.append(amount.root,day.root,note.root,this.button(this.t('save'),()=>save(false)),
-        this.button(this.t(operation==='supplier_payment'?'settle':'fullPayment')+' · '+this.money(maximum),()=>save(true)));
+      const actions=this.el('div','','actions');actions.append(this.button(this.t('save'),()=>save(false)),this.button(this.t(operation==='supplier_payment'?'settle':'fullPayment')+' · '+this.money(maximum),()=>save(true),'primary'));
+      fields.append(amount.root,day.root,note.root,actions);
       section.append(fields);box.append(section);
     };
     const due=inv.due_cents??inv.amount_cents;
-    if(this.mode!=='property'&&due>=0)makePayment(this.t('supplierPay'),'supplier_payment',due,inv.supplier_paid_cents??0);
+    if(this.mode!=='property'&&this.config.show_supplier_payment!==false&&due>=0)makePayment(this.tr('Registrazione saldo fornitore (facoltativa)','Record supplier payment (optional)'),'supplier_payment',due,inv.supplier_paid_cents??0);
     if(this.mode!=='supplier'&&inv.status==='approved' && inv.allocations){
       for(const [pid,line] of Object.entries(inv.allocations)){
         if(line.recoverable_cents<=0||(this.mode==='property'&&pid!==this.propertyId))continue;
@@ -896,7 +915,7 @@ class UtilityBillsCard extends HTMLElement {
       link.target='_blank';link.rel='noopener noreferrer';
       body.append(link,this.el('p',this.t('driveHelp')));return;
     }
-    const it = (this._hass?.language || 'en').startsWith('it');
+    const it = this.it;
     const loading = this.el('p', it ? 'Caricamento delle cartelle…' : 'Loading folders…');
     body.append(loading);
     let choices;
@@ -908,14 +927,14 @@ class UtilityBillsCard extends HTMLElement {
     }
     if (!loading.isConnected) return;
     loading.remove();
-    const editor=this.el('div','','detail');
+    const editor=this.el('div','','drive-editor');
     const draw=scope=>{
       editor.replaceChildren();
       const routes=this.result.drive_routes||{};
       const selectedRoute=routes[scope];
       const inherited=invoice?(routes[invoice.supply_id]||routes['property:'+invoice.property_id]||routes['*']):scope!=='*'?(routes['property:'+(this.result.supplies.find(s=>s.id===scope)?.property_id||'')]||routes['*']):null;
       const route=selectedRoute||inherited||{};
-      if(!selectedRoute)editor.append(this.el('p',this.t('inherited'),'muted'));
+      if(!selectedRoute)editor.append(this.el('p',this.tr('Usa la destinazione ereditata. Salva solo per creare una personalizzazione.','Uses the inherited destination. Save only to create an override.'),'muted wide'));
       const instructions = this.el('a', it ? 'Autorizza altre cartelle in Google Drive' : 'Authorize more Google Drive folders');
       instructions.href = '/config/integrations/integration/utility_bills';
       const folders={};
@@ -929,7 +948,7 @@ class UtilityBillsCard extends HTMLElement {
         label.append(folders[k]);
         editor.append(label);
       }
-      editor.append(instructions);
+      instructions.className='wide';editor.append(instructions);
       const criteria = [['supplier',this.t('supplier')], ['reimbursed',this.t('tenantCriterion')]];
       if (scope !== '*') {
         for (const property of this.result.properties) {
@@ -939,7 +958,8 @@ class UtilityBillsCard extends HTMLElement {
       const pathHint = this.el('p', '', 'muted');
       const pathField=this.field(this.tr('Sottocartella relativa','Relative subfolder'),route.path_template??(route.criterion?.startsWith('property:')?'{category}/{year}':''));
       pathField.input.placeholder='condominio/{year}';
-      if(this.result.drive_path_configurable)editor.append(pathField.root,this.el('p',this.tr('Segnaposto: {year}, {category}, {utility}, {provider}. Lascia vuoto per usare direttamente la cartella selezionata.','Placeholders: {year}, {category}, {utility}, {provider}. Leave empty to use the selected folder directly.'),'muted'));
+      pathField.root.classList.add('wide');
+      if(this.result.drive_path_configurable)editor.append(pathField.root,this.el('p',this.tr('Segnaposto: {year}, {category}, {utility}, {provider}. Lascia vuoto per usare direttamente la cartella selezionata.','Placeholders: {year}, {category}, {utility}, {provider}. Leave empty to use the selected folder directly.'),'muted wide'));
       const updateHint = value => {
         pathHint.textContent = !this.result.drive_path_configurable && value.startsWith('property:') ? (it ? 'Percorso: stato / tipo di utenza / anno di fine competenza / PDF' : 'Path: status / utility type / billing period end year / PDF') : '';
       };
@@ -958,8 +978,12 @@ class UtilityBillsCard extends HTMLElement {
           criterion:criterion.value,history:history.input.checked,...(this.result.drive_path_configurable?{path_template:pathField.input.value.trim()}:{})});
         await this.load();if(body.isConnected)this.driveSettings(body,supplies,invoice);
       });
-      editor.append(this.el('label',this.t('criterion')),criterion,pathHint,history.root,this.button(this.t('save'),()=>save(false),'primary'));
-      if(selectedRoute?.new)editor.append(this.button(this.tr('Rimuovi personalizzazione','Remove override'),()=>save(true)));
+      const criterionField=this.el('label',this.t('criterion'),'field wide');criterionField.append(criterion);editor.append(criterionField);
+      pathHint.classList.add('wide');if(pathHint.textContent)editor.append(pathHint);
+      const historyLabel=this.el('label','','checkbox-row wide');historyLabel.append(history.input,this.el('span',invoice?this.tr('Includi questa fattura nell’esportazione','Include this invoice in export'):this.t('historyExport')));
+      if(!invoice||invoice.export_state==='off')editor.append(historyLabel);
+      const actions=this.el('div','','actions');actions.append(this.button(this.tr('Salva destinazione','Save destination'),()=>save(false),'primary'));
+      if(selectedRoute?.new)actions.append(this.button(this.tr('Rimuovi personalizzazione','Remove override'),()=>save(true)));editor.append(actions);
     };
     const propertyScopes=this.result.properties.map(p=>['property:'+p.id,this.t('property')+' · '+p.name]);
     const initial=propertyScopes.some(([key])=>key==='property:'+this.propertyId)?'property:'+this.propertyId:'*';
@@ -1066,6 +1090,7 @@ class UtilityBillsEditor extends HTMLElement {
     field('filters_open',it?'Apri i filtri all’avvio':'Open filters by default','checkbox',false);
     field('show_report',it?'Pulsante resoconto':'Statement button','checkbox',true);
     field('show_copy_report',it?'Copia messaggio del resoconto':'Copy statement text','checkbox',true);
+    field('show_supplier_payment',it?'Mostra registrazione saldo fornitore':'Show supplier payment recording','checkbox',true);
     field('show_settings',it?'Pulsante impostazioni':'Settings button','checkbox',true);
     field('language',it?'Lingua (it, en o automatica)':'Language (it, en or automatic)','text');
     field('page_size',it?'Fatture per pagina (1–100)':'Invoices per page (1–100)','number');
