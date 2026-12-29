@@ -717,7 +717,7 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.manage(key, 'payment', {'amount_cents':amount, 'date':date.today().isoformat(),
                               'note':'Legacy set_reimbursement action'}, actor)
 
-    async def add_manual(self, data, pdf=None, actor=None, candidate=None):
+    async def add_manual(self, data, pdf=None, actor=None, candidate=None, original_name=None):
         async with self.lock:
             updated = deepcopy(self.db)
             record, allocation = manual_record(data, updated["supplies"])
@@ -733,6 +733,9 @@ class BillsCoordinator(DataUpdateCoordinator):
             if candidate:
                 pdf = await self.hass.async_add_executor_job(read_original, self.directory, "candidate/"+candidate,
                                                             updated["candidates"][candidate])
+            from .drive import original_filename
+            if pdf and original_filename(original_name):
+                record["original_filename"] = original_filename(original_name)
             key = await self.hass.async_add_executor_job(partial(intake.reconcile, updated, record, pdf,
                 "manual", record["number"], partial(_write_pdf,self.directory), allocation=allocation, actor=actor))
             if candidate:
@@ -744,7 +747,7 @@ class BillsCoordinator(DataUpdateCoordinator):
         self.exporter.schedule()
         return key
 
-    async def attach_original(self, key, revision, pdf, actor):
+    async def attach_original(self, key, revision, pdf, actor, original_name=None):
         from .parsers import parse_pdf, ParseError
         try:
             extracted = await self.hass.async_add_executor_job(parse_pdf, pdf)
@@ -772,6 +775,9 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.hass.async_add_executor_job(enrich, row, pdf)
             row["document"] = await self.hass.async_add_executor_job(_write_pdf, self.directory, key, pdf)
             row["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
+            from .drive import original_filename
+            if original_filename(original_name):
+                row["original_filename"] = original_filename(original_name)
             event(row,"attach_original",actor)
             await self.commit(updated)
         self.exporter.schedule()
@@ -803,8 +809,8 @@ class BillsCoordinator(DataUpdateCoordinator):
             await self.commit(updated)
         self.exporter.schedule()
 
-    async def configure_drive(self, scope, new, paid, criterion, history, path_template=None):
-        from .drive import valid_scope, validate_path_template
+    async def configure_drive(self, scope, new, paid, criterion, history, path_template=None, filename_template=None):
+        from .drive import valid_scope, validate_path_template, validate_filename_template
         entry = drive_entry(self.hass)
         if entry is None:
             raise ValueError("Connect Google Drive in Add integration first")
@@ -823,11 +829,15 @@ class BillsCoordinator(DataUpdateCoordinator):
             route = {"new":new, "paid":paid, "criterion":criterion}
             if path_template is not None:
                 route["path_template"] = validate_path_template(path_template)
+            if filename_template is not None:
+                route["filename_template"] = validate_filename_template(filename_template)
         async with self.lock:
             updated = deepcopy(self.db)
             if route:
                 if path_template is None and "path_template" in updated["drive_routes"].get(scope, {}):
                     route["path_template"] = updated["drive_routes"][scope]["path_template"]
+                if filename_template is None and "filename_template" in updated["drive_routes"].get(scope, {}):
+                    route["filename_template"] = updated["drive_routes"][scope]["filename_template"]
                 updated["drive_routes"][scope] = route
                 if history:
                     for row in historical_candidates(updated, scope):
