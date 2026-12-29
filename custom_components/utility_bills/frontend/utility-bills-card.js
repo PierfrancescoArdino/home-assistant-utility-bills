@@ -836,6 +836,8 @@ class UtilityBillsCard extends HTMLElement {
       const path=inv.export_target;
       const destination=this.el('div','','finance-destination');
       destination.append(this.el('p',this.tr('Destinazione Drive','Drive destination')+' · '+(selectedScope.startsWith('invoice:')?this.tr('Fattura','Invoice'):selectedScope.startsWith('property:')?this.tr('Immobile','Property'):selectedScope==='*'?this.tr('Generale','Default'):this.tr('Fornitura','Supply'))));
+      if(inv.export_filename)destination.append(this.el('div',this.tr('Nome PDF su Drive: ','Drive PDF name: ')+inv.export_filename,'muted'));
+      if(inv.original_filename)destination.append(this.el('div',this.tr('Nome originale: ','Original filename: ')+inv.original_filename,'muted'));
       const link=this.button(this.tr('Mostra percorso','Show path'),async()=>{
         try{
           const folders=await this.ws('drive_folders');
@@ -874,7 +876,7 @@ class UtilityBillsCard extends HTMLElement {
     if(this.mode!=='property'&&this.config.allow_manual===true && canEdit && !inv.has_pdf){
       const attachment=this.field(this.t('attach'),'','file');attachment.input.accept='.pdf,application/pdf';
       attachment.input.onchange=()=>this.run(async()=>{const f=attachment.input.files[0];if(!f)return;
-        await this.ws('attach',{invoice:inv.key,revision:inv.revision||0,pdf:await this.encodePdf(f)});await this.load();});
+        await this.ws('attach',{invoice:inv.key,revision:inv.revision||0,pdf:await this.encodePdf(f),...(this.result.drive_filename_configurable?{original_name:f.name}:{})});await this.load();});
       box.append(attachment.root);
     }
     if(this.mode!=='property'&&canEdit && inv.status==='review'){
@@ -960,7 +962,23 @@ class UtilityBillsCard extends HTMLElement {
       const pathField=this.field(this.tr('Sottocartella relativa','Relative subfolder'),route.path_template??(route.criterion?.startsWith('property:')?'{category}/{year}':''));
       pathField.input.placeholder='condominio/{year}';
       pathField.root.classList.add('wide');
+      const filenameField=this.field(this.tr('Nome del PDF su Drive','Drive PDF filename'),route.filename_template||'');
+      filenameField.root.classList.add('wide');filenameField.input.placeholder='elettricità_{mese}_{anno}.pdf';
       if(this.result.drive_path_configurable)editor.append(pathField.root,this.el('p',this.tr('Segnaposto: {year}, {category}, {utility}, {provider}. Lascia vuoto per usare direttamente la cartella selezionata.','Placeholders: {year}, {category}, {utility}, {provider}. Leave empty to use the selected folder directly.'),'muted wide'));
+      if(this.result.drive_filename_configurable){
+        editor.append(filenameField.root,this.el('p',this.tr('Vuoto = nome originale se disponibile, altrimenti nome generato. Segnaposto: {mese}, {anno}, {mm}, {category}, {provider}, {number}, {period_start}, {period_end}, {issued}. Il mese e l’anno si riferiscono alla fine del periodo di competenza. L’estensione .pdf è aggiunta automaticamente.','Empty = original filename when available, otherwise generated. Placeholders: {mese}, {anno}, {mm}, {category}, {provider}, {number}, {period_start}, {period_end}, {issued}. Month and year use the end of the billing period. The .pdf extension is added automatically.'),'muted wide'));
+        if(invoice){
+          const preview=this.el('p','','muted wide');
+          const refreshName=()=>{
+            const end=invoice.period_end||'',month=Number(end.slice(5,7));
+            const months=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+            const values={mese:months[month-1]||'',anno:end.slice(0,4),mm:end.slice(5,7),month:end.slice(5,7),year:end.slice(0,4),category:({electricity:'elettricità',water:'acqua',gas:'gas',condominium:'condominio'})[invoice.utility]||invoice.utility,utility:invoice.utility,provider:invoice.provider,number:invoice.number,period_start:invoice.period_start,period_end:end,issued:invoice.issued};
+            let name=filenameField.input.value.trim().replace(/\{([a-z_]+)\}/g,(m,k)=>values[k]??m)||invoice.original_filename||invoice.export_filename||'';
+            if(name&&!/\.pdf$/i.test(name))name+='.pdf';
+            preview.textContent=this.tr('Anteprima: ','Preview: ')+name;
+          };filenameField.input.addEventListener('input',refreshName);refreshName();editor.append(preview);
+        }
+      }
       const updateHint = value => {
         pathHint.textContent = !this.result.drive_path_configurable && value.startsWith('property:') ? (it ? 'Percorso: stato / tipo di utenza / anno di fine competenza / PDF' : 'Path: status / utility type / billing period end year / PDF') : '';
       };
@@ -976,7 +994,7 @@ class UtilityBillsCard extends HTMLElement {
         if(!disable && (!folders.new.value||!folders.paid.value))throw Error(this.tr('Seleziona entrambe le cartelle.','Select both folders.'));
         if(!disable && !window.confirm(this.tr('Salvare la destinazione? Le fatture già sincronizzate verranno spostate se necessario.','Save destination? Already synced invoices will be moved if needed.')))return;
         await this.ws('drive_route',{scope,new:disable?'':folders.new.value,paid:disable?'':folders.paid.value,
-          criterion:criterion.value,history:history.input.checked,...(this.result.drive_path_configurable?{path_template:pathField.input.value.trim()}:{})});
+          criterion:criterion.value,history:history.input.checked,...(this.result.drive_path_configurable?{path_template:pathField.input.value.trim()}:{}),...(this.result.drive_filename_configurable?{filename_template:filenameField.input.value.trim()}:{})});
         await this.load();if(body.isConnected)this.driveSettings(body,supplies,invoice);
       });
       const criterionField=this.el('label',this.t('criterion'),'field wide');criterionField.append(criterion);editor.append(criterionField);
@@ -1044,7 +1062,7 @@ class UtilityBillsCard extends HTMLElement {
       finally{if(attempt===version)save.disabled=false;}
     });
     const save=this.el('button',this.t('save'),'primary');save.type='submit';form.append(fields,save,this.button(this.t('close'),()=>this.manualBox.replaceChildren()));
-    form.addEventListener('submit',e=>{e.preventDefault();if(save.disabled)return;this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);}
+    form.addEventListener('submit',e=>{e.preventDefault();if(save.disabled)return;this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);if(this.result?.drive_filename_configurable)request.original_name=f.name;}
       await this.ws('manual',request);this.manualBox.replaceChildren();this.status='active';this.filter.value='active';this.supply='';this.year='';this.yearInput.value='';this.search='';this.searchInput.value='';this.offset=0;await this.load();});});
     this.settingsBox.replaceChildren();this.manualBox.append(form);this.manualBox.scrollIntoView({block:'start'});
   }
