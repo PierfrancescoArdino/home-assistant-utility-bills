@@ -53,6 +53,8 @@ class Google:
             if self.lose_reply:
                 self.lose_reply = False
                 raise TimeoutError("Lost upload response")
+        elif method == "PATCH" and "name" in args.get("json", {}):
+            self.files[fid]["name"] = args["json"]["name"]
         elif method == "PATCH":
             assert self.files[fid]["parents"] == [params["removeParents"]]
             self.files[fid]["parents"] = [params["addParents"]]
@@ -243,3 +245,36 @@ def test_custom_archive_path_and_invoice_override():
     for path in ("../escape", "/absolute", "a//b", "{unknown}", "a/..", "a\\b"):
         with pytest.raises(ValueError):
             validate_path_template(path)
+
+
+def test_drive_filename_template_renames_same_pdf(tmp_path):
+    from utility_bills.drive import desired_filename, validate_filename_template
+    async def scenario():
+        db, sid = configured()
+        db["drive_routes"]["*"] = ROUTE
+        rec = invoice(original_filename="originale.pdf")
+        key = intake.reconcile(db, rec, PDF, "manual", "name-test", write)
+        name = sha256(key.encode()).hexdigest()+".pdf"
+        db["invoices"][key]["document"] = name
+        (tmp_path / name).write_bytes(PDF)
+        remote = Google()
+        c = Coordinator(db, tmp_path, remote)
+        client = DriveClient(remote)
+        await Exporter(c).one(client,key)
+        assert remote.files["file-1"]["name"] == "originale.pdf"
+        c.db["drive_routes"]["*"] = dict(ROUTE, filename_template="elettricità_{mese}_{anno}")
+        row = c.db["invoices"][key]
+        expected = desired_filename(row, c.db["drive_routes"])
+        assert expected.startswith("elettricità_") and expected.endswith(".pdf")
+        await Exporter(c).one(client,key)
+        assert remote.files["file-1"]["name"] == expected
+        assert remote.generated == remote.uploads == len(remote.files) == 1
+        assert c.db["invoices"][key]["drive_export"]["name"] == expected
+        c.db["drive_routes"]["invoice:"+key] = dict(ROUTE, filename_template="personalizzata")
+        await Exporter(c).one(client,key)
+        assert remote.files["file-1"]["name"] == "personalizzata.pdf"
+        assert remote.uploads == 1
+    asyncio.run(scenario())
+    for bad in ("../file", "{unknown}", "folder/file", "file*"):
+        with pytest.raises(ValueError):
+            validate_filename_template(bad)
