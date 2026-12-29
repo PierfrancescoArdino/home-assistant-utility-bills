@@ -973,7 +973,7 @@ class UtilityBillsCard extends HTMLElement {
             const end=invoice.period_end||'',month=Number(end.slice(5,7));
             const months=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
             const values={mese:months[month-1]||'',anno:end.slice(0,4),mm:end.slice(5,7),month:end.slice(5,7),year:end.slice(0,4),category:({electricity:'elettricità',water:'acqua',gas:'gas',condominium:'condominio'})[invoice.utility]||invoice.utility,utility:invoice.utility,provider:invoice.provider,number:invoice.number,period_start:invoice.period_start,period_end:end,issued:invoice.issued};
-            let name=filenameField.input.value.trim().replace(/\{([a-z_]+)\}/g,(m,k)=>values[k]??m)||invoice.original_filename||invoice.export_filename||'';
+            let name=filenameField.input.value.trim().replace(/\{([a-z_]+)\}/g,(m,k)=>values[k]??m)||invoice.original_filename||[invoice.issued,invoice.provider,invoice.number].join(' ').replaceAll('/','-');
             if(name&&!/\.pdf$/i.test(name))name+='.pdf';
             preview.textContent=this.tr('Anteprima: ','Preview: ')+name;
           };filenameField.input.addEventListener('input',refreshName);refreshName();editor.append(preview);
