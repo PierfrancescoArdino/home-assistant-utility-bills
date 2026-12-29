@@ -3,7 +3,7 @@
 Use Home Assistant's visual card editor or the card YAML editor. Load a single module:
 
 ```yaml
-url: /utility_bills_static/utility-bills-card.js?v=1.1.0
+url: /utility_bills_static/utility-bills-card.js?v=1.1.1
 type: module
 ```
 
