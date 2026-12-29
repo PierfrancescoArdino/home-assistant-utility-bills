@@ -86,6 +86,7 @@ async def ws_list(hass,connection,msg):
                 result["forecasts"] = forecasts(c.db, hass, dt_util.now())
             result["candidates"] = list(c.db.get("candidates", {}))
             result["drive_routes"] = c.db.get("drive_routes", {})
+            result["drive_path_configurable"] = True
             result["contacts"] = c.db.get("property_contacts", {})
             result["drive_connected"] = drive_entry(hass) is not None
         connection.send_result(msg['id'],result)
@@ -239,13 +240,25 @@ async def ws_drive_preview(hass, connection, msg):
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "utility_bills/drive_export_invoice",
+                                 vol.Required("invoice"): str})
+@websocket_api.async_response
+async def ws_drive_export_invoice(hass, connection, msg):
+    try:
+        await _coordinator(hass).enable_invoice_export(msg["invoice"])
+        connection.send_result(msg["id"], {})
+    except Exception as exc:
+        _fail(connection, msg, exc)
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"):"utility_bills/drive_route", vol.Required("scope"):str,
                                  vol.Required("new"):str, vol.Required("paid"):str, vol.Required("criterion"):str,
-                                 vol.Optional("history",default=False):bool})
+                                 vol.Optional("history",default=False):bool, vol.Optional("path_template"):str})
 @websocket_api.async_response
 async def ws_drive(hass, connection, msg):
     try:
-        await _coordinator(hass).configure_drive(*(msg[k] for k in ("scope","new","paid","criterion","history")))
+        await _coordinator(hass).configure_drive(*(msg[k] for k in ("scope","new","paid","criterion","history")), path_template=msg.get("path_template"))
         connection.send_result(msg["id"], {})
     except Exception as exc:
         _fail(connection,msg,exc)
@@ -367,5 +380,5 @@ async def ws_forecast_meter(hass, connection, msg):
 
 
 def register(hass):
-    for handler in (ws_forecast_meter,ws_aqp_check,ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_attach):
+    for handler in (ws_forecast_meter,ws_aqp_check,ws_contact,ws_list,ws_detail,ws_change,ws_pdf,ws_manual,ws_preview,ws_candidate,ws_rule,ws_picker,ws_drive,ws_drive_preview,ws_drive_folders,ws_drive_export_invoice,ws_attach):
         websocket_api.async_register_command(hass,handler)

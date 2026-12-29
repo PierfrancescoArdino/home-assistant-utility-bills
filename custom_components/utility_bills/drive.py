@@ -16,6 +16,9 @@ def folder_id(value):
 
 
 def route_scope(row, routes):
+    invoice_scope = 'invoice:' + row.get('key', '')
+    if row.get('key') and invoice_scope in routes:
+        return invoice_scope
     sid = row.get("supply_id")
     if sid in routes:
         return sid
@@ -25,9 +28,42 @@ def route_scope(row, routes):
     return "*"
 
 
+def valid_scope(db, scope):
+    return (scope == "*" or scope in db["supplies"] or
+            scope in {"property:"+p for p in db["properties"]} or
+            (scope.startswith("invoice:") and scope[8:] in db["invoices"]))
+
+
+def validate_path_template(value):
+    """Literal relative folders and a small set of explicit placeholders."""
+    if not isinstance(value, str) or len(value) > 250:
+        raise ValueError("Invalid archive path")
+    if not value:
+        return value
+    for part in value.split("/"):
+        literal = re.sub(r"\{(?:year|category|utility|provider)\}", "value", part)
+        if (not literal.strip() or literal.strip() in (".", "..") or
+                re.search(r'[{}\\\x00-\x1f]', literal) or len(part) > 100):
+            raise ValueError("Invalid archive folder or placeholder")
+    return value
+
+
+def archive_path(row, template):
+    utility = row["utility"]
+    category = {"electricity": "elettricità", "water": "acqua", "gas": "gas",
+                "condominium": "condominio"}.get(utility, utility)
+    values = {"year": row["period_end"][:4], "category": category,
+              "utility": utility, "provider": row.get("provider", "")}
+    result = re.sub(r"\{(year|category|utility|provider)\}", lambda m: values[m[1]], template)
+    # Substituted supplier/utility values must not inject path separators.
+    if any("/" in values[k] or "\\" in values[k] for k in values if "{"+k+"}" in template):
+        raise ValueError("Invalid archive placeholder value")
+    return validate_path_template(result)
+
+
 def historical_candidates(db, scope):
     """Previously unqueued originals affected by opting in to this route."""
-    if scope != "*" and scope not in db["supplies"] and scope not in {"property:"+p for p in db["properties"]}:
+    if not valid_scope(db, scope):
         raise ValueError("Unknown supply")
     for row in db["invoices"].values():
         sid = row.get("supply_id")
@@ -50,20 +86,18 @@ def desired(row, routes):
         owed = [line for line in property_lines(row).values() if line["recoverable_cents"] > 0]
         paid = row["status"] == "approved" and bool(owed) and all(
             line["received_cents"] == line["recoverable_cents"] for line in owed)
-    if route["criterion"].startswith("property:"):
+    property_archive = route["criterion"].startswith("property:")
+    if property_archive:
         from .allocations import property_lines
         pid = route["criterion"].split(":", 1)[1]
         share = property_lines(row).get(pid)
         if not share or share["recoverable_cents"] <= 0:
             return None
         paid = row["status"] == "approved" and share["received_cents"] >= share["recoverable_cents"]
-        base = route["paid" if paid else "new"]
-        utility = row["utility"]
-        category = {"electricity": "elettricità", "water": "acqua", "gas": "gas",
-                    "condominium": "condominio"}.get(utility, utility)
-        year = row["period_end"][:4]
-        return f"{base}/{category}/{year}"
-    return route["paid" if paid else "new"]
+    base = route["paid" if paid else "new"]
+    template = route.get("path_template", "{category}/{year}" if property_archive else "")
+    path = archive_path(row, template) if template else ""
+    return f"{base}/{path}" if path else base
 
 
 class DriveError(ValueError):
