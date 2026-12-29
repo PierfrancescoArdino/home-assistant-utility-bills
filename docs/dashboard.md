@@ -34,6 +34,8 @@ card_templates:
   - type: custom:utility-property-card
     details: false
   - type: custom:utility-bills-card
+    view_mode: property
+    show_report: true
     show_providers: false
     show_metrics: false
     collapsible_filters: true
@@ -106,6 +108,8 @@ The overview uses approved bills by issue date. Unknown supplier payment status 
 ```yaml
 type: custom:utility-bills-card
 title: Registro bollette
+view_mode: supplier
+show_report: false
 initial_status: all
 show_metrics: false
 show_providers: false
@@ -149,3 +153,11 @@ Optional `property_id`, `supply_id`, `year`, `title`, `icon` and `accent_color` 
 - The backend continues to expose the same administrator-only list, PDF, and service APIs. No separate database or card-specific billing rules.
 
 The same files work from the integration's static endpoint and from a preview directory, thanks to relative module imports. On upgrade, use the integration resource and remove the preview resource rather than loading both. A reload or frontend cache reset may be necessary.
+
+## Register modes (1.1.1)
+
+- `view_mode: supplier`: original invoice amounts, supplier payment status, review and archival. No statement button or reimbursement-edit actions.
+- `view_mode: property`: use a property-scoped card or a property collection. Shows the allocated cost and outstanding reimbursement; statement and payment actions apply to the selected property. Supplier settlement, invoice review and lifecycle actions belong to the general register. Settings show only the contact for that property.
+- `view_mode: combined` (default): keeps the previous mixed register for compatibility. The statement button is disabled until a valid property is selected. `show_report: false` hides it independently.
+
+These modes change presentation only, not the underlying ledger or API permissions. The general register retains allocation and Drive settings.
