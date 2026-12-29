@@ -2,6 +2,10 @@
 
 ## 1.1.1
 
+- Configure relative Drive archive paths by supply or invoice; show the resolved destination in invoice details. Existing paths remain compatible and moves reuse the tracked file ID.
+- Custom WhatsApp statement templates, grouping, and copy-to-clipboard with fallback.
+- Single-invoice Drive export and clearer archive states.
+
 - Separate the invoice/supplier register from property reimbursements via `view_mode`. The supplier register shows original amounts and supplier status, and never opens an unscoped statement. Property mode shows allocated costs and permits reimbursement for the selected property only.
 - Preserve the combined mode for existing dashboards; disable statement actions until a valid property is selected.
 - No ledger migration or changes to import logic.
