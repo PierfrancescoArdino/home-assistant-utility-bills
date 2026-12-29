@@ -219,3 +219,27 @@ def test_statement_uses_only_approved_outstanding_property_share():
     report = statement(db,"rented")
     assert report["count"] == 1 and report["total_cents"] == 3766
     assert "37,66 €" in report["message"]
+
+
+def test_custom_archive_path_and_invoice_override():
+    from utility_bills.drive import validate_path_template, route_scope
+    row = {"key": "bill", "supply_id": "electricity", "property_id": "rented",
+           "export_enabled": True, "status": "approved", "amount_cents": 10000,
+           "supplier_paid_cents": 10000, "utility": "electricity", "provider": "edison",
+           "period_end": "2025-12-31", "issued": "2026-01-15",
+           "allocations": {"rented": {"recoverable_cents": 5000, "received_cents": 0}}}
+    base = {"new": "unpaid", "paid": "paid", "criterion": "property:rented"}
+    routes = {"property:rented": base, "electricity": dict(base, path_template="condominio/{year}")}
+    assert desired(row, routes) == "unpaid/condominio/2025"
+    routes["invoice:bill"] = dict(base, path_template="extra/{provider}/{year}")
+    assert route_scope(row, routes) == "invoice:bill"
+    assert desired(row, routes) == "unpaid/extra/edison/2025"
+    row["allocations"]["rented"]["received_cents"] = 5000
+    assert desired(row, routes) == "paid/extra/edison/2025"
+    routes["invoice:bill"]["path_template"] = ""
+    assert desired(row, routes) == "paid"
+    del routes["invoice:bill"]
+    assert desired(row, routes) == "paid/condominio/2025"
+    for path in ("../escape", "/absolute", "a//b", "{unknown}", "a/..", "a\\b"):
+        with pytest.raises(ValueError):
+            validate_path_template(path)
