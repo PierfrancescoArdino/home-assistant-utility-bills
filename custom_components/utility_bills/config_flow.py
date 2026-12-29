@@ -97,7 +97,7 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
             return self.async_show_menu(step_id="init", description_placeholders={"guide":
                 "Scegli una connessione. Le nuove forniture saranno interamente a carico del primo immobile, senza rimborso. Potrai cambiare le quote in seguito." if self._it else
                 "Select a connection. New supplies default to the first property without reimbursement. You can edit shares later."}, menu_options=[
-                "edison_account", "windtre_energy", "aqp_add", "add_source", "skip_intro"])
+                "add_source", "edison_account", "aqp_add", "skip_intro"])
         return self.async_show_menu(step_id="init", description_placeholders={"guide":
             "Gestisci immobili e quote. Per collegare Edison, WINDTRE, MyAQP o la posta scegli Connessioni." if self._it else
             "Manage properties and shares. Choose Connections for Edison, WINDTRE, MyAQP or email."}, menu_options=[
@@ -124,12 +124,12 @@ class BillsOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_connections(self, user_input=None):
         sources = self.coordinator.db["sources"]
-        opts = ["edison_account", "aqp_home", "windtre_energy"]
+        opts = ["edison_account", "aqp_home"]
         if self._manageable():
             opts.insert(0, "manage_connection")
         if any(s.get("kind", "imap") == "imap" for s in sources.values()):
             opts.append("choose_source")
-        opts.append("add_source")
+        opts.extend(["add_source", "windtre_energy"])
         lines = []
         for sid, source in sources.items():
             if not source["active"] or source.get("kind") in ("folder", "myaqp"):

@@ -16,6 +16,7 @@ jobs:
       - run: python -m pytest -q
       - run: python -m compileall -q custom_components
       - run: node --check custom_components/utility_bills/frontend/utility-bills-card.js
+      - run: node --check custom_components/utility_bills/frontend/utility-cards.js
       - run: node tests/windtre-extension.cjs
 
   home-assistant:
@@ -54,3 +55,26 @@ jobs:
       - name: Show integration errors on failure
         if: failure()
         run: docker logs utility-ha 2>&1 | tail -160
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Utility Bills ')
+    needs: [test, home-assistant]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish the tested stable version for HACS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version custom_components/utility_bills/manifest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git log -1 --format=%s)" = "Release Utility Bills $version"
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v heading="## $version" '$0 == heading { enabled=1; next } /^## / && enabled {exit} enabled {print}' CHANGELOG.md > "$notes"
+          grep -q '[^[:space:]]' "$notes"
+          gh release create "$version" --target "$GITHUB_SHA" --title "Utility Bills $version" --notes-file "$notes"

@@ -108,6 +108,15 @@ def redirect_summary(location, origin):
     return info
 
 
+def _check_redirect(response, origin, entry):
+    """Recognize a protection redirect without following it or logging the URL."""
+    if response.status not in (301, 302, 303, 307, 308):
+        return
+    entry.update(redirect_summary(response.headers.get("Location"), origin))
+    if entry.get("dns_suffix") == "perfdrive.com":
+        raise oauth.ServiceUnavailable("portal_protected")
+
+
 async def gateway(client, access, account=None, *, diagnostics=None):
     headers = dict(oauth.HEADERS, Authorization="Bearer " + access)
     if account is None:
@@ -122,9 +131,7 @@ async def gateway(client, access, account=None, *, diagnostics=None):
         diagnostics.append(entry)
     async with request as response:
         entry.update(http=response.status, result="http_error")
-        if response.status in (301, 302, 303, 307, 308):
-            origin = ACCOUNT if account is None else BILLS
-            entry.update(redirect_summary(response.headers.get("Location"), origin))
+        _check_redirect(response, ACCOUNT if account is None else BILLS, entry)
         if response.status in (401, 403):
             raise oauth.AuthorizationRequired("account_denied" if account is None else "handoff_denied")
         if response.status == 429:
@@ -171,6 +178,10 @@ async def energy_session(access, *, diagnostics=None):
                 raise oauth.ServiceUnavailable("energy_unavailable")
             if (response.status not in (302, 303, 307)
                     or response.headers.get("Location") not in (DESTINATION, ORIGIN + DESTINATION)):
+                entry = {"stage": "energy_sso", "result": "http_error", "http": response.status}
+                if diagnostics is not None:
+                    diagnostics.append(entry)
+                _check_redirect(response, ORIGIN + "/ac/bollette.sso", entry)
                 raise oauth.AuthorizationRequired("unexpected_redirect")
             cookie = response.cookies.get("mToken")
             if not cookie or not cookie["secure"] or cookie["path"] != "/":
@@ -187,7 +198,9 @@ async def renew(store, secret, *, diagnostics=None):
         await store.async_save(dict(secret, oauth=grant))
         secret["oauth"] = grant
 
-    access = await oauth.Session(load, save).access()
+    access, source = await oauth.Session(load, save).access_with_source()
+    if diagnostics is not None:
+        diagnostics.append({"stage": "oauth", "result": source})
     token = await energy_session(access, diagnostics=diagnostics)
     try:
         available = await discover(token, secret["authorization"])

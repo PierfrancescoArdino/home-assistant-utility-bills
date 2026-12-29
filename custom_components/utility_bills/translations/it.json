@@ -57,9 +57,8 @@
           "advanced": "Impostazioni avanzate",
           "edison_account": "Edison",
           "aqp_add": "MyAQP",
-          "add_source": "Email · IMAP",
-          "skip_intro": "Configura più tardi",
-          "windtre_energy": "WINDTRE Luce e Gas"
+          "add_source": "Email · IMAP (WINDTRE e altri fornitori)",
+          "skip_intro": "Configura più tardi"
         },
         "description": "{guide}"
       },
@@ -428,7 +427,7 @@
           "choose_source": "Modifica o disattiva sorgente email",
           "add_source": "Aggiungi sorgente email",
           "manage_connection": "Gestisci collegamenti",
-          "windtre_energy": "WINDTRE Luce e Gas · HTTP"
+          "windtre_energy": "WINDTRE · Portale HTTP sperimentale"
         },
         "description": "**Connessioni attive**\n\n{status}\n\nApri Gestisci collegamenti per modificare, sospendere o riattivare un account. Le entità secondarie si gestiscono in Impostazioni avanzate → Entità visibili."
       },
@@ -501,8 +500,8 @@
         }
       },
       "windtre_energy": {
-        "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Apri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.\n\nRinnovo sperimentale. Usa solo un refresh token personale autorizzato per questa integrazione. Il rinnovo può invalidare la sessione del browser. Lascia vuoto per mantenere l’accesso manuale e rimuovere un eventuale rinnovo precedente.",
+        "title": "WINDTRE · Portale HTTP sperimentale",
+        "description": "Per le bollette WINDTRE consigliamo la posta IMAP. Puoi sospendere il portale da Gestisci collegamenti e conservare lo storico.\n\nApri Bollette nell’area Luce e Gas. In Rete individua la POST /customer/contract (singolare) con body.contracts nella risposta.\n\n1. In Payload trovi mToken.\n2. Per Authorization usa una credenziale Basic autorizzata per il client energia, prefisso Basic incluso.\n\nEntrambi i campi sono riservati. Dopo la verifica scegli le forniture. Un 401 HTTP indica un rifiuto della richiesta e da solo non conferma la scadenza.\n\nRinnovo sperimentale. Usa solo un refresh token personale autorizzato per questa integrazione. Il rinnovo può invalidare la sessione del browser. Lascia vuoto per mantenere l’accesso manuale e rimuovere un eventuale rinnovo precedente.",
         "data": {
           "token": "mToken",
           "authorization": "Authorization · client energia (Basic)",

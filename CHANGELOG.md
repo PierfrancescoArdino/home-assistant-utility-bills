@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0
+
+- First stable Utility Bills release. The integration keeps the `utility_bills` domain, entity identifiers, local register and stored PDFs from 1.0.0rc6.
+- Manage properties, shared expenses, supplier payments and reimbursements from one register with optional Google Drive archiving.
+- Monitor email, Edison and MyAQP connections and view invoices, PDFs and sync status from the dashboard.
+- Use email for WINDTRE electricity and gas. IMAP checks the selected folder every 15 minutes. The experimental HTTP profile can be paused independently. Existing profiles keep their settings.
+- Show a paused portal separately from mailbox health. Distinguish an OAuth token refresh from a confirmed energy session renewal.
+
+Back up the Home Assistant configuration and invoice originals before updating. Install the release in HACS, restart Home Assistant and update the existing JavaScript module to `/utility_bills_static/utility-bills-card.js?v=1.0.0`. Keep one copy of the resource and reload the dashboard.
+
 ## 0.4.0
 
 - Local setup with optional IMAP, PDF inbox, manual entry and an experimental external MyAQP worker.

@@ -1,4 +1,4 @@
-/* Utility Bills 0.4.3 — only authenticated admin WebSocket calls handle bill data. */
+/* Utility Bills — only authenticated admin WebSocket calls handle bill data. */
 const TAG = 'utility-bills-card';
 const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); };
 const cents = v => {const s=String(v).trim().replace(',','.'); if(!/^-?\d+(\.\d{1,2})?$/.test(s)) throw Error('Invalid amount'); const [a,b='']=s.replace('-','').split('.');const n=Number(a)*100+Number(b.padEnd(2,'0'));return s.startsWith('-')?-n:n;};
@@ -143,7 +143,8 @@ class UtilityBillsCard extends HTMLElement {
   }
   windDeferred(source){
     return source.active && source.provider==='windtre' && source.health?.state==='error' &&
-      source.health.last_scan?.gateway?.some(step=>step?.redirect==='other_host'&&step.dns_suffix==='perfdrive.com');
+      (source.health.sync_reason==='portal_protected'||source.health.last_scan?.gateway?.some(
+        step=>step?.redirect==='other_host'&&step.dns_suffix==='perfdrive.com'));
   }
   sourceState(source){
     if(this.windDeferred(source))return this.tr('Riprova in automatico','Automatic retry');
@@ -182,10 +183,11 @@ class UtilityBillsCard extends HTMLElement {
     area.replaceChildren();
     if(this.config.show_providers===false)return;
     const r=this.result, grid=this.el('div','','provider-grid');
+    const mail=(r.sources||[]).filter(s=>s.active&&s.kind==='imap');
     let open;
     for(const id of ['windtre','edison','aqp','imap']){
       const rows=r.supplies.filter(s=>s.provider===id&&this.visibleSupply(s));
-      const accounts=id==='imap'?(r.sources||[]).filter(s=>s.active&&s.kind==='imap'):(r.sources||[]).filter(s=>['portal','aqp_http'].includes(s.kind)&&
+      const accounts=id==='imap'?mail:(r.sources||[]).filter(s=>['portal','aqp_http'].includes(s.kind)&&
         (s.provider===id||(!s.provider&&s.id?.startsWith(id+'_')))&&
         (!this.propertyId||!s.supply_ids?.length||s.supply_ids.some(k=>rows.some(row=>row.id===k))));
       if(!rows.length&&(!accounts.length||(this.propertyId&&id!=='imap')))continue;
@@ -193,7 +195,9 @@ class UtilityBillsCard extends HTMLElement {
       const review=rows.reduce((n,s)=>n+(s.bills?.review||0),0);
       const failures=accounts.filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health?.state));
       const state=failures[0]||accounts.find(s=>s.active)||accounts[0];
-      const status=state?this.sourceState(state):this.tr('Da collegare','Not linked');
+      const status=id==='windtre'&&!state?.active?
+        (state?this.tr('Portale in pausa','Portal paused'):this.tr('Portale non collegato','Portal not linked')):
+        state?this.sourceState(state):this.tr('Da collegare','Not linked');
       const expanded=this.expandedProvider===id;
       const tile=this.button('',()=>{
         this.expandedProvider=expanded?null:id;this.providerPanel();
@@ -220,23 +224,36 @@ class UtilityBillsCard extends HTMLElement {
     const link=this.el('a',this.tr('Gestisci','Manage'),'manage');
     link.href='/config/integrations/integration/utility_bills';
     link.append(this.icon('arrow-top-right'));heading.append(link);panel.append(heading);
-    if(!accounts.length){
-      panel.append(this.el('p',id==='windtre'?this.tr('Gestisci → Configura → Connessioni → WINDTRE Luce e Gas.','Manage → Configure → Connections → WINDTRE Luce e Gas.'):isWater?this.tr('Apri Gestisci → Configura → Connessioni → MyAQP.','Open Manage → Configure → Connections → MyAQP.'):
+    if(id==='windtre'&&(!accounts.some(a=>a.active)||accounts.some(a=>this.windDeferred(a)))){
+      if(mail.length){
+        panel.append(this.el('p',this.tr('Le caselle email vengono controllate ogni 15 minuti per i PDF allegati.','Mailboxes are checked every 15 minutes for attached PDFs.')));
+        for(const box of mail){
+          const label=box.name==='Primary mailbox'?this.tr('Email principale','Primary email'):box.name;
+          panel.append(this.el('div',label+' · '+this.sourceState(box),box.health?.state==='ok'?'good':'warn'));
+        }
+      }else panel.append(this.el('p',this.tr('Per ricevere le bollette via email, aggiungi una sorgente IMAP da Configura → Connessioni.','To receive bills by email, add an IMAP source under Configure → Connections.')));
+    }else if(!accounts.length){
+      panel.append(this.el('p',isWater?this.tr('Apri Gestisci → Configura → Connessioni → MyAQP.','Open Manage → Configure → Connections → MyAQP.'):
         this.tr('Portale non collegato. Apri Gestisci, scegli Configura → Connessioni → Edison · Luce e gas.','Portal not connected. Open Manage, choose Configure → Connections → Edison · Electricity and gas.')));
     }
     for(const account of accounts){
       const line=this.el('div','','account'),info=this.el('div');
       info.append(this.el('strong',account.name+' · '+this.sourceState(account)));
+      if(!account.active){
+        line.append(info);
+        panel.append(line);
+        continue;
+      }
       const h=account.health||{};
       const deferred=this.windDeferred(account);
       if(deferred){
         const retry=Date.parse(h.last_attempt)+86400000;
-        info.append(this.el('p',this.tr('Verifica di sicurezza del portale. Non serve accedere di nuovo.','Portal security check. No sign-in needed.'),'warn'));
+        info.append(this.el('p',this.tr('Il portale ha interrotto l’accesso. Attendi il prossimo controllo automatico.','Portal access was interrupted. Wait for the next automatic check.'),'warn'));
+        const help=this.el('a',this.tr('Assistenza WINDTRE Luce e Gas','WINDTRE energy support'),'manage');
+        help.href='https://my.windtrelucegas.it/webform';
+        help.target='_blank';help.rel='noopener noreferrer';
+        info.append(help);
         if(Number.isFinite(retry))info.append(this.el('div',this.tr('Prossimo tentativo automatico dal ','Next automatic attempt from ')+new Date(retry).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}),'muted'));
-        const mail=(r.sources||[]).filter(s=>s.active&&s.kind==='imap');
-        if(mail.length)info.append(this.el('div',mail.some(s=>s.health?.state==='ok')?
-          this.tr('Controllo email attivo per i PDF allegati.','Email checks active for PDF attachments.'):
-          this.tr('Controlla lo stato della fonte email.','Check email source status.'),'muted'));
       }
       if(account.kind==='portal'&&account.active)info.append(this.el('div',this.tr('Controllo ogni 24 ore','Checks every 24 hours'),'muted'));
       if(id==='windtre'){
@@ -248,6 +265,14 @@ class UtilityBillsCard extends HTMLElement {
           missing_data:['Dati mancanti o inattesi','Missing or unexpected data']
         };
         for(const step of h.last_scan?.gateway||[]){
+          if(step.stage==='oauth'){
+            if(step.result==='cached'||step.result==='refreshed'){
+              info.append(this.el('div',step.result==='cached'?
+                this.tr('OAuth · usato il token salvato','OAuth · used saved token'):
+                this.tr('OAuth · token rinnovato e salvato','OAuth · token refreshed and saved'),'muted'));
+            }
+            continue;
+          }
           if(!Object.hasOwn(outcomes,step.result))continue;
           const status=step.http?' · HTTP '+step.http:'';
           const redirects={
@@ -263,16 +288,19 @@ class UtilityBillsCard extends HTMLElement {
           if(step.redirect==='other_host'){
             if(/^[a-z][a-z0-9-]{0,22}\.[a-z]{2,12}$/.test(step.dns_suffix||''))detail+=' · …'+step.dns_suffix;
             if(step.purpose==='sign_in')detail+=this.tr(' · Accesso',' · Sign-in');
-            if(step.purpose==='challenge')detail+=this.tr(' · Verifica richiesta',' · Verification required');
+            if(step.purpose==='challenge')detail+=this.tr(' · Verifica o blocco',' · Verification or block');
           }
-          info.append(this.el('div',step.stage+status+' · '+detail,step.result==='ok'?'muted':'warn'));
+          const stage=step.stage==='energy_sso'?this.tr('Accesso Luce e Gas','Energy sign-in'):step.stage;
+          info.append(this.el('div',stage+status+' · '+detail,step.result==='ok'?'muted':'warn'));
         }
         const reason=this.windReason(h.auth_reason||h.sync_reason);
         if(reason&&!deferred)info.append(this.el('p',reason,'warn'));
       }
       if(h.last_scan?.pdf_missing)info.append(this.el('div',this.tr('PDF in attesa · ','PDFs pending · ')+h.last_scan.pdf_missing,'muted'));
       if(h.last_success)info.append(this.el('div',this.tr('Ultimo controllo riuscito · ','Last successful check · ')+this.dateLabel(h.last_success,true),'muted'));
-      if(h.last_renewal)info.append(this.el('div',this.tr('Ultimo rinnovo · ','Last renewal · ')+this.dateLabel(h.last_renewal,true),'muted'));
+      if(h.last_renewal)info.append(this.el('div',(id==='windtre'?
+        this.tr('Ultimo rinnovo Luce e Gas · ','Last energy session renewal · '):
+        this.tr('Ultimo rinnovo · ','Last renewal · '))+this.dateLabel(h.last_renewal,true),'muted'));
       if(h.state==='error'&&/^pdf_http_[0-9]{3}$/.test(h.sync_reason||''))info.append(this.el('p',this.tr('PDF non disponibile · HTTP ','PDF unavailable · HTTP ')+h.sync_reason.slice(-3),'warn'));
       if(id==='windtre'&&h.state==='error'&&h.sync_reason==='rate_limited')info.append(this.el('p',this.tr('WINDTRE ha limitato le richieste. Attendi il prossimo controllo.','WINDTRE rate limit reached. Wait for the next check.'),'warn'));
       else if(h.state==='error'&&!deferred)info.append(this.el('p',this.tr('Riprova con Controlla ora. Le bollette salvate restano disponibili.','Try Check now again. Your saved bills are still available.'),'warn'));
@@ -298,7 +326,10 @@ class UtilityBillsCard extends HTMLElement {
       const row=this.el('div','','supply-row'),info=this.el('div');
       const label=this.supplyName(supply);
       const synced=accounts.some(a=>a.active&&a.supply_ids?.includes(supply.id));
-      if(!isWater&&accounts.length&&supply.active&&!synced&&accounts.every(a=>a.supply_ids))info.append(this.el('div',this.tr('Fuori sincronizzazione','Not selected for sync'),'warn'));
+      if(!isWater&&accounts.length&&supply.active&&!synced&&accounts.every(a=>a.supply_ids)){
+        const paused=accounts.some(a=>!a.active&&a.supply_ids.includes(supply.id));
+        if(!paused)info.append(this.el('div',this.tr('Non selezionata sul portale','Not selected on the portal'),'warn'));
+      }
       info.append(this.el('strong',label+(supply.active?'':' · '+this.tr('Disattivata','Disabled'))));
       const stats=supply.bills;
       const pieces=[];
@@ -953,4 +984,4 @@ class UtilityBandsCard extends HTMLElement {
 if(!customElements.get('utility-bands-card'))customElements.define('utility-bands-card',UtilityBandsCard);
 if(!window.customCards.some(c=>c.type==='utility-bands-card'))window.customCards.push({type:'utility-bands-card',name:'Bollette · Consumi per fascia',description:'Storico F1, F2 e F3 dalle bollette approvate'});
 
-if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=1.0.0rc2');
+if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=1.0.0');

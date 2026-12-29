@@ -160,6 +160,86 @@ class EnergySession(IsolatedAsyncioTestCase):
         self.assertEqual(saved["token"], "old")
         self.assertEqual(saved["points"], self.secret["points"])
 
+    async def test_protection_after_refresh_and_cache_hit(self):
+        client = MagicMock()
+        client.get.return_value.__aenter__.return_value = MagicMock(
+            status=302, headers={"Location": "https://validate.perfdrive.com/?private=hidden"})
+        coordinator = MagicMock()
+        coordinator.windtre_store.return_value = self.store
+        denial = r.billing.BillingError("authorization_required")
+        with patch.dict(sys.modules, {"homeassistant.util": MagicMock()}), \
+                patch.object(windtre_portal, "sync", side_effect=denial) as sync, \
+                patch.object(r.oauth, "exchange", return_value=REPLY) as exchange, \
+                patch.object(r.aiohttp, "ClientSession") as factory:
+            factory.return_value.__aenter__.return_value = client
+            for source in ("refreshed", "cached"):
+                scan = await providers.scan_windtre(coordinator, windtre_portal.SID, {})
+                self.assertEqual((scan.state, scan.sync_reason), ("error", "portal_protected"))
+                self.assertIsNone(scan.last_renewal)
+                self.assertIsNone(scan.auth_reason)
+                self.assertEqual(scan.stats["gateway"], [
+                    {"stage": "oauth", "result": source},
+                    {"stage": "account", "http": 302, "result": "http_error",
+                     "redirect": "other_host", "dns_suffix": "perfdrive.com"},
+                ])
+                self.assertTrue(providers.defer_bulk_check(
+                    windtre_portal.SID, {"state": scan.state, "last_scan": scan.stats}))
+            exchange.assert_awaited_once()
+            self.assertEqual(sync.await_count, 2)
+            self.assertEqual(client.get.call_count, 2)
+            client.post.assert_not_called()
+            for call in client.get.call_args_list:
+                self.assertEqual(call.args, (r.ACCOUNT,))
+                self.assertFalse(call.kwargs["allow_redirects"])
+
+    async def test_protected_energy_redirect_never_requests_a_new_login(self):
+        client = MagicMock()
+        redirect = MagicMock()
+        redirect.__aenter__.return_value = MagicMock(
+            status=302, headers={"Location": "https://validate.perfdrive.com/?private=hidden"},
+            cookies=SimpleCookie("mToken=hidden; Path=/; Secure"))
+        client.get.side_effect = [response(ACCOUNT), redirect]
+        client.post.return_value = response(HANDOFF)
+        trace = []
+        with patch.object(r.aiohttp, "ClientSession") as factory:
+            factory.return_value.__aenter__.return_value = client
+            with self.assertRaisesRegex(r.oauth.ServiceUnavailable, "^portal_protected$"):
+                await r.energy_session("synthetic", diagnostics=trace)
+        self.assertEqual(client.get.call_count, 2)
+        self.assertEqual(trace[-1], {"stage": "energy_sso", "result": "http_error",
+                                    "http": 302, "redirect": "other_host", "dns_suffix": "perfdrive.com"})
+        self.assertNotIn("hidden", json.dumps(trace))
+
+    async def test_handoff_does_not_follow_protected_redirect(self):
+        client = MagicMock()
+        client.post.return_value.__aenter__.return_value = MagicMock(
+            status=302, headers={"Location": "https://validate.perfdrive.com/"})
+        trace = []
+        with self.assertRaisesRegex(r.oauth.ServiceUnavailable, "^portal_protected$"):
+            await r.gateway(client, "synthetic", ACCOUNT, diagnostics=trace)
+        self.assertEqual(trace[0]["stage"], "W3_ENERGY_BILLS")
+        client.post.assert_called_once()
+        client.get.assert_not_called()
+
+    async def test_successful_scan_keeps_the_renewal_trace(self):
+        coordinator = MagicMock()
+        coordinator.windtre_store.return_value = self.store
+        async def scan_bills(coordinator, source, secret, today, stats, *, sid):
+            stats.clear()  # portals.pull starts each scan with new counters
+            if secret["token"] == "old":
+                raise r.billing.BillingError("authorization_required")
+            stats["rows"] = 2
+
+        with patch.dict(sys.modules, {"homeassistant.util": MagicMock()}), \
+                patch.object(windtre_portal, "sync", side_effect=scan_bills), \
+                patch.object(r.oauth, "exchange", return_value=REPLY), \
+                patch.object(r, "energy_session", return_value="renewed"), \
+                patch.object(r, "discover", return_value=[("gas", "point")]):
+            scan = await providers.scan_windtre(coordinator, windtre_portal.SID, {})
+        self.assertEqual(scan.state, "ok")
+        self.assertTrue(scan.last_renewal)
+        self.assertEqual(scan.stats, {"rows": 2, "gateway": [{"stage": "oauth", "result": "refreshed"}]})
+
     async def test_mismatch_never_commits_energy_session(self):
         with patch.object(r.oauth, "exchange", return_value=REPLY), \
                 patch.object(r, "energy_session", return_value="renewed"), \

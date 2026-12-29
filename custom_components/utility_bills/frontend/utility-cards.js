@@ -264,27 +264,36 @@ class View extends HTMLElement{
   }
   connections(){
     const sources=this.d.sources.filter(s=>['portal','imap','aqp_http'].includes(s.kind||'imap'));
+    const deferred=s=>s.active&&s.provider==='windtre'&&s.health?.state==='error'&&
+      (s.health.sync_reason==='portal_protected'||s.health.last_scan?.gateway?.some(
+        step=>step?.redirect==='other_host'&&step.dns_suffix==='perfdrive.com'));
     if(this.c.compact){
       const it=this.h.language?.startsWith('it');
       const labels=it?{ok:'Sincronizzato',auth_required:'Accesso richiesto',error:'Errore'}:
         {ok:'Synced',auth_required:'Sign in again',error:'Error'};
       return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));gap:8px">'+
-        sources.filter(s=>s.active).map(s=>{
-          const state=s.health?.session_state==='error'?'error':s.health?.state;
+        sources.filter(s=>s.active||s.provider==='windtre').map(s=>{
+          const state=!s.active?'paused':s.health?.session_state==='error'?'error':s.health?.state;
           const name=s.name==='Primary mailbox'?'Email':s.name==='WINDTRE Luce e Gas'?'WINDTRE':s.name==='MyAQP HTTP'?'MyAQP':s.name;
-          const color=state==='ok'?'#208570':'#c27112';
-          return `<a href="${escape(this.c.details_path?.match(/^\/[a-z0-9_-]+\/[a-z0-9_-]+$/i)?.[0]||'/config/integrations/integration/utility_bills')}" style="color:inherit;text-decoration:none;padding:9px;border:1px solid var(--divider-color,#aaa);border-radius:12px"><b>${escape(name)}</b><small><i class="dot" style="background:${color}"></i>${escape(labels[state]||(it?'Da verificare':'Check status'))}</small></a>`;
+          const color=state==='paused'?'#999':state==='ok'?'#208570':'#c27112';
+          const summary=state==='paused'?(it?'Portale in pausa':'Portal paused'):
+            deferred(s)?(it?'Riprova in automatico':'Automatic retry'):
+            labels[state]||(it?'Da verificare':'Check status');
+          return `<a href="${escape(this.c.details_path?.match(/^\/[a-z0-9_-]+\/[a-z0-9_-]+$/i)?.[0]||'/config/integrations/integration/utility_bills')}" style="color:inherit;text-decoration:none;padding:9px;border:1px solid var(--divider-color,#aaa);border-radius:12px"><b>${escape(name)}</b><small><i class="dot" style="background:${color}"></i>${escape(summary)}</small></a>`;
         }).join('')+'</div>';
     }
     const status={ok:'Sincronizzato',auth_required:'Accesso richiesto',error:'Errore',not_checked:'Da verificare',paused:'In pausa'};
     return sources.map(s=>{
       const state=s.active?s.health?.state:'paused';
-      const last=s.health?.last_success;
+      const last=s.active&&s.health?.last_success;
       const checked=last?new Date(last).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
       const limited=s.provider==='windtre'&&state==='error'&&s.health?.sync_reason==='rate_limited';
+      const waiting=deferred(s);
+      const summary=!s.active?status.paused:waiting?'Verifica del portale · Riprova in automatico':limited?'Limite richieste':
+        s.health?.session_state==='error'?'Controllo sessione fallito':status[state]||'Da verificare';
       const name=s.name==='Primary mailbox'?'Email · Principale':s.name==='MyAQP HTTP'?'Acquedotto Pugliese':s.name;
-      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(limited?'Limite richieste':s.health?.session_state==='error'?'Controllo sessione fallito':status[state]||'Da verificare')}${checked?' · '+(state==='ok'?'':'Ultimo successo ')+escape(checked):''}</small>${s.health?.last_scan?.pdf_missing?'<small>PDF in attesa · '+escape(s.health.last_scan.pdf_missing)+'</small>':''}</div>
-      ${s.active&&!limited&&state!=='auth_required'?button('sync:'+s.id,'Aggiorna'):''}</div>`;
+      return `<div class="row"><div><b>${escape(name)}</b><small><i class="dot" style="background:${state==='ok'?'#259882':state==='paused'?'#999':'#d18a30'}"></i>${escape(summary)}${checked?' · '+(state==='ok'?'':'Ultimo successo ')+escape(checked):''}</small>${s.health?.last_scan?.pdf_missing?'<small>PDF in attesa · '+escape(s.health.last_scan.pdf_missing)+'</small>':''}</div>
+      ${s.active&&!waiting&&!limited&&state!=='auth_required'?button('sync:'+s.id,'Aggiorna'):''}</div>`;
     }).join('')+'<div class="tools"><a href="/config/integrations/integration/utility_bills">Gestisci accessi</a></div>';
   }
   estimate(){

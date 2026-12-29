@@ -22,4 +22,4 @@ A new PDF reader belongs in `PDF_PARSERS`. It returns provider, utility, invoice
 
 ## Further work
 
-MyAQP needs authenticated validation of its invoice list, download controls and pagination on real accounts. Additional supplier portals and standalone WindTre/Edison PDF layouts can be added independently when representative documents or documented APIs are available. Meter-reading-based apportionment, lease periods and automatic notifications remain possible extensions.
+The WINDTRE email reader is the recommended path for electricity and gas. Keep the optional portal experimental until unattended renewal is reliable. Additional PDF layouts can be added independently when representative documents are available. Meter-reading-based apportionment, lease periods and automatic notifications remain possible extensions.

@@ -6,10 +6,10 @@ Utility Bills keeps a local register of invoices, supplier payments and tenant r
 
 ## Install and open the register
 
-The minimum supported Home Assistant version is 2026.1. Install the integration from this repository through HACS as a custom **Integration**, or copy this version’s `custom_components/utility_bills` directory into your Home Assistant `custom_components` directory. Restart Home Assistant and open **Settings → Devices & services → Add integration → Utility Bills**. On a development branch, copying the directory from that branch installs the matching code and card.
+The minimum supported Home Assistant version is 2026.1. Install the integration from this repository through HACS as a custom **Integration**, or copy this version’s `custom_components/utility_bills` directory into your Home Assistant `custom_components` directory. Restart Home Assistant and open **Settings → Devices & services → Add integration → Utility Bills**. For a stable installation choose the latest numbered release. The GitHub tag and the manifest use the same version, such as `1.0.0`.
 
 1. Open **Configure** to create properties and supplies. Give each active supply its own provider code, utility type and contract identifier. Electricity uses the POD, gas uses the PDR, and AQP uses the water contract number. Custom utility types are supported.
-2. Add `/utility_bills_static/utility-bills-card.js?v=0.4.0` as a JavaScript module under **Settings → Dashboards → Resources**. Update the existing resource URL when upgrading. Add a manual card to an administrator dashboard.
+2. Add `/utility_bills_static/utility-bills-card.js?v=1.0.0` as a JavaScript module under **Settings → Dashboards → Resources**. Update the existing resource URL when upgrading. Add a manual card to an administrator dashboard.
 
 ```yaml
 type: custom:utility-bills-card
@@ -33,11 +33,13 @@ Each new invoice keeps the applied rule and amounts. A bill spanning an effectiv
 | Manual | Select a supply or enter provider, type and invoice fields. A PDF is optional and can be attached later. Recognized PDFs prefill the form. |
 | PDF inbox | Enable the inbox in Configure. Copy a finished PDF to the displayed directory. Home Assistant checks the inbox every 15 minutes. |
 | IMAP | Add one or more TLS mailboxes, each with a folder and starting date. Gmail accepts an app password. Eligible messages are fetched read-only. |
-| WINDTRE | Add separate energy profiles in Connections. Select supplies after discovery. A point can belong to only one profile. Optional OAuth renewal remains experimental. IMAP runs independently. |
+| WINDTRE | Use the IMAP reader for electricity and gas invoices with PDF attachments. The optional HTTP portal in Connections is experimental. |
 | Edison | Daily bill scan. Missing PDFs (404) remain pending and eligible on the next scan. |
 | MyAQP | Experimental [direct HTTP sync](docs/aqp-diretto.md) from Home Assistant daily. Opt-in session checks are independent of bill downloads. IMAP is an independent alternative. The [legacy connector](docs/aqp-sessione.md) remains available. |
 
-The AQP reader recognizes its supported invoice layout from PDF content. WindTre Luce/Gas also has a reader for its invoice email with an attached PDF. Any supplier can be entered manually. Unsupported originals from automatic sources appear under **Documents to review** when a PDF is available. The card accepts uploads up to 5 MB. Automatic PDF sources accept up to 15 MB. Cross-source matches use the supplier, utility type, invoice number and contract, with document hashes as positive evidence when a contract is missing. Conflicts require review. Removing and restoring invoices preserves the import history.
+For WINDTRE, keep the POD and PDR supplies active. Select a mailbox folder that receives the original invoice emails. Mail is checked every 15 minutes. To suspend a portal profile, open **Configure → Connections**, manage the connection and pause that profile. Email, saved PDFs and invoice history stay available. An active portal checks for bills daily. Each supply can be linked to one portal profile. If the site requires interactive verification, automatic renewal may fail.
+
+The AQP reader recognizes its supported invoice layout from PDF content. Any supplier can be entered manually. Unsupported originals from automatic sources appear under **Documents to review** when a PDF is available. The card accepts uploads up to 5 MB. Automatic PDF sources accept up to 15 MB. Cross-source matches use the supplier, utility type, invoice number and contract, with document hashes as positive evidence when a contract is missing. Conflicts require review. Removing and restoring invoices preserves the import history.
 
 ## Google Drive
 
@@ -46,6 +48,8 @@ Drive is an optional destination for original PDFs. Connect it by adding Utility
 The queue and remote file ID are stored in the ledger. A network interruption can be retried on the next sync. A missing original remains pending until attached. Existing invoices are exported only when historical export is explicitly selected. Removing a local invoice does not delete a Drive file. The local PDF archive remains available with Drive disconnected. [Google Cloud and Home Assistant setup](docs/setup-it.md#google-drive)
 
 ## Upgrade and verification
+
+When upgrading from a release candidate to 1.0.0, keep the existing Utility Bills entries and update the dashboard resource in place. The domain `utility_bills` and entity identifiers are unchanged.
 
 Before the first 0.4.0 migration, Home Assistant saves a private snapshot named `utility_bills.<entry_id>.pre_040` in its storage. Migration preserves invoice keys, local PDF names, balances, removed invoices and source cursors. Historical supplier-payment status starts as unknown. An existing tenant reimbursement is not evidence that the supplier was paid. Review invoices previously included in expense sensors now appear in the separate pending expense.
 
@@ -59,6 +63,6 @@ node --check custom_components/utility_bills/frontend/utility-bills-card.js
 
 The CI workflow also runs the configuration flows, PDF inbox, card and payments against a disposable Home Assistant instance. The Drive transport and portal layout checks use synthetic documents. [Module boundaries and extension points](docs/roadmap.md)
 
-### Dashboard modules (0.9 development)
+### Dashboard modules
 
-One Utility Bills installation shares its ledger across portal and email adapters. Manage individual connections in Options. An expired portal login raises a Repairs warning. Load the single Lovelace module `/utility_bills_static/utility-bills-card.js?v=0.9.0` for the register, supply, property, statistics, estimate and connections views. These views require administrator access. The new views use Italian labels. See the [Italian setup guide](docs/setup-it.md) for calculation assumptions.
+One Utility Bills installation shares its ledger across portal and email adapters. Manage individual connections in Options. An expired portal login raises a Repairs warning. Load the single Lovelace module `/utility_bills_static/utility-bills-card.js?v=1.0.0` for the register, supply, property, statistics, estimate and connections views. These views require administrator access. The new views use Italian labels. See the [Italian setup guide](docs/setup-it.md) for calculation assumptions.

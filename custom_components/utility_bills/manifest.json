@@ -12,7 +12,7 @@
   "requirements": [
     "pypdf==5.9.0"
   ],
-  "version": "1.0.0rc6",
+  "version": "1.0.0",
   "dependencies": [
     "application_credentials",
     "http",

@@ -136,6 +136,34 @@ class Lifecycle(IsolatedAsyncioTestCase):
         await c.sync_source(sid)
         c.poll.assert_not_awaited()
 
+    async def test_windtre_pause_keeps_mail_and_documents(self):
+        c = self.c
+        sid = "windtre_native"
+        c.db["sources"] = {
+            sid: dict(kind="portal", provider="windtre", active=True, selected=["electricity", "gas"]),
+            "legacy": dict(active=True, name="Primary mailbox"),
+        }
+        c.db["supplies"] = {key: dict(provider="windtre", active=True, utility=key)
+                            for key in ("electricity", "gas")}
+        c.db["source_health"][sid] = dict(state="error", sync_reason="gateway_failed")
+        c.exporter = Mock()
+        c.poll = AsyncMock()
+        c.connection_issue = Mock()
+        await c.set_source_active(sid, False)
+        c.connection_issue.assert_called_once_with(sid, False)
+        self.assertEqual(c.db["source_health"][sid]["state"], "paused")
+        for check in (c._async_update_data, c.sync_source):
+            await check()
+            c.poll.assert_awaited_once_with("legacy", c.db["sources"]["legacy"])
+            c.poll.reset_mock()
+        await c.sync_source(sid)
+        c.poll.assert_not_awaited()
+        self.assertTrue(all(s["active"] for s in c.db["supplies"].values()))
+        self.assertEqual(c.db["invoices"]["old"]["document"], "saved.pdf")
+        await c.set_source_active(sid, True)
+        self.assertEqual(c.db["sources"][sid]["selected"], ["electricity", "gas"])
+        self.assertEqual(c.db["source_health"][sid]["state"], "not_checked")
+
     def client(self):
         return types.SimpleNamespace(provider="aqp", access=AsyncMock(), selected={"00123"},
                                      confirmed_history=set())

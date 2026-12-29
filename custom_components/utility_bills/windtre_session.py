@@ -49,12 +49,17 @@ class Session:
         self.lock = asyncio.Lock()
 
     async def access(self):
+        token, _ = await self.access_with_source()
+        return token
+
+    async def access_with_source(self):
+        """Return the token and its provenance together under the same lock."""
         async with self.lock:
             state = await self.load() or {}
             now = time()
             if (valid(state.get("access_token")) and type(state.get("expires_at")) in (float, int)
                     and now + 90 < state["expires_at"] <= now + 86400):
-                return state["access_token"]
+                return state["access_token"], "cached"
             previous = state.get("refresh_token")
             if not valid(previous):
                 raise AuthorizationRequired("renewal_unconfirmed" if state.get("renewal_pending") else "authorization_missing")
@@ -82,4 +87,4 @@ class Session:
             updated = {"access_token": reply["access_token"], "refresh_token": reply["refresh_token"],
                        "expires_at": now + reply["expires_in"], "last_renewal": now}
             await self.save(updated)
-            return updated["access_token"]
+            return updated["access_token"], "refreshed"

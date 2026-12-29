@@ -1,4 +1,4 @@
-# Configurare Utility Bills 1.0 RC1
+# Configurare Utility Bills 1.0.0
 
 ## Impostazioni in cinque sezioni
 
@@ -15,8 +15,8 @@ La scheda nasconde l'inserimento manuale salvo abilitazione esplicita di `allow_
 ## Registro e dashboard
 
 1. Installa questa versione da HACS come repository personalizzato di tipo **Integrazione**, oppure copia la cartella `custom_components/utility_bills` del ramo desiderato nella directory `custom_components` di Home Assistant. Riavvia Home Assistant. Per un aggiornamento, effettua prima un backup che comprenda la configurazione e gli originali.
-2. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Utility Bills** e crea il registro locale. Se avevi già la 0.3.3, Home Assistant apre il registro esistente.
-3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=1.0 RC1`. La voce Risorse può richiedere la modalità avanzata del profilo.
+2. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Utility Bills** e crea il registro locale. Se Utility Bills è già presente, mantieni la configurazione esistente. Il dominio `utility_bills` e gli identificativi delle entità restano invariati.
+3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=1.0.0`. La voce Risorse può richiedere la modalità avanzata del profilo.
 4. Aggiungi alla plancia una scheda manuale. Un amministratore può gestire il registro e scaricare i PDF originali.
 
 ```yaml
@@ -39,9 +39,16 @@ Per l'acqua condominiale crea **una sola fornitura**. Dalla scheda scegli **Ripa
 
 Sono disponibili parti uguali, percentuali e millesimi. Se gestisci soltanto 350 millesimi di un condominio, inserisci le quote degli appartamenti e attiva **Attribuisci il residuo a unità esterne**. Il totale globale comprende il documento intero e la scheda mostra anche la quota degli immobili gestiti. Una bolletta che attraversa due decorrenze resta in verifica finché scegli il suo riparto. Per correggere una singola fattura in verifica, apri **Riparto della bolletta**. Le regole di fornitura successive si applicano ai nuovi inserimenti.
 
-## WINDTRE e secondo profilo
+## WINDTRE tramite email
 
-In **Configura → Connessioni → WINDTRE Luce e Gas · HTTP** segui le indicazioni sui campi riservati. Con un profilo già presente scegli **Aggiungi profilo** e assegna un nome riconoscibile. Accedi con il secondo account nel browser e compila il modulo in Home Assistant. Conserva token e autorizzazioni fuori da chat, schermate e log. Il rinnovo OAuth è sperimentale. La posta rimane indipendente.
+1. In **Forniture e quote** controlla che siano attive le forniture da seguire. Usa il POD per la luce e il PDR per il gas. Mantieni i contratti già registrati.
+2. Al primo avvio scegli **Email · IMAP**. Per un registro esistente apri **Configura → Connessioni → Aggiungi sorgente email**. Se la casella è già collegata, verifica che la cartella scelta riceva i messaggi originali con i PDF allegati.
+3. Per sospendere il portale apri **Configura → Connessioni → Gestisci collegamenti**, scegli il profilo WINDTRE e poi **Sospendi o riattiva**. Disattiva solo il collegamento al portale. Le forniture, lo storico e i PDF restano disponibili.
+4. Nella scheda WINDTRE puoi vedere **Portale in pausa** e l'esito del controllo delle caselle attive. Il controllo IMAP avviene ogni 15 minuti. **Sincronizzato** indica che la casella è stata controllata. Per confermare la ricezione di una nuova fattura, verifica il numero e il PDF nello storico della fornitura.
+
+### Portale WINDTRE sperimentale e secondo profilo
+
+Il portale può richiedere una verifica interattiva che impedisce il rinnovo automatico. Se vuoi provarlo, in **Configura → Connessioni → WINDTRE · Portale HTTP sperimentale** segui le indicazioni sui campi riservati. Con un profilo già presente scegli **Aggiungi profilo** e assegna un nome riconoscibile. Accedi con il secondo account nel browser e compila il modulo in Home Assistant. Conserva token e autorizzazioni fuori da chat, schermate e log. Il rinnovo OAuth è sperimentale. La posta rimane indipendente.
 
 Dopo il collegamento seleziona le forniture rilevate. Un POD o PDR associato a un altro profilo viene escluso. Per ciascuna nuova fornitura scegli l’immobile e poi controlla **Forniture e quote** per eventuali rimborsi. Per aggiornare l’accesso seleziona il profilo esistente. Per sospendere o scollegare un profilo usa **Gestisci collegamenti**. Lo storico resta disponibile.
 
@@ -55,7 +62,7 @@ Per le proiezioni un amministratore associa tramite WebSocket `utility_bills/for
 
 - **Nuova fattura** permette di scegliere una fornitura già configurata o compilare i campi. Inserisci l'importo del documento e, se diverso, quello da pagare al fornitore. Il PDF è facoltativo. Puoi allegarlo in seguito dalla fattura. Un layout AQP riconosciuto precompila i dati.
 - **Cartella di ingresso PDF** si attiva nelle opzioni. Copia i file completati nella directory indicata, sotto `utility_bills_inbox/<entry_id>/`. Per trasferimenti da un altro processo, scrivi prima un file temporaneo e rinominalo con estensione `.pdf` a copia terminata.
-- **Sorgente email** permette di aggiungere caselle IMAP indipendenti. Scegli una cartella dedicata alle fatture e la data di inizio. Su Gmail puoi usare un'etichetta come `Bollette`, la verifica in due passaggi e una password per le app. Il lettore WindTre usa il riepilogo Luce/Gas del messaggio e conserva il PDF. AQP può essere letto direttamente dal PDF.
+- **Sorgente email** permette di aggiungere caselle IMAP indipendenti. Scegli una cartella dedicata alle fatture e la data di inizio. Su Gmail puoi usare un'etichetta come `Bollette`, la verifica in due passaggi e una password per le app. Il lettore WINDTRE usa il riepilogo Luce/Gas del messaggio e conserva il PDF. AQP può essere letto direttamente dal PDF.
 - La casella email viene controllata ogni 15 minuti. I portali nativi controllano le bollette ogni 24 ore dal tentativo precedente. Per MyAQP la manutenzione facoltativa della sessione rimane separata. **Controlla ora** avvia una sincronizzazione. **Riprova errori** rimette in coda i documenti da esaminare. Se un PDF ha un formato sconosciuto o dati discordanti, puoi scaricarlo e completare la registrazione da **Documenti da verificare**. La stessa bolletta identificata da più fonti conserva un'unica voce e la provenienza.
 
 In **Da verificare** controlla importo, periodo e riparto, poi premi **Approva**. Da quel momento la spesa entra nei conteggi globali e per appartamento. **Pagamento al fornitore** registra il totale effettivamente versato. **Registra rimborso** registra quanto ricevuto per l'appartamento selezionato. Un pagamento parziale lascia aperto il saldo. Per ridurre un importo registrato inserisci una nota. Una ricevuta già archiviata può essere riaperta dalla vista Archiviate.
@@ -93,7 +100,7 @@ Per un archivio di un appartamento, scegli la fornitura e **Quota rimborsata** c
 
 ## MyAQP sperimentale
 
-Apri **Configura → MyAQP · Acqua → Sincronizzazione HTTP locale** e segui la [guida al connettore](aqp-sessione.md). Il connettore deve restare attivo sul computer di accesso. I PDF verificati arrivano al registro attraverso la cartella privata `aqp_http`. La sorgente PDF manuale resta separata.
+Apri **Configura → Connessioni → MyAQP** e segui la [guida al portale diretto](aqp-diretto.md). Se usi ancora il [connettore locale](aqp-sessione.md), lascialo attivo sul computer di accesso per consegnare i PDF tramite la cartella privata `aqp_http`.
 
 ## Automazioni e migrazione
 
@@ -105,9 +112,9 @@ Home Assistant conserva i PDF in `utility_bills_documents/<entry_id>/`. Al primo
 La card apre **Da rimborsare**. **Da verificare** mostra le bollette in attesa di approvazione, **Storico** include anche le archiviate. In **Impostazioni** scegli il contatto WhatsApp per appartamento e le destinazioni Drive. Una destinazione specifica della fornitura prevale su quella dell’appartamento principale della bolletta, seguita dalla predefinita globale. Le cartelle già configurate per fornitura sono conservate.
 L’azione amministrativa `utility_bills.get_statement` accetta `property_id` e restituisce `count`, `total_cents`, `items` e `message`. In uno script Home Assistant usa `response_variable` per utilizzare il risultato. Il pulsante WhatsApp prepara il messaggio. Per inviare una notifica direttamente a un dispositivo configura il nome del servizio mobile nell’editor della card.
 
-## Plancia e collegamenti dalla versione 0.9
+## Plancia e collegamenti
 
-Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-bills-card.js?v=0.9.0`. Aggiorna la risorsa esistente e ricarica la pagina. Le card richiedono un amministratore. Seleziona un immobile o una fornitura nell'editor visivo.
+Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-bills-card.js?v=1.0.0`. Aggiorna la risorsa esistente e ricarica la pagina. Le card richiedono un amministratore. Seleziona un immobile o una fornitura nell'editor visivo.
 
 | Card | Uso |
 | --- | --- |

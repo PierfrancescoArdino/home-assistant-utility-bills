@@ -57,9 +57,8 @@
           "advanced": "Advanced settings",
           "edison_account": "Edison",
           "aqp_add": "MyAQP",
-          "add_source": "Email · IMAP",
-          "skip_intro": "Set up later",
-          "windtre_energy": "WINDTRE Luce e Gas"
+          "add_source": "Email · IMAP (WINDTRE and other suppliers)",
+          "skip_intro": "Set up later"
         },
         "description": "{guide}"
       },
@@ -428,7 +427,7 @@
           "choose_source": "Edit or disable email source",
           "add_source": "Add email source",
           "manage_connection": "Manage connections",
-          "windtre_energy": "WINDTRE Luce e Gas · HTTP"
+          "windtre_energy": "WINDTRE · Experimental HTTP portal"
         },
         "description": "**Active connections**\n\n{status}\n\nManage connections to edit, pause or resume an account. Find secondary entities under Advanced settings."
       },
@@ -501,8 +500,8 @@
         }
       },
       "windtre_energy": {
-        "title": "WINDTRE Luce e Gas · HTTP",
-        "description": "Open Bills in the energy portal. In Network find POST /customer/contract (singular) with body.contracts in the response.\n\n1. Find mToken in Payload.\n2. For Authorization use an authorized Basic credential for the energy client, including the Basic prefix.\n\nKeep both fields private. Select supplies after validation. HTTP 401 alone does not confirm session expiry.\n\nExperimental renewal. Only use a personal refresh token authorized for this integration. Renewal may invalidate your browser session. Leave blank for manual access and to remove any previous renewal grant.",
+        "title": "WINDTRE · Experimental HTTP portal",
+        "description": "We recommend IMAP email for WINDTRE bills. You can pause the portal under Manage connections and keep your history.\n\nOpen Bills in the energy portal. In Network find POST /customer/contract (singular) with body.contracts in the response.\n\n1. Find mToken in Payload.\n2. For Authorization use an authorized Basic credential for the energy client, including the Basic prefix.\n\nKeep both fields private. Select supplies after validation. HTTP 401 alone does not confirm session expiry.\n\nExperimental renewal. Only use a personal refresh token authorized for this integration. Renewal may invalidate your browser session. Leave blank for manual access and to remove any previous renewal grant.",
         "data": {
           "token": "mToken",
           "authorization": "Authorization · energy client (Basic)",

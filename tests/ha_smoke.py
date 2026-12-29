@@ -89,6 +89,8 @@ async def smoke():
             assert [p["name"] for p in (await ledger())["properties"]] == ["Casa"]
             form = await post(OPTIONS, {"handler": entry_id})
             resource = OPTIONS + "/" + form["flow_id"]
+            assert form["menu_options"][0] == "add_source"
+            assert "windtre_energy" not in form["menu_options"]
             assert "skip_intro" in form["menu_options"]
             form = await post(resource, {"next_step_id":"aqp_add"})
             assert not {"percent", "others", "property_id"} & {f["name"] for f in form["data_schema"]}
@@ -316,6 +318,22 @@ async def browser_check(token):
             await wind.click()
             assert await page.locator('.provider-panel.windtre .supply-row').count() == 2
             assert await page.locator('.provider-panel.windtre').get_by_text('Controllo ogni 24 ore').count() == 1
+            await page.locator("utility-bills-card").evaluate("""card => {
+                const portal = card.result.sources.find(s => s.id === 'windtre_native');
+                portal.active = false;
+                portal.health = {state:'paused',sync_reason:'gateway_failed',
+                    last_scan:{gateway:[{http:302,redirect:'other_host',dns_suffix:'perfdrive.com'}]}};
+                card.result.sources.push({id:'mail',active:true,name:'Primary mailbox',
+                    kind:'imap',health:{state:'ok'}});
+                card.providerPanel();
+            }""")
+            assert await wind.get_by_text("Portale in pausa").count() == 1
+            paused = page.locator('.provider-panel.windtre')
+            assert await paused.locator('.supply-row').count() == 2
+            detail = await paused.inner_text()
+            assert "Email principale · Sincronizzato" in detail
+            assert "302" not in detail and "Riprova in automatico" not in detail
+            assert "Controllo ogni 24 ore" not in detail
             await wind.click()
             await page.locator("utility-bills-card").evaluate("card => card.load()")
             water = page.locator('[data-provider="aqp"]')

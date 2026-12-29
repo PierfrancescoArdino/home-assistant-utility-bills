@@ -12,8 +12,10 @@ def defer_bulk_check(sid, health):
     if not is_windtre(sid) or health.get("state") != "error":
         return False
     steps = (health.get("last_scan") or {}).get("gateway") or []
-    return any(isinstance(step, dict) and step.get("redirect") == "other_host"
-               and step.get("dns_suffix") == "perfdrive.com" for step in steps)
+    return health.get("sync_reason") == "portal_protected" or any(
+        isinstance(step, dict) and step.get("redirect") == "other_host"
+        and step.get("dns_suffix") == "perfdrive.com" for step in steps
+    )
 
 
 from dataclasses import dataclass
@@ -66,14 +68,23 @@ async def scan_windtre(self, sid, source):
             except billing.BillingError as exc:
                 if str(exc) != "authorization_required" or not secret.get("oauth"):
                     raise
-                secret = await renew(store, secret, diagnostics=stats.setdefault('gateway', []))
-                await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
+                # portals.pull resets the counters on the second scan. Keep the
+                # sanitized renewal trace separate, including on an exception.
+                trace = []
+                try:
+                    secret = await renew(store, secret, diagnostics=trace)
+                    await sync(self, source, secret, dt_util.now().date(), stats, sid=sid)
+                finally:
+                    if trace:
+                        stats["gateway"] = trace
     except oauth.AuthorizationRequired as exc:
         reason = str(exc)
         return Scan("auth_required", reason if reason in WIND_AUTH else "stage_unknown", "", stats)
     except oauth.ServiceUnavailable as exc:
-        reason = str(exc) if str(exc) in {"rate_limited", "gateway_failed", "energy_unavailable",
-                                          "connection_failed", "response_too_large"} else "renewal_unavailable"
+        reason = str(exc) if str(exc) in {
+            "rate_limited", "gateway_failed", "portal_protected", "energy_unavailable",
+            "connection_failed", "response_too_large",
+        } else "renewal_unavailable"
         return Scan("error", None, reason, stats)
     except billing.BillingError as exc:
         if str(exc) == "authorization_required":

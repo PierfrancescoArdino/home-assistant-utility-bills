@@ -37,6 +37,17 @@ class TestProviderUI(TestCase):
                            supplies=[dict(id="e", provider="edison"), dict(id="a", provider="aqp")],
                            items=[])
 
+    def test_release_versions_match(self):
+        manifest = json.loads((ROOT / "manifest.json").read_text())
+        self.assertEqual(manifest["domain"], "utility_bills")
+        version = manifest["version"]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+(?:rc\d+)?$")
+        frontend = (ROOT / "frontend/utility-bills-card.js").read_text()
+        self.assertIn(f"utility-cards.js?v={version}'", frontend)
+        for doc in ("README.md", "docs/setup-it.md", "CHANGELOG.md"):
+            self.assertIn(f"/utility_bills_static/utility-bills-card.js?v={version}`",
+                          (ROOT.parents[1] / doc).read_text())
+
     def test_scoped_counts_ignore_ledger_pagination(self):
         old = deepcopy(self.db)
         enrich_list(self.db, self.result, "A")
