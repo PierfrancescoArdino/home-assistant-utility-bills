@@ -103,6 +103,39 @@ ha-icon{--mdc-icon-size:20px;display:inline-flex;align-items:center;justify-cont
  .tabs button{font-size:12px}.manual .fields{grid-template-columns:1fr}
 }
 `;
+// Templates are plain text; only explicit placeholders are substituted.
+function formatStatement(report, rows, config, it=true){
+  const money=n=>new Intl.NumberFormat(it?'it-IT':'en-GB',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100);
+  const groups=new Map(), byKey=new Map(rows.map(row=>[row.key,row]));
+  const labels=it?{gas:'gas',electricity:'elettricità',water:'acqua',condominium:'condominio'}:{gas:'gas',electricity:'electricity',water:'water',condominium:'condominium'};
+  for(const item of report.items){
+    const row=byKey.get(item.key);
+    if(!row||Math.max(0,row.share_cents-row.reimbursed_cents)!==item.outstanding_cents)throw Error(it?'Il saldo è cambiato. Riapri il resoconto.':'Balance changed. Reopen the statement.');
+    const label=config.whatsapp_groups?.[row.supply_id]||labels[item.utility]||item.utility;
+    if(!groups.has(label))groups.set(label,[]);
+    groups.get(label).push({original:row.amount_cents,share:row.share_cents,received:row.reimbursed_cents,remaining:item.outstanding_cents});
+  }
+  const total=report.items.reduce((v,r)=>v+r.outstanding_cents,0);
+  if(total!==report.total_cents)throw Error('Statement total mismatch');
+  const order=Array.isArray(config.whatsapp_group_order)?config.whatsapp_group_order:[];
+  const sorted=[...groups].sort(([a],[b])=>(order.includes(a)?order.indexOf(a):order.length)-(order.includes(b)?order.indexOf(b):order.length));
+  const lines=sorted.map(([name,items])=>{
+    const sum=items.reduce((v,r)=>v+r.remaining,0), original=items.reduce((v,r)=>v+r.original,0);
+    // Only show a shared divisor if the exact stored sum agrees with it.
+    const half=items.every(r=>r.received===0&&r.original>0&&Math.abs(r.original-2*r.share)<=1)&&Math.round(original/2)===sum;
+    const full=items.every(r=>r.received===0&&r.original===r.remaining);
+    const originalParts=items.map(r=>money(r.original)).join(' + ');
+    const remainingParts=items.map(r=>money(r.remaining)).join(' + ');
+    let expression;
+    if(half&&!full)expression=(items.length>1?'('+originalParts+')':originalParts)+' ÷ 2 = '+money(sum);
+    else if(full)expression=remainingParts+(items.length>1?' = '+money(sum):'');
+    else expression=items.map(r=>r.received>0?'('+money(r.share)+' − '+money(r.received)+')':money(r.remaining)).join(' + ')+' = '+money(sum);
+    return name+' '+expression;
+  });
+  const values={recipient:config.whatsapp_recipient||report.property_name,property:report.property_name,drive_url:config.whatsapp_drive_url||'',details:lines.join('\n\n'),total:money(total),month:report.month||'',default_message:report.message};
+  return String(config.whatsapp_template).replace(/\{\{\s*([a-z_]+)\s*\}\}/g,(match,key)=>Object.hasOwn(values,key)?values[key]:match);
+}
+
 class UtilityBillsCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:'open'});this.offset=0;this.limit=20;this.status='outstanding';this.search='';this.year='';this.supply='';this.propertyId='';this.openKey=null;this.seq=0;}
   static getConfigElement(){return document.createElement('utility-bills-editor');}
@@ -452,7 +485,20 @@ class UtilityBillsCard extends HTMLElement {
         this.button(this.tr('Tutti i mesi','All months'),()=>this.showReport()),
         this.button(this.t('close'),()=>box.replaceChildren()));
       if(!report.count){box.replaceChildren(controls,this.el('p',this.t('nothingDue')));return;}
-      const message=report.message;
+      let message=report.message;
+      if(typeof this.config.whatsapp_template==='string'&&this.config.whatsapp_template.trim()){
+        const keys=new Set(report.items.map(r=>r.key)),rows=[];
+        let offset=0;
+        while(keys.size){
+          const page=await this.ws('list',{status:'approved',property_id:pid,limit:100,offset});
+          for(const row of page.items)if(keys.delete(row.key))rows.push(row);
+          offset+=page.items.length;
+          if(!page.items.length||offset>=page.total)break;
+        }
+        if(keys.size)throw Error(this.tr('Registro modificato. Riapri il resoconto.','Register changed. Reopen the statement.'));
+        if(pid!==this.propertyId||!box.isConnected)return;
+        message=formatStatement({...report,month},rows,this.config,this.it);
+      }
       const preview=this.el('div',message,'report');
       const link=this.el('a',this.t('openWhatsApp'));
       const phone=String(this.result.contacts?.[pid]??this.config.whatsapp_number??'').replace(/[+ ()-]/g,'');
@@ -910,8 +956,9 @@ class UtilityBillsEditor extends HTMLElement {
       const wrapper=document.createElement('label');
       wrapper.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:10px';
       wrapper.append(document.createTextNode(label));
-      const control=document.createElement(type==='select'?'select':'input');
-      if(type!=='select')control.type=type;
+      const control=document.createElement(type==='select'?'select':type==='textarea'?'textarea':'input');
+      if(type==='textarea'){control.rows=7;control.style.width='100%';wrapper.style.display='grid';}
+      else if(type!=='select')control.type=type;
       if(type==='checkbox')control.checked=this.config[key]??initial;
       else control.value=this.config[key]||'';
       control.onchange=()=>{
@@ -946,6 +993,9 @@ class UtilityBillsEditor extends HTMLElement {
     field('supply_id',it?'ID fornitura (facoltativo)':'Supply ID (optional)','text');
     field('notify_service',it?'Azione notify (es. mobile_app_telefono)':'Notify action (e.g. mobile_app_phone)','text');
     field('whatsapp_number',it?'WhatsApp con prefisso internazionale (facoltativo)':'WhatsApp with country code (optional)','tel');
+    field('whatsapp_recipient',it?'Nome destinatario':'Recipient name','text');
+    field('whatsapp_drive_url',it?'Link cartella Drive':'Drive folder URL','url');
+    field('whatsapp_template',it?'Template WhatsApp ({{recipient}}, {{property}}, {{drive_url}}, {{details}}, {{total}}, {{month}}, {{default_message}})':'WhatsApp template ({{recipient}}, {{property}}, {{drive_url}}, {{details}}, {{total}}, {{month}}, {{default_message}})','textarea');
     this.replaceChildren(form);
   }
 }
