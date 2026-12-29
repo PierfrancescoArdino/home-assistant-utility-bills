@@ -194,7 +194,11 @@ def test_pdf_and_email_use_same_parser_and_unknown_pdf_remains_available(tmp_pat
     msg["Subject"] = "Documento disponibile"
     msg.set_content("In allegato")
     msg.add_attachment(PDF, maintype="application", subtype="pdf", filename="fattura.pdf")
-    assert intake.decode(source, content) == intake.decode({}, msg.as_bytes())
+    folder_record, folder_pdf = intake.decode(source, content)
+    mail_record, mail_pdf = intake.decode({}, msg.as_bytes())
+    assert mail_record.pop('original_filename') == 'fattura.pdf'
+    assert (folder_record, folder_pdf) == (mail_record, mail_pdf)
+    assert intake.read_source(source, set(), tmp_path, True)[0][2] == 'invoice.pdf'
     monkeypatch.setattr(parsers, "PdfReader", lambda *_: SimpleNamespace(pages=[
         SimpleNamespace(extract_text=lambda **_: "Un altro layout")]))
     with pytest.raises(parsers.ParseError):

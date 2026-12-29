@@ -6,7 +6,7 @@ from .allocations import supplier_state
 API = "https://www.googleapis.com/drive/v3/files"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER = "application/vnd.google-apps.folder"
-FIELDS = "id,parents,md5Checksum,appProperties,trashed"
+FIELDS = "id,name,parents,md5Checksum,appProperties,trashed"
 
 
 def folder_id(value):
@@ -59,6 +59,63 @@ def archive_path(row, template):
     if any("/" in values[k] or "\\" in values[k] for k in values if "{"+k+"}" in template):
         raise ValueError("Invalid archive placeholder value")
     return validate_path_template(result)
+
+
+MONTHS = ("gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre")
+NAME_FIELDS = {"mese","anno","month","year","mm","provider","utility","category","number","issued","period_start","period_end"}
+
+
+def original_filename(value):
+    """Keep the original basename, not an attachment path."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    name = value.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or len(name.encode("utf-8")) > 240 or re.search(r"[\x00-\x1f\x7f]", name):
+        return None
+    return name if name.lower().endswith(".pdf") else name + ".pdf"
+
+
+def validate_filename_template(value):
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 200:
+        raise ValueError("Invalid filename template")
+    if not value:
+        return value
+    def replace(match):
+        if match[1] not in NAME_FIELDS:
+            raise ValueError("Unknown filename placeholder")
+        return "value"
+    literal = re.sub(r"\{([a-z_]+)\}", replace, value)
+    if not literal.strip() or literal.strip() in (".", "..") or re.search(r'[/\\{}*?\x00-\x1f\x7f]', literal):
+        raise ValueError("Invalid filename")
+    return value
+
+
+def desired_filename(row, routes):
+    route = routes.get(route_scope(row, routes), {})
+    template = route.get("filename_template", "")
+    fallback = f"{row['issued']} {row['provider']} {row['number']}.pdf".replace("/", "-")
+    if not template:
+        return original_filename(row.get("original_filename")) or fallback
+    end = row["period_end"]
+    utility = row["utility"]
+    category = {"electricity":"elettricità","gas":"gas","water":"acqua","condominium":"condominio"}.get(utility, utility)
+    values = {"mese": MONTHS[int(end[5:7])-1], "anno": end[:4],
+              "month": end[5:7], "mm": end[5:7], "year": end[:4],
+              "provider": row["provider"], "utility": utility, "category": category,
+              "number": row["number"], "issued": row["issued"],
+              "period_start": row["period_start"], "period_end": end}
+    def safe_value(match):
+        return re.sub(r'[/\\{}*?\x00-\x1f\x7f]', "-", str(values[match[1]]))
+    name = re.sub(r"\{([a-z_]+)\}", safe_value, validate_filename_template(template))
+    if re.search(r"[/\\{}*?\x00-\x1f\x7f]", name) or not name.strip():
+        raise ValueError("Invalid resolved filename")
+    result = original_filename(name)
+    if result is None:
+        # Bound a long generated filename without losing its distinct identity.
+        suffix = "-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:12] + ".pdf"
+        stem = re.sub(r"(?i)\.pdf$", "", name)
+        result = stem.encode("utf-8")[:220].decode("utf-8", errors="ignore") + suffix
+    return result
 
 
 def historical_candidates(db, scope):
@@ -173,6 +230,10 @@ class DriveClient:
                                       data=payload, headers={"Content-Type":"application/pdf"})
             if info.get("md5Checksum") != checksum:
                 raise DriveError("Drive checksum mismatch")
+        if info.get("name") != name:
+            info = await self.request("PATCH", url, params=params, json={"name": name})
+            if info.get("name") != name:
+                raise DriveError("Drive filename mismatch")
         if parent not in info.get("parents", []):
             args = {**params, "addParents":parent}
             if info.get("parents"):

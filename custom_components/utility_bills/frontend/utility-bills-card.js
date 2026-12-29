@@ -8,8 +8,8 @@ title:'Gestione bollette',refresh:'Aggiorna',sync:'Sincronizza email',retry:'Rip
 const EN={electricity:'Electricity',gas:'Gas',water:'Water',phone:'Phone',condominium:'Electricity',cost:'Allocated expense',costOnly:'Expense only, not recoverable',sharedEdit:'Use All properties or the reimbursement property to change this shared bill.',shared:'Property allocation',allProperties:'All properties',noProperty:'No property',sourceErrors:'Mailbox errors',sources:'Email sources',
 title:'Bill management',refresh:'Refresh',sync:'Sync email',retry:'Retry failed imports',manual:'New bill',search:'Search bills',year:'Year',supply:'All supplies',active:'Not archived',all:'All',review:'Review',approved:'Approved',excluded:'Excluded',archive:'Archived',removed:'Removed',outstanding:'Outstanding',pending:'Pending review shares',reimbursed:'Reimbursed',errors:'Import errors',unassigned:'Allocation required',empty:'No matching bills',previous:'Previous',next:'Next',amount:'Bill amount',share:'Tenant share',paid:'Already reimbursed',period:'Billing period',due:'Due date',pdf:'Download PDF',approve:'Approve',exclude:'Exclude',reopen:'Reopen review',archiveAction:'Archive',unarchive:'Unarchive',remove:'Remove from ledger',restore:'Restore',save:'Save',close:'Close',totalPayment:'Total reimbursed (€)',date:'Payment date',note:'Note (required for corrections)',recordPayment:'Record reimbursement',fullPayment:'Fully reimbursed',override:'Override share (%)',applyShare:'Save share',choose:'Choose supply',assign:'Assign',applyRule:'Apply rule',history:'History',noHistory:'No recorded changes',provider:'Provider code',utility:'Utility type',number:'Bill number',issued:'Issue date',contract:'Contract identifier (optional)',start:'From',end:'To',optionalShare:'Share % (optional)',file:'Optional PDF, max 5 MB',manualHint:'Transcribe the bill fields. The PDF is not parsed automatically.',confirmRemove:'Remove this bill from the ledger? The PDF and history remain recoverable. Sync will not reimport it.',confirmArchive:'Archive this bill? The accounting balance remains unchanged.',confirmPayment:'Record this amount as the total already received?',confirmApprove:'Confirm the share for this bill?',loading:'Loading…',denied:'Administrators only',noPdf:'PDF unavailable',saved:'Operation completed',property:'Property',allYears:'All years'
 };
-Object.assign(IT, {auth_required:'Accesso richiesto',stale:'Ultimo controllo scaduto',check_layout:'Verifica la pagina delle bollette',waiting_worker:'In attesa del primo controllo',managedCost:'Quota degli appartamenti gestiti',sourceErrors:'Fonti da controllare',sources:'Fonti di importazione',settings:'Riparti e Google Drive',rules:'Regole di riparto',split:'Riparto della bolletta',equal:'Parti uguali',percent:'Percentuali',millesimi:'Millesimi',effective:'Valida dal',weight:'Quota',recover:'Recuperabile (%)',external:'Attribuisci il residuo a unità esterne',supplierPay:'Pagamento al fornitore',supplierStatus:'Stato verso il fornitore',paidSupplier:'Saldata',partial:'Parziale',unknown:'Sconosciuto',unpaid:'Da pagare',paidAmount:'Totale versato al fornitore',settle:'Registra saldo',recipient:'Appartamento da rimborsare',driveNew:'Cartella nuove',drivePaid:'Cartella pagate',ledgerHistory:'Storico',preferences:'Impostazioni',contact:'Contatto WhatsApp',push:'Invia al mio dispositivo',inherited:'Destinazione ereditata dalle impostazioni generali o dell’appartamento.',globalRoute:'Predefinita per tutte le forniture',criterion:'Sposta in Pagate quando',supplier:'Fornitore saldato',tenantCriterion:'Tutte le quote rimborsate',historyExport:'Includi le bollette già presenti',driveHelp:'Aggiungi nuovamente Utility Bills in Dispositivi e servizi per collegare Google Drive.',inbox:'Documenti da verificare',complete:'Completa i dati',attach:'Allega originale',sync:'Controlla ora',pending:'Spesa da approvare',externalAmount:'Quota esterna',dueAmount:'Importo dovuto al fornitore',off:'Disattivato',waiting_pdf:'In attesa del PDF',synced:'Sincronizzato',error:'Errore',pendingExport:'In attesa',suspend:'Disattiva questa destinazione',chooseFolder:'Scegli cartella',drive:'Archivio Drive',ruleConflict:'Il periodo attraversa un cambio di riparto. Scegli la regola per questa bolletta.',manualHint:'Allega un PDF per precompilare i formati riconosciuti, oppure inserisci i dati.',readPdf:'Leggi PDF',customType:'Tipo di utenza (codice)',pdfUnknown:'Formato da trascrivere. Il PDF resta allegato.',previousRules:'Versioni della regola',saveRule:'Salva regola',viewReceipt:'Rimborsato',include:'Includi',managed:'Costo appartamenti gestiti'});
-Object.assign(EN, {auth_required:'Sign in again',stale:'Last check is overdue',check_layout:'Check the bill page',waiting_worker:'Waiting for the first check',managedCost:'Managed properties’ share',sourceErrors:'Sources requiring attention',sources:'Import sources',settings:'Allocations and Google Drive',rules:'Allocation rules',split:'Bill allocation',equal:'Equal shares',percent:'Percentages',millesimi:'Thousandths',effective:'Effective from',weight:'Weight',recover:'Recoverable (%)',external:'Allocate remainder outside managed properties',supplierPay:'Supplier payment',supplierStatus:'Supplier status',paidSupplier:'Paid',partial:'Partial',unknown:'Unknown',unpaid:'Unpaid',paidAmount:'Total paid to supplier',settle:'Record full payment',recipient:'Reimbursement property',driveNew:'New folder',drivePaid:'Paid folder',ledgerHistory:'History',preferences:'Settings',contact:'WhatsApp contact',push:'Send to my device',inherited:'Using the inherited archive destination.',globalRoute:'Default for all supplies',criterion:'Move to Paid when',supplier:'Supplier fully paid',tenantCriterion:'All recoverable shares reimbursed',historyExport:'Include existing bills',driveHelp:'Add Utility Bills again in Devices & services to connect Google Drive.',inbox:'Documents to review',complete:'Complete fields',attach:'Attach original',sync:'Check now',pending:'Cost pending approval',externalAmount:'External share',dueAmount:'Amount due to supplier',off:'Disabled',waiting_pdf:'Waiting for PDF',synced:'Synced',error:'Error',pendingExport:'Pending',suspend:'Disable destination',chooseFolder:'Choose folder',drive:'Drive archive',ruleConflict:'The billing period overlaps a rule change. Choose the allocation for this bill.',manualHint:'Attach a PDF to fill recognized layouts, or enter the fields manually.',readPdf:'Read PDF',customType:'Utility type (code)',pdfUnknown:'Enter the fields manually. The PDF remains attached.',previousRules:'Rule versions',saveRule:'Save rule',viewReceipt:'Reimbursed',include:'Include',managed:'Managed property cost'});
+Object.assign(IT, {auth_required:'Accesso richiesto',stale:'Ultimo controllo scaduto',check_layout:'Verifica la pagina delle bollette',waiting_worker:'In attesa del primo controllo',managedCost:'Quota degli appartamenti gestiti',sourceErrors:'Fonti da controllare',sources:'Fonti di importazione',settings:'Riparti e Google Drive',rules:'Regole di riparto',split:'Riparto della bolletta',equal:'Parti uguali',percent:'Percentuali',millesimi:'Millesimi',effective:'Valida dal',weight:'Quota',recover:'Recuperabile (%)',external:'Attribuisci il residuo a unità esterne',supplierPay:'Registrazione saldo fornitore (facoltativa)',supplierStatus:'Stato verso il fornitore',paidSupplier:'Saldata',partial:'Parziale',unknown:'Sconosciuto',unpaid:'Da pagare',paidAmount:'Totale versato al fornitore',settle:'Registra saldo',recipient:'Appartamento da rimborsare',driveNew:'Cartella nuove',drivePaid:'Cartella pagate',ledgerHistory:'Storico',preferences:'Impostazioni',contact:'Contatto WhatsApp',push:'Invia al mio dispositivo',inherited:'Destinazione ereditata dalle impostazioni generali o dell’appartamento.',globalRoute:'Predefinita per tutte le forniture',criterion:'Sposta in Pagate quando',supplier:'Fornitore saldato',tenantCriterion:'Tutte le quote rimborsate',historyExport:'Includi le bollette già presenti',driveHelp:'Aggiungi nuovamente Utility Bills in Dispositivi e servizi per collegare Google Drive.',inbox:'Documenti da verificare',complete:'Completa i dati',attach:'Allega originale',sync:'Controlla ora',pending:'Spesa da approvare',externalAmount:'Quota esterna',dueAmount:'Importo dovuto al fornitore',off:'Disattivato',waiting_pdf:'In attesa del PDF',synced:'Sincronizzato',error:'Errore',pendingExport:'In attesa',suspend:'Disattiva questa destinazione',chooseFolder:'Scegli cartella',drive:'Archivio Drive',ruleConflict:'Il periodo attraversa un cambio di riparto. Scegli la regola per questa bolletta.',manualHint:'Allega un PDF per precompilare i formati riconosciuti, oppure inserisci i dati.',readPdf:'Leggi PDF',customType:'Tipo di utenza (codice)',pdfUnknown:'Formato da trascrivere. Il PDF resta allegato.',previousRules:'Versioni della regola',saveRule:'Salva regola',viewReceipt:'Rimborsato',include:'Includi',managed:'Costo appartamenti gestiti'});
+Object.assign(EN, {auth_required:'Sign in again',stale:'Last check is overdue',check_layout:'Check the bill page',waiting_worker:'Waiting for the first check',managedCost:'Managed properties’ share',sourceErrors:'Sources requiring attention',sources:'Import sources',settings:'Allocations and Google Drive',rules:'Allocation rules',split:'Bill allocation',equal:'Equal shares',percent:'Percentages',millesimi:'Thousandths',effective:'Effective from',weight:'Weight',recover:'Recoverable (%)',external:'Allocate remainder outside managed properties',supplierPay:'Record supplier payment (optional)',supplierStatus:'Supplier status',paidSupplier:'Paid',partial:'Partial',unknown:'Unknown',unpaid:'Unpaid',paidAmount:'Total paid to supplier',settle:'Record full payment',recipient:'Reimbursement property',driveNew:'New folder',drivePaid:'Paid folder',ledgerHistory:'History',preferences:'Settings',contact:'WhatsApp contact',push:'Send to my device',inherited:'Using the inherited archive destination.',globalRoute:'Default for all supplies',criterion:'Move to Paid when',supplier:'Supplier fully paid',tenantCriterion:'All recoverable shares reimbursed',historyExport:'Include existing bills',driveHelp:'Add Utility Bills again in Devices & services to connect Google Drive.',inbox:'Documents to review',complete:'Complete fields',attach:'Attach original',sync:'Check now',pending:'Cost pending approval',externalAmount:'External share',dueAmount:'Amount due to supplier',off:'Disabled',waiting_pdf:'Waiting for PDF',synced:'Synced',error:'Error',pendingExport:'Pending',suspend:'Disable destination',chooseFolder:'Choose folder',drive:'Drive archive',ruleConflict:'The billing period overlaps a rule change. Choose the allocation for this bill.',manualHint:'Attach a PDF to fill recognized layouts, or enter the fields manually.',readPdf:'Read PDF',customType:'Utility type (code)',pdfUnknown:'Enter the fields manually. The PDF remains attached.',previousRules:'Rule versions',saveRule:'Save rule',viewReceipt:'Reimbursed',include:'Include',managed:'Managed property cost'});
 const css = ':host{display:block;color:var(--primary-text-color)}ha-card{overflow:hidden} .wrap{padding:16px;display:grid;gap:14px}h2,h3,p{margin:0}h2{font-size:20px;font-weight:600}h3{font-size:15px} .toolbar,.filters,.actions,.pager,.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.toolbar{justify-content:space-between}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px}.metric,.invoice,.detail,.manual{border:1px solid var(--divider-color,#8885);border-radius:12px;padding:12px;min-width:0}.metric small,.muted{color:var(--secondary-text-color);font-size:12px}.metric strong{display:block;font-size:19px;margin-top:5px;font-weight:600}.invoice{display:grid;gap:8px}.invoice-head{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;background:none;border:0;padding:0;color:inherit;width:100%;font:inherit}.invoice-head strong{font-size:15px}.right{text-align:right}.pill{font-size:12px;color:var(--secondary-text-color)}.detail,.manual{display:grid;gap:10px;background:var(--secondary-background-color,transparent)}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.field{display:grid;gap:4px;min-width:0}.field label{font-size:12px;color:var(--secondary-text-color)}input,select,button{box-sizing:border-box;font:inherit;min-height:38px;border-radius:8px;border:1px solid var(--divider-color,#8885);background:var(--card-background-color,#fff);color:var(--primary-text-color,#222);padding:7px 10px;max-width:100%}input,select{width:100%;min-width:0}button{cursor:pointer;white-space:normal}button.primary{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}button.danger{color:var(--error-color,#b00020)}button:disabled{opacity:.55;cursor:default}.filters>*{flex:1 1 115px}.list{display:grid;gap:8px}.pager{justify-content:space-between}.message{font-size:13px;overflow-wrap:anywhere}.error{color:var(--error-color,#b00020)}.history{display:grid;gap:6px;max-height:220px;overflow:auto}.history div{padding:6px 0;border-bottom:1px solid var(--divider-color,#8885)}.amount{font-weight:600;font-size:17px}.badge{color:var(--primary-color)}input[type=checkbox]{width:auto;min-width:0;margin-inline-start:8px}@media(max-width:420px){.wrap{padding:12px}.actions button{flex:1 1 120px}.metric strong{font-size:17px}}';
 Object.assign(IT,{report:'Resoconto bollette',chooseProperty:'Seleziona un appartamento per il resoconto.',nothingDue:'Nessuna quota da rimborsare.',totalDue:'Totale da rimborsare:',openWhatsApp:'Apri in WhatsApp',invalidPhone:'Controlla il numero WhatsApp nelle impostazioni della card.'});
 Object.assign(EN,{report:'Bills statement',chooseProperty:'Choose a property for the statement.',nothingDue:'No outstanding shares.',totalDue:'Total outstanding:',openWhatsApp:'Open in WhatsApp',invalidPhone:'Check the WhatsApp number in the card settings.'});
@@ -82,6 +82,24 @@ ha-icon{--mdc-icon-size:20px;display:inline-flex;align-items:center;justify-cont
 .field label,.fields>label{display:grid;gap:5px;font-size:13px}
 .field input,.field select{font-size:14px}
 .manual,.detail{background:var(--ub-panel);grid-template-columns:minmax(0,1fr);border-color:var(--ub-line)}
+.invoice-finance{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.finance-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px;align-items:start}
+.finance-status>div{background:var(--ub-bg);border-radius:8px;padding:10px}
+.finance-destination{display:grid;gap:4px;overflow-wrap:anywhere}
+.finance-destination button{justify-self:start}
+.invoice-section{border:1px solid var(--ub-line);border-radius:10px;padding:0 12px;background:var(--ub-bg)}
+.invoice-section>summary{cursor:pointer;font-weight:600;padding:11px 0}
+.invoice-section[open]>summary{border-bottom:1px solid var(--ub-line);margin-bottom:12px}
+.invoice-section[open]{padding-bottom:12px}
+.drive-editor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;align-items:start;background:transparent;border:0;padding:0}
+.drive-editor>.wide,.drive-editor>.actions{grid-column:1/-1}
+.drive-editor .field{font-size:13px}
+.drive-editor a{color:var(--ub-accent);font-size:13px;text-decoration:none}
+.checkbox-row{display:flex!important;align-items:center;gap:9px;min-height:32px;font-size:13px}
+.checkbox-row input[type=checkbox]{width:18px!important;height:18px;min-height:18px;padding:0;margin:0;accent-color:var(--ub-accent);flex:none}
+.payment-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;align-items:end}
+.payment-fields>.actions,.payment-fields>.wide{grid-column:1/-1}
+@container(max-width:620px){.drive-editor,.payment-fields{grid-template-columns:minmax(0,1fr)}.invoice-section{padding-inline:10px}}
 .pdf-state{font-size:13px}.manual .fields{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
 .pdf-input{padding:12px;border:1px dashed var(--ub-line);background:var(--ub-bg);border-radius:10px}
 .pdf-input input{border:none;padding-inline:0}
@@ -615,7 +633,8 @@ class UtilityBillsCard extends HTMLElement {
     else if(inv.export_state==='pending'||inv.export_state==='error'||inv.export_state==='waiting_pdf')left.append(this.el('div','Drive · '+this.t(inv.export_state==='pending'?'pendingExport':inv.export_state),'muted'));
     if(this.mode==='supplier'){
       const state=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
-      right.append(this.el('div',this.money(inv.amount_cents),'amount'),this.el('div',state==='unknown'?this.tr('Pagamento da confermare','Payment unconfirmed'):this.t(state),'muted'));
+      right.append(this.el('div',this.money(inv.amount_cents),'amount'));
+      if(this.config.show_supplier_payment!==false)right.append(this.el('div',state==='unknown'?this.tr('Saldo fornitore da confermare','Supplier payment unconfirmed'):this.t(state),'muted'));
     }else if(this.mode==='property'){
       const cost=inv.view_cost_cents??inv.share_cents;
       const recoverable=inv.share_cents??0,received=inv.reimbursed_cents??0;
@@ -798,9 +817,11 @@ class UtilityBillsCard extends HTMLElement {
     const canEdit=!removed && !inv.archived;
     const supply=this.result.supplies.find(s=>s.id===inv.supply_id);
     const status=inv.supplier_state==='paid'?'paidSupplier':inv.supplier_state||'unknown';
-    const summary=this.el('div','','fields');
-    summary.append(this.el('p',this.t('supplierStatus')+' · '+this.t(status)),
-      this.el('p',this.t('drive')+' · '+(inv.export_state==='off'||!inv.export_state?(inv.export_available===false?this.tr('Nessuna destinazione applicabile','No applicable destination'):this.tr('Non inclusa nell’esportazione','Not included in export')):this.t(inv.export_state==='pending'?'pendingExport':inv.export_state))));
+    const summary=this.el('div','','invoice-finance'),states=this.el('div','','finance-status');
+    if(this.config.show_supplier_payment!==false&&this.mode!=='property'){
+      const supplierState=this.el('div');supplierState.append(this.el('div',this.tr('Saldo fornitore','Supplier balance'),'muted'),this.el('strong',status==='unknown'?this.tr('Da confermare','Unconfirmed'):this.t(status)));states.append(supplierState);
+    }
+    const driveState=this.el('div');driveState.append(this.el('div',this.t('drive'),'muted'),this.el('strong',(inv.export_state==='off'||!inv.export_state?(inv.export_available===false?this.tr('Nessuna destinazione applicabile','No applicable destination'):this.tr('Non inclusa nell’esportazione','Not included in export')):this.t(inv.export_state==='pending'?'pendingExport':inv.export_state))));states.append(driveState);summary.append(states);
     if(inv.export_state==='off'&&inv.export_available===true&&inv.has_pdf&&this.result.drive_connected&&this.status!=='removed'&&this.config.show_drive_export!==false){
       summary.append(this.button(this.tr('Esporta su Drive','Export to Drive'),()=>this.run(async()=>{
         if(!window.confirm(this.tr('Esportare questa fattura nella cartella configurata?','Export this invoice to the configured folder?')))return;
@@ -813,11 +834,11 @@ class UtilityBillsCard extends HTMLElement {
     const route=routes[selectedScope];
     if(route){
       const path=inv.export_target;
-      const destination=this.el('div','','muted');
+      const destination=this.el('div','','finance-destination');
       destination.append(this.el('p',this.tr('Destinazione Drive','Drive destination')+' · '+(selectedScope.startsWith('invoice:')?this.tr('Fattura','Invoice'):selectedScope.startsWith('property:')?this.tr('Immobile','Property'):selectedScope==='*'?this.tr('Generale','Default'):this.tr('Fornitura','Supply'))));
-      const link=this.el('a',this.tr('Mostra percorso','Show path'));
-      link.href='#';link.onclick=async event=>{
-        event.preventDefault();
+      if(inv.export_filename)destination.append(this.el('div',this.tr('Nome PDF su Drive: ','Drive PDF name: ')+inv.export_filename,'muted'));
+      if(inv.original_filename)destination.append(this.el('div',this.tr('Nome originale: ','Original filename: ')+inv.original_filename,'muted'));
+      const link=this.button(this.tr('Mostra percorso','Show path'),async()=>{
         try{
           const folders=await this.ws('drive_folders');
           if(!destination.isConnected)return;
@@ -831,10 +852,10 @@ class UtilityBillsCard extends HTMLElement {
           }
           link.remove();
         }catch(e){this.message(e.message||String(e),true);}
-      };destination.append(link);summary.append(destination);
+      });destination.append(link);summary.append(destination);
     }
     if(this.result.drive_path_configurable&&this.result.drive_connected&&this.mode!=='property'&&this.status!=='removed'){
-      const edit=this.el('details');edit.append(this.el('summary',this.tr('Destinazione personalizzata','Custom destination')));
+      const edit=this.el('details','','invoice-section');edit.append(this.el('summary',this.tr('Destinazione personalizzata','Custom destination')));
       const body=this.el('div');edit.append(body);
       edit.addEventListener('toggle',()=>{if(edit.open&&!body.childNodes.length)this.driveSettings(body,[],inv);});
       summary.append(edit);
@@ -855,7 +876,7 @@ class UtilityBillsCard extends HTMLElement {
     if(this.mode!=='property'&&this.config.allow_manual===true && canEdit && !inv.has_pdf){
       const attachment=this.field(this.t('attach'),'','file');attachment.input.accept='.pdf,application/pdf';
       attachment.input.onchange=()=>this.run(async()=>{const f=attachment.input.files[0];if(!f)return;
-        await this.ws('attach',{invoice:inv.key,revision:inv.revision||0,pdf:await this.encodePdf(f)});await this.load();});
+        await this.ws('attach',{invoice:inv.key,revision:inv.revision||0,pdf:await this.encodePdf(f),...(this.result.drive_filename_configurable?{original_name:f.name}:{})});await this.load();});
       box.append(attachment.root);
     }
     if(this.mode!=='property'&&canEdit && inv.status==='review'){
@@ -865,8 +886,9 @@ class UtilityBillsCard extends HTMLElement {
     if(this.mode!=='property'&&inv.status==='review')box.append(this.el('p',this.tr('Verifica importo e quota. Approva per includere la bolletta nei totali. Il pagamento al fornitore resta separato dal rimborso.','Review the amount and share. Approve to include this bill in totals. Supplier payment is separate from reimbursement.'),'muted'));
     if(!canEdit || inv.status==='excluded')return;
     const makePayment=(label,operation,maximum,received,pid)=>{
-      const section=this.el('details');section.append(this.el('summary',label));
-      const fields=this.el('div','','fields');
+      const section=this.el('details','','invoice-section');section.append(this.el('summary',label));
+      const fields=this.el('div','','payment-fields');
+      if(operation==='supplier_payment')fields.append(this.el('p',this.tr('Registra quanto hai versato al fornitore. Non è il rimborso dell’inquilino.','Record what you paid to the supplier. This is separate from tenant reimbursement.'),'muted wide'));
       const amount=this.field(operation==='supplier_payment'?this.t('paidAmount'):this.t('totalPayment'),(received/100).toFixed(2));
       const day=this.field(this.t('date'),today(),'date'),note=this.field(this.t('note'));
       const save=full=>{try{
@@ -874,12 +896,12 @@ class UtilityBillsCard extends HTMLElement {
         if(pid!==undefined)data.property_id=pid;
         this.change(inv,operation,data);
       }catch(e){this.message(e.message,true);}};
-      fields.append(amount.root,day.root,note.root,this.button(this.t('save'),()=>save(false)),
-        this.button(this.t(operation==='supplier_payment'?'settle':'fullPayment')+' · '+this.money(maximum),()=>save(true)));
+      const actions=this.el('div','','actions');actions.append(this.button(this.t('save'),()=>save(false)),this.button(this.t(operation==='supplier_payment'?'settle':'fullPayment')+' · '+this.money(maximum),()=>save(true),'primary'));
+      fields.append(amount.root,day.root,note.root,actions);
       section.append(fields);box.append(section);
     };
     const due=inv.due_cents??inv.amount_cents;
-    if(this.mode!=='property'&&due>=0)makePayment(this.t('supplierPay'),'supplier_payment',due,inv.supplier_paid_cents??0);
+    if(this.mode!=='property'&&this.config.show_supplier_payment!==false&&due>=0)makePayment(this.t('supplierPay'),'supplier_payment',due,inv.supplier_paid_cents??0);
     if(this.mode!=='supplier'&&inv.status==='approved' && inv.allocations){
       for(const [pid,line] of Object.entries(inv.allocations)){
         if(line.recoverable_cents<=0||(this.mode==='property'&&pid!==this.propertyId))continue;
@@ -896,7 +918,7 @@ class UtilityBillsCard extends HTMLElement {
       link.target='_blank';link.rel='noopener noreferrer';
       body.append(link,this.el('p',this.t('driveHelp')));return;
     }
-    const it = (this._hass?.language || 'en').startsWith('it');
+    const it = this.it;
     const loading = this.el('p', it ? 'Caricamento delle cartelle…' : 'Loading folders…');
     body.append(loading);
     let choices;
@@ -908,14 +930,14 @@ class UtilityBillsCard extends HTMLElement {
     }
     if (!loading.isConnected) return;
     loading.remove();
-    const editor=this.el('div','','detail');
+    const editor=this.el('div','','drive-editor');
     const draw=scope=>{
       editor.replaceChildren();
       const routes=this.result.drive_routes||{};
       const selectedRoute=routes[scope];
       const inherited=invoice?(routes[invoice.supply_id]||routes['property:'+invoice.property_id]||routes['*']):scope!=='*'?(routes['property:'+(this.result.supplies.find(s=>s.id===scope)?.property_id||'')]||routes['*']):null;
       const route=selectedRoute||inherited||{};
-      if(!selectedRoute)editor.append(this.el('p',this.t('inherited'),'muted'));
+      if(!selectedRoute)editor.append(this.el('p',this.tr('Usa la destinazione ereditata. Salva solo per creare una personalizzazione.','Uses the inherited destination. Save only to create an override.'),'muted wide'));
       const instructions = this.el('a', it ? 'Autorizza altre cartelle in Google Drive' : 'Authorize more Google Drive folders');
       instructions.href = '/config/integrations/integration/utility_bills';
       const folders={};
@@ -929,7 +951,7 @@ class UtilityBillsCard extends HTMLElement {
         label.append(folders[k]);
         editor.append(label);
       }
-      editor.append(instructions);
+      instructions.className='wide';editor.append(instructions);
       const criteria = [['supplier',this.t('supplier')], ['reimbursed',this.t('tenantCriterion')]];
       if (scope !== '*') {
         for (const property of this.result.properties) {
@@ -939,7 +961,24 @@ class UtilityBillsCard extends HTMLElement {
       const pathHint = this.el('p', '', 'muted');
       const pathField=this.field(this.tr('Sottocartella relativa','Relative subfolder'),route.path_template??(route.criterion?.startsWith('property:')?'{category}/{year}':''));
       pathField.input.placeholder='condominio/{year}';
-      if(this.result.drive_path_configurable)editor.append(pathField.root,this.el('p',this.tr('Segnaposto: {year}, {category}, {utility}, {provider}. Lascia vuoto per usare direttamente la cartella selezionata.','Placeholders: {year}, {category}, {utility}, {provider}. Leave empty to use the selected folder directly.'),'muted'));
+      pathField.root.classList.add('wide');
+      const filenameField=this.field(this.tr('Nome del PDF su Drive','Drive PDF filename'),route.filename_template||'');
+      filenameField.root.classList.add('wide');filenameField.input.placeholder='elettricità_{mese}_{anno}.pdf';
+      if(this.result.drive_path_configurable)editor.append(pathField.root,this.el('p',this.tr('Segnaposto: {year}, {category}, {utility}, {provider}. Lascia vuoto per usare direttamente la cartella selezionata.','Placeholders: {year}, {category}, {utility}, {provider}. Leave empty to use the selected folder directly.'),'muted wide'));
+      if(this.result.drive_filename_configurable){
+        editor.append(filenameField.root,this.el('p',this.tr('Vuoto = nome originale se disponibile, altrimenti nome generato. Segnaposto: {mese}, {anno}, {mm}, {category}, {provider}, {number}, {period_start}, {period_end}, {issued}. Il mese e l’anno si riferiscono alla fine del periodo di competenza. L’estensione .pdf è aggiunta automaticamente.','Empty = original filename when available, otherwise generated. Placeholders: {mese}, {anno}, {mm}, {category}, {provider}, {number}, {period_start}, {period_end}, {issued}. Month and year use the end of the billing period. The .pdf extension is added automatically.'),'muted wide'));
+        if(invoice){
+          const preview=this.el('p','','muted wide');
+          const refreshName=()=>{
+            const end=invoice.period_end||'',month=Number(end.slice(5,7));
+            const months=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+            const values={mese:months[month-1]||'',anno:end.slice(0,4),mm:end.slice(5,7),month:end.slice(5,7),year:end.slice(0,4),category:({electricity:'elettricità',water:'acqua',gas:'gas',condominium:'condominio'})[invoice.utility]||invoice.utility,utility:invoice.utility,provider:invoice.provider,number:invoice.number,period_start:invoice.period_start,period_end:end,issued:invoice.issued};
+            let name=filenameField.input.value.trim().replace(/\{([a-z_]+)\}/g,(m,k)=>values[k]??m)||invoice.original_filename||[invoice.issued,invoice.provider,invoice.number].join(' ').replaceAll('/','-');
+            if(name&&!/\.pdf$/i.test(name))name+='.pdf';
+            preview.textContent=this.tr('Anteprima: ','Preview: ')+name;
+          };filenameField.input.addEventListener('input',refreshName);refreshName();editor.append(preview);
+        }
+      }
       const updateHint = value => {
         pathHint.textContent = !this.result.drive_path_configurable && value.startsWith('property:') ? (it ? 'Percorso: stato / tipo di utenza / anno di fine competenza / PDF' : 'Path: status / utility type / billing period end year / PDF') : '';
       };
@@ -955,11 +994,15 @@ class UtilityBillsCard extends HTMLElement {
         if(!disable && (!folders.new.value||!folders.paid.value))throw Error(this.tr('Seleziona entrambe le cartelle.','Select both folders.'));
         if(!disable && !window.confirm(this.tr('Salvare la destinazione? Le fatture già sincronizzate verranno spostate se necessario.','Save destination? Already synced invoices will be moved if needed.')))return;
         await this.ws('drive_route',{scope,new:disable?'':folders.new.value,paid:disable?'':folders.paid.value,
-          criterion:criterion.value,history:history.input.checked,...(this.result.drive_path_configurable?{path_template:pathField.input.value.trim()}:{})});
+          criterion:criterion.value,history:history.input.checked,...(this.result.drive_path_configurable?{path_template:pathField.input.value.trim()}:{}),...(this.result.drive_filename_configurable?{filename_template:filenameField.input.value.trim()}:{})});
         await this.load();if(body.isConnected)this.driveSettings(body,supplies,invoice);
       });
-      editor.append(this.el('label',this.t('criterion')),criterion,pathHint,history.root,this.button(this.t('save'),()=>save(false),'primary'));
-      if(selectedRoute?.new)editor.append(this.button(this.tr('Rimuovi personalizzazione','Remove override'),()=>save(true)));
+      const criterionField=this.el('label',this.t('criterion'),'field wide');criterionField.append(criterion);editor.append(criterionField);
+      pathHint.classList.add('wide');if(pathHint.textContent)editor.append(pathHint);
+      const historyLabel=this.el('label','','checkbox-row wide');historyLabel.append(history.input,this.el('span',invoice?this.tr('Includi questa fattura nell’esportazione','Include this invoice in export'):this.t('historyExport')));
+      if(!invoice||invoice.export_state==='off')editor.append(historyLabel);
+      const actions=this.el('div','','actions');actions.append(this.button(this.tr('Salva destinazione','Save destination'),()=>save(false),'primary'));
+      if(selectedRoute?.new)actions.append(this.button(this.tr('Rimuovi personalizzazione','Remove override'),()=>save(true)));editor.append(actions);
     };
     const propertyScopes=this.result.properties.map(p=>['property:'+p.id,this.t('property')+' · '+p.name]);
     const initial=propertyScopes.some(([key])=>key==='property:'+this.propertyId)?'property:'+this.propertyId:'*';
@@ -1019,7 +1062,7 @@ class UtilityBillsCard extends HTMLElement {
       finally{if(attempt===version)save.disabled=false;}
     });
     const save=this.el('button',this.t('save'),'primary');save.type='submit';form.append(fields,save,this.button(this.t('close'),()=>this.manualBox.replaceChildren()));
-    form.addEventListener('submit',e=>{e.preventDefault();if(save.disabled)return;this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);}
+    form.addEventListener('submit',e=>{e.preventDefault();if(save.disabled)return;this.run(async()=>{const data=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));const request={data};if(candidate)request.candidate=candidate;const f=file.input.files?.[0];if(f){if(f.size>5000000)throw Error('PDF max 5 MB');request.pdf=await this.encodePdf(f);if(this.result?.drive_filename_configurable)request.original_name=f.name;}
       await this.ws('manual',request);this.manualBox.replaceChildren();this.status='active';this.filter.value='active';this.supply='';this.year='';this.yearInput.value='';this.search='';this.searchInput.value='';this.offset=0;await this.load();});});
     this.settingsBox.replaceChildren();this.manualBox.append(form);this.manualBox.scrollIntoView({block:'start'});
   }
@@ -1066,6 +1109,7 @@ class UtilityBillsEditor extends HTMLElement {
     field('filters_open',it?'Apri i filtri all’avvio':'Open filters by default','checkbox',false);
     field('show_report',it?'Pulsante resoconto':'Statement button','checkbox',true);
     field('show_copy_report',it?'Copia messaggio del resoconto':'Copy statement text','checkbox',true);
+    field('show_supplier_payment',it?'Mostra registrazione saldo fornitore':'Show supplier payment recording','checkbox',true);
     field('show_settings',it?'Pulsante impostazioni':'Settings button','checkbox',true);
     field('language',it?'Lingua (it, en o automatica)':'Language (it, en or automatic)','text');
     field('page_size',it?'Fatture per pagina (1–100)':'Invoices per page (1–100)','number');

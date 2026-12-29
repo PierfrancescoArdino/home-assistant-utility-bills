@@ -209,11 +209,22 @@ def parse_message(raw):
         result = windtre(subject, body)
     else:
         try:
-            return parse_pdf(pdf), pdf
+            result = parse_pdf(pdf)
+            from .drive import original_filename
+            for part in msg.iter_attachments():
+                if part.get_payload(decode=True) == pdf and original_filename(part.get_filename()):
+                    result['original_filename'] = original_filename(part.get_filename())
+                    break
+            return result, pdf
         except ParseError:
             raise
         except Exception as exc:
             raise ParseError("Unreadable PDF") from exc
+    from .drive import original_filename
+    for part in msg.iter_attachments():
+        if part.get_payload(decode=True) == pdf and original_filename(part.get_filename()):
+            result["original_filename"] = original_filename(part.get_filename())
+            break
     result['contract_id'] = extract_contract(result['provider'], result['utility'], pdf)
     if bands := extract_bands(pdf, result):
         result["monthly_bands_kwh"] = bands
