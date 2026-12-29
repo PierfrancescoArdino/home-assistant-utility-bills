@@ -12,7 +12,7 @@ ha-card{padding:16px;display:block;border-radius:var(--ha-card-border-radius,18p
 h3{margin:0 0 12px;font-size:16px;display:flex;gap:8px;align-items:center}
 h3 ha-icon{color:var(--accent)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--min-width,320px)),1fr));gap:12px;align-items:start}
-.grid>*{min-width:0}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.grid>*{min-width:0}.grid>utility-bills-card{grid-column:1/-1}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 button,a{font:inherit;padding:10px 12px;border:0;border-radius:12px;background:var(--secondary-background-color,#8882);color:var(--primary-text-color);text-decoration:none;cursor:pointer}
 button[aria-pressed=true]{background:var(--accent);color:var(--text-primary-color,#fff)}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -95,7 +95,7 @@ class Configuration extends Base{
     this.heading(card,c.title||'Configurazione',c.icon||'mdi:cog-outline');
     const properties=d.properties||[],supplies=d.supplies||[],sources=d.sources||[];
     const active=x=>x.active!==false;
-    const visibleSources=sources.filter(x=>!(c.show_windtre_http===false&&x.kind==='portal'&&x.provider==='windtre'));
+    const visibleSources=sources.filter(x=>(c.show_paused!==false||active(x))&&!(c.show_windtre_http===false&&x.kind==='portal'&&x.provider==='windtre'));
     const stats={properties:['Immobili',properties.filter(active).length,properties.length+' configurati'],
       supplies:['Forniture',supplies.filter(active).length,supplies.length+' configurate'],
       sources:['Sorgenti attive',visibleSources.filter(active).length,visibleSources.length+' visibili'],
@@ -128,7 +128,7 @@ class ConfigEditor extends HTMLElement{
     if(this.kind==='collection'){
       field('collection','Elementi','select',[['supplies','Forniture'],['properties','Immobili']]);field('layout','Disposizione','select',[['grid','Griglia'],['tabs','Schede']]);field('min_width','Larghezza minima (px)','number');field('initial_id','ID iniziale');field('include_inactive','Includi elementi disattivati','select',[...bool].reverse());
       for(const [key,label] of [['include_ids','Ordine / ID inclusi'],['exclude_ids','ID esclusi'],['labels','Etichette per ID'],['card_templates','Modelli card'],['overrides','Personalizzazioni per ID e tipo card']])field(key,label+' (JSON)','json');
-    }else{field('metrics','Indicatori (JSON)','json');field('show_windtre_http','Mostra WINDTRE HTTP','select',bool);field('show_actions','Mostra collegamento impostazioni','select',bool);field('settings_path','Percorso impostazioni');}
+    }else{field('metrics','Indicatori (JSON)','json');field('show_windtre_http','Mostra WINDTRE HTTP','select',bool);field('show_paused','Conta anche sorgenti sospese','select',bool);field('show_actions','Mostra collegamento impostazioni','select',bool);field('settings_path','Percorso impostazioni');}
   }
 }
 window.customCards=window.customCards||[];
