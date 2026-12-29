@@ -16,7 +16,7 @@ La scheda nasconde l'inserimento manuale salvo abilitazione esplicita di `allow_
 
 1. Installa questa versione da HACS come repository personalizzato di tipo **Integrazione**, oppure copia la cartella `custom_components/utility_bills` del ramo desiderato nella directory `custom_components` di Home Assistant. Riavvia Home Assistant. Per un aggiornamento, effettua prima un backup che comprenda la configurazione e gli originali.
 2. Apri **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Utility Bills** e crea il registro locale. Se Utility Bills è già presente, mantieni la configurazione esistente. Il dominio `utility_bills` e gli identificativi delle entità restano invariati.
-3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=1.0.0`. La voce Risorse può richiedere la modalità avanzata del profilo.
+3. In **Impostazioni → Plance → Risorse** aggiungi o aggiorna il modulo JavaScript `/utility_bills_static/utility-bills-card.js?v=1.1.0`. La voce Risorse può richiedere la modalità avanzata del profilo.
 4. Aggiungi alla plancia una scheda manuale. Un amministratore può gestire il registro e scaricare i PDF originali.
 
 ```yaml
@@ -114,7 +114,7 @@ L’azione amministrativa `utility_bills.get_statement` accetta `property_id` e 
 
 ## Plancia e collegamenti
 
-Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-bills-card.js?v=1.0.0`. Aggiorna la risorsa esistente e ricarica la pagina. Le card richiedono un amministratore. Seleziona un immobile o una fornitura nell'editor visivo.
+Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-bills-card.js?v=1.1.0`. Aggiorna la risorsa esistente e ricarica la pagina. Le card richiedono un amministratore. Seleziona un immobile o una fornitura nell'editor visivo.
 
 | Card | Uso |
 | --- | --- |
@@ -126,3 +126,7 @@ Usa una sola risorsa JavaScript di tipo modulo, `/utility_bills_static/utility-b
 | utility-connections-card | Stato e aggiornamento per singola fonte. |
 
 In Configura → Connessioni → Gestisci collegamenti puoi sospendere o ricollegare una fonte. In MyAQP puoi aggiungere un altro account dopo aver configurato il primo. Ogni fornitura può appartenere a un solo account MyAQP nativo. Le sessioni restano separate. Un avviso in Riparazioni segnala quando occorre rientrare nel portale. Non inserire mai credenziali nella plancia.
+
+### Novità della plancia 1.1
+
+Consulta la [guida alle card e agli esempi YAML](dashboard.md) per generare automaticamente le viste degli immobili e delle forniture, scegliere indicatori, colori, filtri, grafici e configurazione separata. Il registro e le sessioni dei portali non cambiano.

@@ -359,7 +359,7 @@ async def browser_check(token):
             await page.evaluate("""async () => {
               const h = document.querySelector('utility-bills-card')._hass;
               const data = await h.callWS({type:'utility_bills/list',status:'approved'});
-              for (const kind of ['supply','property','statistics','connections','estimate','deadlines']) {
+              for (const kind of ['supply','property','statistics','connections','estimate','deadlines','overview']) {
                 const tag = 'utility-'+kind+'-card';
                 await customElements.whenDefined(tag);
                 const view = document.createElement(tag);
@@ -411,6 +411,33 @@ async def browser_check(token):
             await modal.get_by_text("Riprova", exact=True).click()
             await modal.locator("a[download]").wait_for(timeout=5000)
             await modal.get_by_text("Chiudi").click()
+            await page.evaluate("""async () => {
+              const h = document.querySelector('utility-bills-card')._hass;
+              const data = await h.callWS({type:'utility_bills/list',status:'approved',limit:1});
+              for (const tag of ['utility-collection-card','utility-configuration-card']) {
+                await customElements.whenDefined(tag);
+                const card = document.createElement(tag);
+                card.setConfig(tag.includes('collection')
+                  ? {collection:'properties',layout:'tabs',card_templates:[{type:'custom:utility-property-card',details:false}]}
+                  : {show_paused:false,show_windtre_http:false});
+                document.body.append(card);card.hass=h;await card.load();
+                if(!card.data || !card.shadowRoot.querySelector('ha-card')) throw Error(tag);
+                if(tag.includes('collection')){
+                  const active=data.properties.filter(p=>p.active!==false);
+                  const tabs=card.shadowRoot.querySelectorAll('nav button');
+                  if(tabs.length!==active.length || card.childrenCards.length!==1) throw Error('Dynamic properties');
+                  if(tabs.length>1){
+                    tabs[1].click();
+                    if(card.selected!==active[1].id || card.childrenCards[0].c.property_id!==active[1].id)
+                      throw Error('Property scope');
+                  }
+                  card.setConfig({collection:'properties',layout:'grid',exclude_ids:active.map(p=>p.id)});
+                  await card.load();
+                  if(card.childrenCards.length!==0) throw Error('Excluded properties');
+                }else if(card.shadowRoot.querySelectorAll('.tile').length!==4) throw Error('Configuration metrics');
+                card.remove();
+              }
+            }""")
             assert not errors, errors
         finally:
             await browser.close()

@@ -14,6 +14,10 @@ const css = ':host{display:block;color:var(--primary-text-color)}ha-card{overflo
 Object.assign(IT,{report:'Resoconto bollette',chooseProperty:'Seleziona un appartamento per il resoconto.',nothingDue:'Nessuna quota da rimborsare.',totalDue:'Totale da rimborsare:',openWhatsApp:'Apri in WhatsApp',invalidPhone:'Controlla il numero WhatsApp nelle impostazioni della card.'});
 Object.assign(EN,{report:'Bills statement',chooseProperty:'Choose a property for the statement.',nothingDue:'No outstanding shares.',totalDue:'Total outstanding:',openWhatsApp:'Open in WhatsApp',invalidPhone:'Check the WhatsApp number in the card settings.'});
 const billsStyle = `
+.filter-panel{border:1px solid var(--ub-line);border-radius:12px;padding:0 12px}
+.filter-panel summary{cursor:pointer;padding:9px 0;font-weight:600;min-height:40px}
+.filter-panel .filters{padding-bottom:12px}
+.filter-panel summary:focus-visible{outline:2px solid var(--ub-accent);outline-offset:3px}
 .wrap > :empty{display:none}.filters [hidden]{display:none}
 .toolbar h2{font-size:clamp(21px,3vw,30px);letter-spacing:-.025em}
 .metrics{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
@@ -104,7 +108,10 @@ class UtilityBillsCard extends HTMLElement {
   static getConfigElement(){return document.createElement('utility-bills-editor');}
   static getStubConfig(){return {show_metrics:true,compact:false};}
   setConfig(config){
-    this.config=config||{};this.propertyId=this.config.property_id||'';
+    this.config=config||{};
+    const size=Number(this.config.page_size);
+    this.limit=Number.isInteger(size)&&size>=1&&size<=100?size:20;
+    this.propertyId=this.config.property_id||'';
     this.status=this.config.initial_status||'outstanding';this.supply=this.config.supply_id||'';
     if(this.root){
       ++this.seq;
@@ -116,7 +123,7 @@ class UtilityBillsCard extends HTMLElement {
     this._hass=hass;
     if(!this.root && hass?.user){this.init();if(hass.user.is_admin)this.load();}
   }
-  get it(){return (this._hass?.language||'en').startsWith('it');}
+  get it(){return (this.config?.language||this._hass?.language||'en').startsWith('it');}
   tr(it,en){return this.it?it:en;}
   money(value){return new Intl.NumberFormat(this.it?'it-IT':'en-GB',{style:'currency',currency:'EUR'}).format(value/100);}
   dateLabel(value,clock=false){
@@ -186,6 +193,7 @@ class UtilityBillsCard extends HTMLElement {
     const mail=(r.sources||[]).filter(s=>s.active&&s.kind==='imap');
     let open;
     for(const id of ['windtre','edison','aqp','imap']){
+      if(id==='windtre'&&this.config.show_windtre_http===false)continue;
       const rows=r.supplies.filter(s=>s.provider===id&&this.visibleSupply(s));
       const accounts=id==='imap'?mail:(r.sources||[]).filter(s=>['portal','aqp_http'].includes(s.kind)&&
         (s.provider===id||(!s.provider&&s.id?.startsWith(id+'_')))&&
@@ -363,7 +371,7 @@ class UtilityBillsCard extends HTMLElement {
   }
   getCardSize(){return 12;}
   getGridOptions(){return {columns:12,rows:'auto',min_columns:6,min_rows:3};}
-  t(k){return (this._hass?.language||'en').startsWith('it')?(IT[k]||k):(EN[k]||k);}
+  t(k){return this.it?(IT[k]||k):(EN[k]||k);}
   typeName(code){return this.t(code==='condominium'?'electricity':code);}
   supplyName(s){if(!s)return '';const generated=s.name===s.provider.toUpperCase()+' '+s.utility;const name=generated?s.provider.toUpperCase()+' · '+this.typeName(s.utility):s.name;
     return name.replace(/\b(IT\d{3}E\w{8,9}|\d{14})\b/gi,m=>'…'+m.slice(-4))+(s.comment?' · '+s.comment:'');}
@@ -390,7 +398,8 @@ class UtilityBillsCard extends HTMLElement {
     const settings=this.button('',()=>this.showSettings(),'options');settings.append(this.icon('cog-outline'));
     settings.title=this.t('preferences');settings.setAttribute('aria-label',settings.title);
     if(this.config.allow_manual===true)tools.append(add);
-    tools.append(report,settings);
+    if(this.config.show_report!==false)tools.append(report);
+    if(this.config.show_settings!==false)tools.append(settings);
     this.providers=this.el('div','','providers');
     this.metrics=this.el('div','','metrics');const filters=this.el('div','','filters');
     this.tabs=this.el('div','','tabs');
@@ -410,7 +419,15 @@ class UtilityBillsCard extends HTMLElement {
     if(!this.config.property_id)filters.append(this.propertySelect);
     filters.append(this.filter,this.supplySelect,this.yearInput,this.searchInput);this.manualBox=this.el('div');this.settingsBox=this.el('div','','settings');this.candidates=this.el('div');this.list=this.el('div','','list');const pager=this.el('div','','pager');
     this.prev=this.button(this.t('previous'),()=>{this.offset=Math.max(0,this.offset-this.limit);this.openKey=null;this.load();});this.pageLabel=this.el('span','','muted');this.next=this.button(this.t('next'),()=>{this.offset+=this.limit;this.openKey=null;this.load();});pager.append(this.prev,this.pageLabel,this.next);
-    wrap.append(this.settingsBox,this.manualBox,...(this.config.show_metrics===false?[]:[this.metrics]),this.providers,this.tabs,filters,this.candidates,this.msg,this.list,pager);
+    let filterArea=filters;
+    if(this.config.collapsible_filters){
+      filterArea=this.el('details','','filter-panel');
+      filterArea.open=this.config.filters_open===true;
+      this.filterSummary=this.el('summary',this.tr('Filtri bollette','Invoice filters'));
+      filterArea.append(this.filterSummary,filters);
+    }
+    wrap.append(this.settingsBox,this.manualBox,...(this.config.show_metrics===false?[]:[this.metrics]),
+      this.providers,this.tabs,filterArea,this.candidates,this.msg,this.list,pager);
   }
   async showReport(month=""){
     const pid=this.propertyId;
@@ -481,6 +498,11 @@ class UtilityBillsCard extends HTMLElement {
     for(const [label,value] of [['cost',this.money(r.totals.cost_cents??0)],...(!this.propertyId&&r.totals.managed_cost!==r.totals.cost_cents?[['managedCost',this.money(r.totals.managed_cost??0)]]:[]),['outstanding',this.money(r.totals.outstanding)],['pending',this.money(r.totals.pending_cost??r.totals.review)],['reimbursed',this.money(r.totals.reimbursed)],['errors',String(r.errors)],['sourceErrors',String((r.sources||[]).filter(s=>s.active&&['auth_required','error','stale','check_layout'].includes(s.health.state)).length)]]){
       if((label==='errors'||label==='sourceErrors')&&Number(value)===0)continue;
       const m=this.el('div','','metric');m.classList.toggle('balance',label==='outstanding');m.append(this.el('small',this.t(label)),this.el('strong',value));this.metrics.append(m);
+    }
+    if(this.filterSummary){
+      const activeFilters=[this.supply,this.year,this.search,this.propertyId&&!this.config.property_id,
+        !['all','review','outstanding'].includes(this.status)].filter(Boolean).length;
+      this.filterSummary.textContent=this.tr('Filtri bollette','Invoice filters')+(activeFilters?' · '+activeFilters:'');
     }
     this.filter.hidden=['review','outstanding'].includes(this.status);
     for(const tab of this.tabs.children){
@@ -887,6 +909,13 @@ class UtilityBillsEditor extends HTMLElement {
     field('show_providers',it?'Mostra connessioni':'Show connections','checkbox',true);
     field('allow_manual',it?'Inserimento manuale e PDF':'Manual entry and PDF upload','checkbox',false);
     field('show_metrics',it?'Mostra riepilogo importi':'Show balance summary','checkbox',true);
+    field('show_windtre_http',it?'Mostra portale WINDTRE':'Show WINDTRE portal','checkbox',true);
+    field('collapsible_filters',it?'Filtri richiudibili':'Collapsible filters','checkbox',false);
+    field('filters_open',it?'Apri i filtri all’avvio':'Open filters by default','checkbox',false);
+    field('show_report',it?'Pulsante resoconto':'Statement button','checkbox',true);
+    field('show_settings',it?'Pulsante impostazioni':'Settings button','checkbox',true);
+    field('language',it?'Lingua (it, en o automatica)':'Language (it, en or automatic)','text');
+    field('page_size',it?'Fatture per pagina (1–100)':'Invoices per page (1–100)','number');
     field('compact',it?'Vista compatta':'Compact layout','checkbox',false);
     field('initial_status',it?'Filtro iniziale (all, approved, outstanding, review)':'Initial filter (all, approved, outstanding, review)','text');
     field('supply_id',it?'ID fornitura (facoltativo)':'Supply ID (optional)','text');
@@ -984,4 +1013,4 @@ class UtilityBandsCard extends HTMLElement {
 if(!customElements.get('utility-bands-card'))customElements.define('utility-bands-card',UtilityBandsCard);
 if(!window.customCards.some(c=>c.type==='utility-bands-card'))window.customCards.push({type:'utility-bands-card',name:'Bollette · Consumi per fascia',description:'Storico F1, F2 e F3 dalle bollette approvate'});
 
-if (typeof document !== 'undefined' && document.currentScript?.src?.includes('/utility_bills_static/') !== false) import('/utility_bills_static/utility-cards.js?v=1.0.0');
+if (typeof document !== 'undefined') import('./utility-cards.js?v=1.1.0').then(()=>import('./utility-collections.js?v=1.1.0')).catch(error=>console.error('Utility Bills: dashboard modules',error));

@@ -9,7 +9,7 @@ Utility Bills keeps a local register of invoices, supplier payments and tenant r
 The minimum supported Home Assistant version is 2026.1. Install the integration from this repository through HACS as a custom **Integration**, or copy this version’s `custom_components/utility_bills` directory into your Home Assistant `custom_components` directory. Restart Home Assistant and open **Settings → Devices & services → Add integration → Utility Bills**. For a stable installation choose the latest numbered release. The GitHub tag and the manifest use the same version, such as `1.0.0`.
 
 1. Open **Configure** to create properties and supplies. Give each active supply its own provider code, utility type and contract identifier. Electricity uses the POD, gas uses the PDR, and AQP uses the water contract number. Custom utility types are supported.
-2. Add `/utility_bills_static/utility-bills-card.js?v=1.0.0` as a JavaScript module under **Settings → Dashboards → Resources**. Update the existing resource URL when upgrading. Add a manual card to an administrator dashboard.
+2. Add `/utility_bills_static/utility-bills-card.js?v=1.1.0` as a JavaScript module under **Settings → Dashboards → Resources**. Update the existing resource URL when upgrading. Add a manual card to an administrator dashboard.
 
 ```yaml
 type: custom:utility-bills-card
@@ -65,4 +65,6 @@ The CI workflow also runs the configuration flows, PDF inbox, card and payments 
 
 ### Dashboard modules
 
-One Utility Bills installation shares its ledger across portal and email adapters. Manage individual connections in Options. An expired portal login raises a Repairs warning. Load the single Lovelace module `/utility_bills_static/utility-bills-card.js?v=1.0.0` for the register, supply, property, statistics, estimate and connections views. These views require administrator access. The new views use Italian labels. See the [Italian setup guide](docs/setup-it.md) for calculation assumptions.
+One Utility Bills installation shares its ledger across portal and email adapters. Manage individual connections in Options. An expired portal login raises a Repairs warning. Load the single Lovelace module `/utility_bills_static/utility-bills-card.js?v=1.1.0` for the register, overview, supply, property, statistics, estimate, deadlines, connections, configuration and dynamic collection views. These views require administrator access. The new views use Italian labels. See the [Italian setup guide](docs/setup-it.md) for calculation assumptions.
+
+For a reusable, data-driven dashboard, see [dashboard configuration](docs/dashboard.md). No property, account or supply IDs are required for automatic collections. The card YAML and visual editor control presentation; the integration's configuration flows manage the underlying records and credentials.

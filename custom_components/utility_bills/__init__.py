@@ -20,6 +20,8 @@ async def async_setup(hass, config):
         str(Path(__file__).parent / 'frontend' / 'utility-bills-card.js'), False),
         StaticPathConfig('/utility_bills_static/utility-cards.js',
                          str(Path(__file__).parent / 'frontend' / 'utility-cards.js'), False),
+        StaticPathConfig('/utility_bills_static/utility-collections.js',
+                         str(Path(__file__).parent / 'frontend' / 'utility-collections.js'), False),
         StaticPathConfig('/utility_bills_static/drive-picker.html',
                          str(Path(__file__).parent / 'frontend' / 'drive-picker.html'), False)])
     return True

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Responsive overview, separate supplier deadlines and reimbursements, compact supply cards with historical consumption sparklines, expandable invoice filters and shared statistics controls.
+- Optional spending/consumption comparison separates physical units and excludes duplicate adjustment volumes. Stable, configurable colors and a visual editor for card options.
+- Dynamic property and supply collections with grid or tab layouts, reusable YAML card templates, exclusions, ordering and per-item overrides. New properties and supplies appear without editing the dashboard.
+- Separate configuration and source-health cards, with an optional filter for paused or experimental portal sources. Google Drive connectivity is shown independently.
+- No ledger migration, entity renaming or change to acquisition logic. Update the existing dashboard resource to `/utility_bills_static/utility-bills-card.js?v=1.1.0` after installing the integration. See `docs/dashboard.md`.
+
 ## 1.0.0
 
 - First stable Utility Bills release. The integration keeps the `utility_bills` domain, entity identifiers, local register and stored PDFs from 1.0.0rc6.
