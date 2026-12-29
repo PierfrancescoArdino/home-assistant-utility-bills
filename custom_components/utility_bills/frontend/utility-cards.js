@@ -495,11 +495,32 @@ class View extends HTMLElement{
       let a=0;
       chart=`<div class="ring" style="background:conic-gradient(${series.map(([,v,color])=>{const start=a;a+=v/aggregate(data)*100;return color+' '+start+'% '+a+'%';}).join(',')})"></div>`;
     }
+    // Same year, month, supply and basis as the chart, with separate physical units.
+    const comparisonGroups=new Map();
+    if(this.c.show_comparison!==false){
+      for(const r of this.rows){
+        if(!valid(r)||r.usage_adjustment)continue;
+        let fraction=0,allocated=0;
+        for(const [m,w] of portions(r,o.criterio==='period')){
+          fraction+=w;
+          const cents=Math.round(fraction*this.cost(r)),part=cents-allocated;
+          allocated=cents;
+          if(!m.startsWith(o.anno+'-')||(o.mese!==''&&m.slice(5)!==String(+o.mese+1).padStart(2,'0')))continue;
+          const g=comparisonGroups.get(r.consumption_unit)||{cost:0,volume:0};
+          g.cost+=part;g.volume+=Number(r.consumption)*w;comparisonGroups.set(r.consumption_unit,g);
+        }
+      }
+    }
+    const comparison=comparisonGroups.size?this.details('comparison','Confronto spesa e consumo',
+      '<small>Solo fatture con consumi utilizzabili, esclusi i conguagli con volume duplicato. Le unità restano separate.</small>'+
+      [...comparisonGroups].map(([u,g])=>row(u+' · '+fmt(g.volume,2),money(g.cost))+
+        (g.volume>0?row(this.c.property_id?'Costo imputato / consumo fornitura':'Costo medio lordo',fmt(g.cost/100/g.volume,4)+' €/'+u):'')).join(''),
+      this.c.comparison_open!==false):'';
     return `<strong>${data.length?render(aggregate(data)):'—'}</strong>
     <small>${o.mese===''?'Anno':names[+o.mese]} ${escape(o.anno)} · ${o.criterio==='period'?'Ripartizione giornaliera stimata':'Data di emissione'}</small>
     ${controls}${chart}${select('mese',[['','Tutto l’anno'],...names.map((n,i)=>[String(i),n])],o.mese)}
     ${this.c.show_legend===false?'':series.map(([k,v,color])=>`<div class="legend"><span><i class="dot" style="background:${color}"></i>${escape(k)}</span><b>${render(v)}</b></div>`).join('')}
-    ${chartOptions}
+    ${comparison}${chartOptions}
     ${!currency&&this.rows.some(r=>r.usage_adjustment&&r.consumption_unit===unit)?'<footer>'+adjustment+'</footer>':''}
     <footer>${currency?'Solo fatture approvate.':(missing?missing+' fatture senza consumi escluse. ':'')+'Consumi dell’intera fornitura.'}</footer>`;
   }
@@ -534,7 +555,8 @@ class Editor extends HTMLElement{
         +field('measure','Misura iniziale',[['EUR','Spesa'],...units.flatMap(u=>[[u,u],['price:'+u,'€/'+u]])],'EUR')
         +field('group_by','Raggruppa',[['provider','Fornitore'],['supply','Fornitura']],'provider')
         +flag('show_supply_filter','Filtro per fornitura')+flag('show_chart_options','Opzioni grafico')
-        +flag('chart_options_open','Opzioni aperte',false)+flag('show_legend','Legenda');
+        +flag('chart_options_open','Opzioni aperte',false)+flag('show_legend','Legenda')
+        +flag('show_comparison','Confronto spesa e consumo')+flag('comparison_open','Confronto aperto');
     }
     if(kind==='supply')form+=flag('compact','Dettagli richiudibili',false)+flag('show_trend','Grafico consumi')
       +field('trend_points','Numero di bollette nel grafico',null,6)+flag('show_pdf','PDF recente')+flag('show_history','Storico');
