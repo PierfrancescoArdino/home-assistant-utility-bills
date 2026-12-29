@@ -92,6 +92,7 @@ button:disabled{opacity:.55}
 .chart{display:flex;gap:3px;height:158px;align-items:end;margin:16px 0 8px}
 .chart button{padding:0;flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;font-size:11px;background:transparent;color:inherit}
 .chart button i{width:72%;border-radius:5px;background:var(--accent);min-height:2px;margin-bottom:6px}
+.chart button{font-size:clamp(9px,2.4vw,11px)}.chart .segments{width:72%;display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:5px;margin-bottom:6px;min-height:2px}.chart .segments i{width:100%;margin:0;min-height:0;border-radius:0;flex-shrink:0}
 .chart button[aria-pressed=true]{background:var(--secondary-background-color,#8882);font-weight:bold}
 svg{width:100%;height:auto;max-height:160px;display:block}
 .legend{font-size:12px;margin:12px 0}.legend b{margin-left:auto}
@@ -486,7 +487,19 @@ class View extends HTMLElement{
     ${select('gruppo',[['provider','Fornitore'],['supply','Fornitura']],o.gruppo)}</div>`;
     const chartOptions=this.c.show_chart_options===false?'':this.details('chart-options','Opzioni grafico',advanced,this.c.chart_options_open===true);
     const names='Gen Feb Mar Apr Mag Giu Lug Ago Set Ott Nov Dic'.split(' ');
-    const bars=`<div class="chart">${values.map((v,i)=>`<button aria-label="${names[i]} ${months[i].length?render(v):'—'}" data-action="month${String(i)===o.mese?'':i}" aria-pressed="${String(i)===o.mese}"><i style="height:${Math.abs(v)/max*82}%;opacity:${months[i].length?1:.15};background:${v<0?'#d18a30':'var(--accent)'}"></i>${names[i][0]}</button>`).join('')}</div>`;
+    const stacked=this.c.stacked!==false&&!prices;
+    const monthlySegments=months.map(xs=>{
+      const grouped=new Map();
+      for(const x of xs){const key=o.gruppo==='provider'?x.r.provider:x.r.supply_id;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(x);}
+      return [...grouped].map(([key,rows])=>[aggregate(rows),groupColor(key,this.c.colors)]);
+    });
+    const bars=`<div class="chart">${values.map((v,i)=>{
+      const segments=monthlySegments[i],useStack=stacked&&v>0&&segments.every(([n])=>n>=0);
+      const graphic=useStack
+        ? `<span class="segments" style="height:${v/max*82}%">${segments.filter(([n])=>n>0).map(([n,color])=>`<i style="height:${n/v*100}%;background:${color}"></i>`).join('')}</span>`
+        : `<i style="height:${Math.abs(v)/max*82}%;opacity:${months[i].length?1:.15};background:${v<0?'#d18a30':'var(--accent)'}"></i>`;
+      return `<button aria-label="${names[i]} ${months[i].length?render(v):'—'}" data-action="month${String(i)===o.mese?'':i}" aria-pressed="${String(i)===o.mese}">${graphic}${names[i]}</button>`;
+    }).join('')}</div>`;
     let chart=bars;
     if(o.grafico==='line'){
       const y=v=>75-v/max*65;
@@ -520,6 +533,7 @@ class View extends HTMLElement{
     <small>${o.mese===''?'Anno':names[+o.mese]} ${escape(o.anno)} · ${o.criterio==='period'?'Ripartizione giornaliera stimata':'Data di emissione'}</small>
     ${controls}${chart}${select('mese',[['','Tutto l’anno'],...names.map((n,i)=>[String(i),n])],o.mese)}
     ${this.c.show_legend===false?'':series.map(([k,v,color])=>`<div class="legend"><span><i class="dot" style="background:${color}"></i>${escape(k)}</span><b>${render(v)}</b></div>`).join('')}
+    ${stacked&&o.grafico==='bars'&&monthlySegments.some(xs=>xs.some(([v])=>v<0))?'<small>Con accrediti negativi la barra rappresenta il totale netto.</small>':''}
     ${comparison}${chartOptions}
     ${!currency&&this.rows.some(r=>r.usage_adjustment&&r.consumption_unit===unit)?'<footer>'+adjustment+'</footer>':''}
     <footer>${currency?'Solo fatture approvate.':(missing?missing+' fatture senza consumi escluse. ':'')+'Consumi dell’intera fornitura.'}</footer>`;
@@ -556,7 +570,7 @@ class Editor extends HTMLElement{
         +field('group_by','Raggruppa',[['provider','Fornitore'],['supply','Fornitura']],'provider')
         +flag('show_supply_filter','Filtro per fornitura')+flag('show_chart_options','Opzioni grafico')
         +flag('chart_options_open','Opzioni aperte',false)+flag('show_legend','Legenda')
-        +flag('show_comparison','Confronto spesa e consumo')+flag('comparison_open','Confronto aperto');
+        +flag('stacked','Barre per gruppo')+flag('show_comparison','Confronto spesa e consumo')+flag('comparison_open','Confronto aperto');
     }
     if(kind==='supply')form+=flag('compact','Dettagli richiudibili',false)+flag('show_trend','Grafico consumi')
       +field('trend_points','Numero di bollette nel grafico',null,6)+flag('show_pdf','PDF recente')+flag('show_history','Storico');
