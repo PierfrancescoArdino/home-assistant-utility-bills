@@ -3,7 +3,7 @@ import asyncio
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
-from .drive import DriveClient, DriveError, desired
+from .drive import DriveClient, DriveError, desired, desired_filename
 from .intake import MAX_PDF
 
 
@@ -89,8 +89,14 @@ class Exporter:
             await self.mark(key, state="waiting_pdf")
             return
         export = row.get("drive_export", {})
-        if export.get("state") == "synced" and export.get("parent") == parent:
-            return
+        name = desired_filename(row, self.c.db["drive_routes"])
+        if export.get("state") == "synced" and export.get("parent") == parent and export.get("name", name) == name:
+            # Old entries have no recorded name. Preserve the existing default
+            # until a custom template (or original name) explicitly changes it.
+            from .drive import route_scope
+            route = self.c.db["drive_routes"].get(route_scope(row, self.c.db["drive_routes"]), {})
+            if "name" in export or not route.get("filename_template") and not row.get("original_filename"):
+                return
         fid = export.get("file_id")
         if not fid:
             fid = await client.generate_id()
@@ -101,9 +107,9 @@ class Exporter:
             return
         payload = await self.c.hass.async_add_executor_job(read_original, self.c.directory, key, row["document"])
         owner = sha256((self.c.config_entry.entry_id + "/" + key).encode()).hexdigest()
-        name = f"{row['issued']} {row['provider']} {row['number']}.pdf".replace("/", "-")
+        name = desired_filename(row, self.c.db["drive_routes"])
         destination = await client.resolve_destination(parent, self.reserve_folder) if "/" in parent else parent
         await client.ensure(fid, destination, owner, name, payload)
-        await self.mark(key, parent=parent, state="synced", error="")
-        if key in self.c.db["invoices"] and desired(self.c.db["invoices"][key], self.c.db["drive_routes"]) != parent:
+        await self.mark(key, parent=parent, name=name, state="synced", error="")
+        if key in self.c.db["invoices"] and (desired(self.c.db["invoices"][key], self.c.db["drive_routes"]) != parent or desired_filename(self.c.db["invoices"][key], self.c.db["drive_routes"]) != name):
             self.again = True
