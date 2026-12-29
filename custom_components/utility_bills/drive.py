@@ -76,7 +76,7 @@ def original_filename(value):
 
 
 def validate_filename_template(value):
-    if not isinstance(value, str) or len(value) > 200:
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 200:
         raise ValueError("Invalid filename template")
     if not value:
         return value
@@ -104,12 +104,17 @@ def desired_filename(row, routes):
               "provider": row["provider"], "utility": utility, "category": category,
               "number": row["number"], "issued": row["issued"],
               "period_start": row["period_start"], "period_end": end}
-    name = re.sub(r"\{([a-z_]+)\}", lambda m: str(values[m[1]]), validate_filename_template(template))
+    def safe_value(match):
+        return re.sub(r'[/\\{}*?\x00-\x1f\x7f]', "-", str(values[match[1]]))
+    name = re.sub(r"\{([a-z_]+)\}", safe_value, validate_filename_template(template))
     if re.search(r"[/\\{}*?\x00-\x1f\x7f]", name) or not name.strip():
         raise ValueError("Invalid resolved filename")
     result = original_filename(name)
     if result is None:
-        raise ValueError("Resolved filename is too long")
+        # Bound a long generated filename without losing its distinct identity.
+        suffix = "-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:12] + ".pdf"
+        stem = re.sub(r"(?i)\.pdf$", "", name)
+        result = stem.encode("utf-8")[:220].decode("utf-8", errors="ignore") + suffix
     return result
 
 
