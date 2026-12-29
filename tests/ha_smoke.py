@@ -438,6 +438,36 @@ async def browser_check(token):
                 card.remove();
               }
             }""")
+            await page.evaluate("""async () => {
+              const h = document.querySelector('utility-bills-card')._hass;
+              const data = await h.callWS({type:'utility_bills/list',status:'approved',limit:1});
+              const pid=Object.entries(data.items[0].allocations).find(([,line])=>line.recoverable_cents>0)[0];
+              for (const mode of ['supplier','property','combined']) {
+                const card=document.createElement('utility-bills-card');
+                card.setConfig({view_mode:mode,initial_status:'all',show_providers:false,
+                  ...(mode==='property'?{property_id:pid}:{})});
+                document.body.append(card);card.hass=h;await card.load();
+                const row=card.result.items[0];
+                if(mode==='supplier'){
+                  if(card.reportButton.isConnected || card.list.querySelector('.amount').textContent!==card.money(row.amount_cents))
+                    throw Error('Supplier register');
+                  if(!card.tabs.querySelector('[data-status=approved]')) throw Error('Supplier filters');
+                }else if(mode==='property'){
+                  if(!card.reportButton.isConnected || card.reportButton.disabled ||
+                     card.list.querySelector('.amount').textContent!==card.money(row.view_cost_cents))
+                    throw Error('Property register');
+                }else if(!card.reportButton.disabled)throw Error('Unscoped statement');
+                if(mode!=='combined'){
+                  const details=card.details(row);
+                  const summaries=[...details.querySelectorAll('summary')].map(e=>e.textContent);
+                  const supplier=summaries.includes(card.t('supplierPay'));
+                  const tenant=summaries.filter(t=>t.startsWith(card.t('recordPayment')));
+                  if(mode==='supplier'&&(!supplier||tenant.length))throw Error('Supplier actions');
+                  if(mode==='property'&&(supplier||tenant.length!==1))throw Error('Property actions');
+                }
+                card.remove();
+              }
+            }""")
             assert not errors, errors
         finally:
             await browser.close()
