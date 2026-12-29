@@ -473,6 +473,24 @@ async def browser_check(token):
                   const supplier=summaries.includes(card.t('supplierPay'));
                   const tenant=summaries.filter(t=>t.startsWith(card.t('recordPayment')));
                   if(mode==='supplier'&&(!supplier||tenant.length))throw Error('Supplier actions');
+                  if(mode==='supplier'){
+                    card.shadowRoot.append(details);
+                    const finance=details.querySelector('.invoice-finance');
+                    const states=finance?.querySelector('.finance-status');
+                    if(!finance || !states || states.querySelector('.invoice-section'))
+                      throw Error('Finance editors must not be in the status grid');
+                    const section=[...details.querySelectorAll('.invoice-section')].find(x=>x.querySelector('.payment-fields'));
+                    if(!section)throw Error('Missing supplier payment section');
+                    section.open=true;
+                    for(const width of [320,960]){
+                      card.style.width=width+'px';
+                      details.style.width='100%';
+                      await new Promise(resolve=>requestAnimationFrame(resolve));
+                      if(section.getBoundingClientRect().width<details.getBoundingClientRect().width-30)
+                        throw Error('Payment section collapsed into a column');
+                    }
+                    details.remove();
+                  }
                   if(mode==='property'&&(supplier||tenant.length!==1))throw Error('Property actions');
                 }
                 card.remove();
