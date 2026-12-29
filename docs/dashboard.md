@@ -130,6 +130,7 @@ show_supply_filter: true
 show_chart_options: true
 chart_options_open: false
 show_legend: true
+stacked: true
 show_comparison: true
 comparison_open: true
 colors:
@@ -138,7 +139,7 @@ colors:
   aqp: '#397fad'
 ```
 
-Optional `property_id`, `supply_id`, `year`, `title`, `icon` and `accent_color` allow fixed context. Select issue date or estimated competence (daily allocation), cost, consumption, or average cost. The comparison uses the same year/month/supply/basis, excludes adjustments with duplicated volume, and groups each physical unit independently. It covers only invoices with usable consumption; it is not total spending over the entire ledger. For a property, allocated cost is compared with the full supply consumption and is explicitly labeled as such. A color follows the same provider or supply ID across filtering.
+Optional `property_id`, `supply_id`, `year`, `title`, `icon` and `accent_color` allow fixed context. Select issue date or estimated competence (daily allocation), cost, consumption, or average cost. The comparison uses the same year/month/supply/basis, excludes adjustments with duplicated volume, and groups each physical unit independently. It covers only invoices with usable consumption; it is not total spending over the entire ledger. For a property, allocated cost is compared with the full supply consumption and is explicitly labeled as such. A color follows the same provider or supply ID across filtering. For additive measures, stacked monthly bars use those colors; months with negative group totals instead show the net balance. Set `stacked: false` to use a single-color chart.
 
 ## Extending the frontend
 
